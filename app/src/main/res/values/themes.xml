@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JiZhang" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFEEF5EF</item>
+        <item name="android:navigationBarColor">#FFEEF5EF</item>
+        <item name="android:windowBackground">#FFEEF5EF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

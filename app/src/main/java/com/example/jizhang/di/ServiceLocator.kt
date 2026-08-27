@@ -1,0 +1,50 @@
+package com.example.jizhang.di
+
+import android.content.Context
+import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.repo.BudgetRepo
+import com.example.jizhang.data.repo.CategoryRepo
+import com.example.jizhang.data.repo.LedgerRepo
+import com.example.jizhang.data.repo.RecordRepo
+import com.example.jizhang.data.repo.StatsRepo
+
+object ServiceLocator {
+    private var appContext: Context? = null
+
+    val database: AppDatabase by lazy {
+        AppDatabase.getInstance(requireContext())
+    }
+
+    val userPreferences: UserPreferences by lazy {
+        UserPreferences(requireContext())
+    }
+
+    val ledgerRepo: LedgerRepo by lazy {
+        LedgerRepo(database.ledgerDao())
+    }
+
+    val categoryRepo: CategoryRepo by lazy {
+        CategoryRepo(database.categoryDao())
+    }
+
+    val recordRepo: RecordRepo by lazy {
+        RecordRepo(database.recordDao(), database.recordTagDao(), database.tagDao())
+    }
+
+    val statsRepo: StatsRepo by lazy {
+        StatsRepo(database.recordDao())
+    }
+
+    val budgetRepo: BudgetRepo by lazy {
+        BudgetRepo(database.budgetDao())
+    }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    private fun requireContext(): Context {
+        return appContext ?: throw IllegalStateException("ServiceLocator must be initialized with Context in JiZhangApp.onCreate()")
+    }
+}

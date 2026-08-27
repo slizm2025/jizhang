@@ -1,0 +1,363 @@
+package com.example.jizhang.ui.common
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun NumericKeyboard(
+    amountInput: String,
+    onInputChanged: (String) -> Unit,
+    onConfirm: () -> Unit,
+    isMinimized: Boolean = false,
+    onToggleMinimize: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val rows = listOf(
+        listOf("7", "8", "9", "+"),
+        listOf("4", "5", "6", "-"),
+        listOf("1", "2", "3", "del"),
+        listOf(".", "0", "clear", "ok")
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+    ) {
+        // 键盘折叠控制条（Apple 风格手柄栏）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                    onToggleMinimize()
+                }
+                .padding(vertical = 4.dp, horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                if (isMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (isMinimized) "展开键盘" else "最小化键盘",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+
+        // 展开模式下的完整数字按键面板
+        AnimatedVisibility(
+            visible = !isMinimized,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+            ) {
+                for (row in rows) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                    ) {
+                        for (key in row) {
+                            AppleKeypadButton(
+                                key = key,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp),
+                                onClick = {
+                                    handleKeyPress(key, amountInput, onInputChanged, onConfirm)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 最小化模式下的紧凑操作条（快速确认、撤销及展开）
+        AnimatedVisibility(
+            visible = isMinimized,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                            onToggleMinimize()
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "当前金额: ¥$amountInput",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "点击展开键盘",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                            onConfirm()
+                        }
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "完成",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppleKeypadButton(
+    key: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+
+    val isOk = key == "ok"
+    val isOp = key == "+" || key == "-"
+    val isClear = key == "clear"
+
+    val bgColor = when {
+        isOk -> MaterialTheme.colorScheme.primary
+        isOp -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
+
+    val textColor = when {
+        isOk -> MaterialTheme.colorScheme.onPrimary
+        isOp -> MaterialTheme.colorScheme.primary
+        isClear -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .shadow(
+                elevation = if (isOk) 3.dp else 1.dp,
+                shape = RoundedCornerShape(12.dp),
+                clip = false
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .appleClickable(
+                pressedScale = 0.93f,
+                role = Role.Button
+            ) {
+                // Apple Multimodal 规范：仅在关键决策动作（确认完成、清空）时触发触觉反馈，避免普通打字时持续震动造成干扰
+                if (isOk || isClear) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        when (key) {
+            "del" -> Icon(
+                imageVector = Icons.AutoMirrored.Filled.Backspace,
+                contentDescription = "删除",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(2.dp)
+            )
+            "ok" -> Text(
+                text = "完成",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                letterSpacing = (-0.2).sp
+            )
+            "clear" -> Text(
+                text = "C",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+            else -> Text(
+                text = key,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                letterSpacing = (-0.3).sp
+            )
+        }
+    }
+}
+
+private fun handleKeyPress(
+    key: String,
+    current: String,
+    onInputChanged: (String) -> Unit,
+    onConfirm: () -> Unit
+) {
+    when (key) {
+        "ok" -> {
+            val evaluated = evaluateSimpleExpression(current)
+            onInputChanged(evaluated)
+            onConfirm()
+        }
+        "clear" -> onInputChanged("0")
+        "del" -> {
+            if (current.length <= 1) {
+                onInputChanged("0")
+            } else {
+                onInputChanged(current.dropLast(1))
+            }
+        }
+        "+", "-" -> {
+            if (current.isNotEmpty() && (current.last() == '+' || current.last() == '-')) {
+                onInputChanged(current.dropLast(1) + key)
+            } else {
+                val evaluated = evaluateSimpleExpression(current)
+                onInputChanged(evaluated + key)
+            }
+        }
+        "." -> {
+            val lastPart = current.split('+', '-').lastOrNull() ?: ""
+            if (!lastPart.contains('.')) {
+                onInputChanged(current + ".")
+            }
+        }
+        else -> {
+            if (current == "0") {
+                onInputChanged(key)
+            } else {
+                val lastPart = current.split('+', '-').lastOrNull() ?: ""
+                if (lastPart.contains('.')) {
+                    val decimals = lastPart.substringAfter('.')
+                    if (decimals.length < 2) {
+                        onInputChanged(current + key)
+                    }
+                } else {
+                    if (lastPart.length < 9) {
+                        onInputChanged(current + key)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun evaluateSimpleExpression(input: String): String {
+    if (input.isEmpty()) return "0"
+    val clean = if (input.last() == '+' || input.last() == '-') input.dropLast(1) else input
+    if (clean.isEmpty()) return "0"
+
+    val tokens = mutableListOf<String>()
+    var currentToken = StringBuilder()
+
+    for (ch in clean) {
+        if (ch == '+' || ch == '-') {
+            if (currentToken.isNotEmpty()) {
+                tokens.add(currentToken.toString())
+                currentToken = StringBuilder()
+            }
+            tokens.add(ch.toString())
+        } else {
+            currentToken.append(ch)
+        }
+    }
+    if (currentToken.isNotEmpty()) {
+        tokens.add(currentToken.toString())
+    }
+
+    if (tokens.isEmpty()) return "0"
+
+    try {
+        var total = tokens[0].toDoubleOrNull() ?: 0.0
+        var i = 1
+        while (i < tokens.size) {
+            val op = tokens[i]
+            val nextVal = if (i + 1 < tokens.size) tokens[i + 1].toDoubleOrNull() ?: 0.0 else 0.0
+            if (op == "+") {
+                total += nextVal
+            } else if (op == "-") {
+                total -= nextVal
+            }
+            i += 2
+        }
+
+        if (total < 0) total = 0.0
+        return if (total % 1.0 == 0.0) {
+            total.toLong().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.2f", total).trimEnd('0').trimEnd('.')
+        }
+    } catch (_: Exception) {
+        return clean
+    }
+}

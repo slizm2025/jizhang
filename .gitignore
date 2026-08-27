@@ -1,0 +1,17 @@
+# Gradle
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+.DS_Store
+
+# Local configuration & environment
+local.properties
+*.hprof
+
+# Node / Scratch / Temporary analysis files
+*.log
