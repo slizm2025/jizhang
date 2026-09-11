@@ -43,6 +43,7 @@ fun NumericKeyboard(
     onConfirm: () -> Unit,
     isMinimized: Boolean = false,
     onToggleMinimize: () -> Unit = {},
+    categoryHint: String? = null,
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
@@ -52,35 +53,84 @@ fun NumericKeyboard(
         listOf(".", "0", "clear", "ok")
     )
 
+    // 计算是否有正在输入的表达式（如 10+5）
+    val isExpression = amountInput.contains('+') || amountInput.contains('-')
+    val evaluatedValue = if (isExpression) evaluateSimpleExpression(amountInput) else null
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
     ) {
-        // 键盘折叠控制条（Apple 风格手柄栏）
+        // 键盘顶部实时金额与计算结果条（视线聚焦区，展开和收起均醒目展示）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .appleClickable(role = Role.Button, pressedScale = 0.98f) {
-                    onToggleMinimize()
-                }
-                .padding(vertical = 4.dp, horizontal = 16.dp),
-            horizontalArrangement = Arrangement.Center,
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 左侧：当前分类胶囊与计算式提示
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = categoryHint ?: "支出",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // 中间/右侧：键盘实时输入大字号金额与计算结果
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "¥",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = amountInput,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    letterSpacing = (-0.5).sp
+                )
+                if (evaluatedValue != null && evaluatedValue != amountInput) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "= ¥$evaluatedValue",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // 折叠/展开控制手柄按钮
             Box(
                 modifier = Modifier
-                    .size(width = 36.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                if (isMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = if (isMinimized) "展开键盘" else "最小化键盘",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(16.dp)
-            )
+                    .clip(RoundedCornerShape(8.dp))
+                    .appleClickable(role = Role.Button, pressedScale = 0.92f) {
+                        onToggleMinimize()
+                    }
+                    .padding(4.dp)
+            ) {
+                Icon(
+                    if (isMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isMinimized) "展开键盘" else "最小化键盘",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         // 展开模式下的完整数字按键面板
@@ -92,20 +142,20 @@ fun NumericKeyboard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
             ) {
                 for (row in rows) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 2.5.dp)
                     ) {
                         for (key in row) {
                             AppleKeypadButton(
                                 key = key,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 4.dp),
+                                    .padding(horizontal = 3.5.dp),
                                 onClick = {
                                     handleKeyPress(key, amountInput, onInputChanged, onConfirm)
                                 }
@@ -116,7 +166,7 @@ fun NumericKeyboard(
             }
         }
 
-        // 最小化模式下的紧凑操作条（快速确认、撤销及展开）
+        // 最小化模式下的紧凑操作条（快速确认、展开）
         AnimatedVisibility(
             visible = isMinimized,
             enter = fadeIn() + expandVertically(),
@@ -141,20 +191,11 @@ fun NumericKeyboard(
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "当前金额: ¥$amountInput",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = "点击展开键盘",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        text = "点击展开键盘输入金额",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
 
                 Box(
@@ -207,7 +248,7 @@ private fun AppleKeypadButton(
 
     Box(
         modifier = modifier
-            .height(54.dp)
+            .height(50.dp)
             .shadow(
                 elevation = if (isOk) 3.dp else 1.dp,
                 shape = RoundedCornerShape(12.dp),

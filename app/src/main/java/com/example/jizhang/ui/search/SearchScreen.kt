@@ -1,13 +1,14 @@
 package com.example.jizhang.ui.search
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,15 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -46,14 +46,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.MoneyText
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.Money
+import java.time.LocalDate
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +88,42 @@ fun SearchScreen(
     )
     val uiState by viewModel.uiState.collectAsState()
     val filter = uiState.filter
+    val context = LocalContext.current
+
+    fun showCustomRangePicker() {
+        val startCal = Calendar.getInstance()
+        filter.from?.let { startCal.timeInMillis = it }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val fromDate = LocalDate.of(year, month + 1, dayOfMonth)
+                val endCal = Calendar.getInstance()
+                if (filter.to != null) {
+                    val inclusiveEnd = DateRange.toInclusiveLocalDate(filter.to)
+                    endCal.set(inclusiveEnd.year, inclusiveEnd.monthValue - 1, inclusiveEnd.dayOfMonth)
+                } else {
+                    endCal.set(year, month, dayOfMonth)
+                }
+                DatePickerDialog(
+                    context,
+                    { _, endYear, endMonth, endDay ->
+                        val toDate = LocalDate.of(endYear, endMonth + 1, endDay)
+                        viewModel.updateCustomDateRange(fromDate, toDate)
+                    },
+                    endCal.get(Calendar.YEAR),
+                    endCal.get(Calendar.MONTH),
+                    endCal.get(Calendar.DAY_OF_MONTH)
+                ).apply {
+                    setTitle("结束日期")
+                }.show()
+            },
+            startCal.get(Calendar.YEAR),
+            startCal.get(Calendar.MONTH),
+            startCal.get(Calendar.DAY_OF_MONTH)
+        ).apply {
+            setTitle("开始日期")
+        }.show()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -110,7 +152,6 @@ fun SearchScreen(
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp)
         ) {
-            // Apple 风格圆角搜索栏
             OutlinedTextField(
                 value = filter.keyword,
                 onValueChange = { viewModel.updateKeyword(it) },
@@ -136,46 +177,63 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 类型筛选 Chips (iOS 胶囊标签)
+            Text(
+                text = "日期",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    DatePreset.ALL to "全部",
+                    DatePreset.TODAY to "今天",
+                    DatePreset.WEEK to "本周",
+                    DatePreset.MONTH to "本月"
+                ).forEach { (preset, label) ->
+                    SearchFilterChip(
+                        label = label,
+                        selected = filter.datePreset == preset,
+                        onClick = { viewModel.updateDatePreset(preset) }
+                    )
+                }
+                SearchFilterChip(
+                    label = if (filter.datePreset == DatePreset.CUSTOM && filter.from != null && filter.to != null) {
+                        DateRange.formatInclusiveRange(filter.from, filter.to)
+                    } else {
+                        "自定义"
+                    },
+                    selected = filter.datePreset == DatePreset.CUSTOM,
+                    onClick = { showCustomRangePicker() }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    Pair("全部", null),
+                    Pair("全部类型", null),
                     Pair("支出", RecordType.EXPENSE),
                     Pair("收入", RecordType.INCOME),
                     Pair("不计入", RecordType.EXCLUDE)
                 ).forEach { (label, typeVal) ->
-                    val isSelected = filter.type == typeVal
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { viewModel.updateType(typeVal) },
-                        shape = RoundedCornerShape(10.dp),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            borderColor = Color.Transparent,
-                            selectedBorderColor = Color.Transparent
-                        ),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        label = {
-                            Text(
-                                label,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    SearchFilterChip(
+                        label = label,
+                        selected = filter.type == typeVal,
+                        onClick = { viewModel.updateType(typeVal) }
                     )
                 }
             }
 
-            // 一级分类筛选（胶囊横向平滑滑动）
             val activeCategories = uiState.categories
             val primaryCategories = activeCategories.filter { it.parentId == null && (filter.type == null || it.type == filter.type) }
             if (primaryCategories.isNotEmpty()) {
@@ -187,62 +245,24 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val isAllSelected = filter.primaryCategoryId == null && filter.categoryId == null
-                    FilterChip(
+                    SearchFilterChip(
+                        label = "全部分类",
                         selected = isAllSelected,
                         onClick = { viewModel.updatePrimaryCategoryId(null) },
-                        shape = RoundedCornerShape(10.dp),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isAllSelected,
-                            borderColor = Color.Transparent,
-                            selectedBorderColor = Color.Transparent
-                        ),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        label = {
-                            Text(
-                                "全部分类",
-                                fontSize = 12.sp,
-                                fontWeight = if (isAllSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isAllSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        fontSize = 12.sp
                     )
-
                     primaryCategories.forEach { primaryCat ->
                         val isSelected = filter.primaryCategoryId == primaryCat.id
-                        FilterChip(
+                        SearchFilterChip(
+                            label = "${primaryCat.icon} ${primaryCat.name}",
                             selected = isSelected,
-                            onClick = {
-                                viewModel.updatePrimaryCategoryId(if (isSelected) null else primaryCat.id)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = Color.Transparent,
-                                selectedBorderColor = Color.Transparent
-                            ),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                            ),
-                            label = {
-                                Text(
-                                    "${primaryCat.icon} ${primaryCat.name}",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            onClick = { viewModel.updatePrimaryCategoryId(if (isSelected) null else primaryCat.id) },
+                            fontSize = 12.sp
                         )
                     }
                 }
             }
 
-            // 二级分类筛选（当选中某一级分类后展示其子分类，或者全量展示）
             val subCategories = if (filter.primaryCategoryId != null) {
                 activeCategories.filter { it.parentId == filter.primaryCategoryId }
             } else emptyList()
@@ -257,36 +277,18 @@ fun SearchScreen(
                 ) {
                     subCategories.forEach { subCat ->
                         val isSelected = filter.categoryId == subCat.id
-                        FilterChip(
+                        SearchFilterChip(
+                            label = "${subCat.icon} ${subCat.name}",
                             selected = isSelected,
-                            onClick = {
-                                viewModel.updateCategoryId(if (isSelected) null else subCat.id)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = Color.Transparent,
-                                selectedBorderColor = Color.Transparent
-                            ),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
-                            ),
-                            label = {
-                                Text(
-                                    "${subCat.icon} ${subCat.name}",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            onClick = { viewModel.updateCategoryId(if (isSelected) null else subCat.id) },
+                            fontSize = 11.sp,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
             }
 
-            // 标签筛选
             if (uiState.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
@@ -295,30 +297,11 @@ fun SearchScreen(
                 ) {
                     uiState.tags.forEach { tag ->
                         val isSelected = filter.tagId == tag.id
-                        FilterChip(
+                        SearchFilterChip(
+                            label = "#${tag.name}",
                             selected = isSelected,
-                            onClick = {
-                                viewModel.updateTagId(if (isSelected) null else tag.id)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = Color.Transparent,
-                                selectedBorderColor = Color.Transparent
-                            ),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                            ),
-                            label = {
-                                Text(
-                                    "#${tag.name}",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            onClick = { viewModel.updateTagId(if (isSelected) null else tag.id) },
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -326,7 +309,6 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 结果统计 Header
             Text(
                 text = "找到 ${uiState.results.size} 条记录",
                 fontSize = 13.sp,
@@ -336,8 +318,7 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 结果列表 (Apple 风格分组列表)
-            if (uiState.results.isEmpty()) {
+            if (uiState.dayGroups.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -347,68 +328,156 @@ fun SearchScreen(
                     Text("无匹配流水记录", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
             } else {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(uiState.results, key = { it.id }) { record ->
+                    uiState.dayGroups.forEach { dayGroup ->
+                        item(key = "header_${dayGroup.dateKey}") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .appleClickable(pressedScale = 0.98f) { onNavigateToEditRecord(record.id) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(record.categoryColor).copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(record.categoryIcon, fontSize = 18.sp)
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (record.parentCategoryName != null) "${record.parentCategoryName} - ${record.categoryName}" else record.categoryName,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.2).sp
-                                    )
-                                    Text(
-                                        text = "${DateRange.formatDate(record.occurredAt)}  ${record.note}",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-
-                                MoneyText(
-                                    amountCents = record.amountCents,
-                                    type = record.type,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                Text(
+                                    text = "${dayGroup.dateStr} ${dayGroup.dayOfWeekStr}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Row {
+                                    if (dayGroup.totalExpenseCents > 0) {
+                                        Text(
+                                            text = "支: ¥${Money.formatCents(dayGroup.totalExpenseCents)}  ",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (dayGroup.totalIncomeCents > 0) {
+                                        Text(
+                                            text = "收: ¥${Money.formatCents(dayGroup.totalIncomeCents)}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
-                            Box(
+                        }
+
+                        itemsIndexed(
+                            items = dayGroup.records,
+                            key = { _, record -> "record_${record.id}" }
+                        ) { index, record ->
+                            val isFirst = index == 0
+                            val isLast = index == dayGroup.records.lastIndex
+                            val shape = RoundedCornerShape(
+                                topStart = if (isFirst) 20.dp else 0.dp,
+                                topEnd = if (isFirst) 20.dp else 0.dp,
+                                bottomStart = if (isLast) 20.dp else 0.dp,
+                                bottomEnd = if (isLast) 20.dp else 0.dp
+                            )
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 66.dp)
-                                    .height(0.5.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                            )
+                                    .padding(bottom = if (isLast) 8.dp else 0.dp)
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .appleClickable(pressedScale = 0.98f) { onNavigateToEditRecord(record.id) }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(record.categoryColor).copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(record.categoryIcon, fontSize = 18.sp)
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (record.parentCategoryName != null) {
+                                                "${record.parentCategoryName} - ${record.categoryName}"
+                                            } else {
+                                                record.categoryName
+                                            },
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.2).sp
+                                        )
+                                        if (record.note.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = record.note,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    MoneyText(
+                                        amountCents = record.amountCents,
+                                        type = record.type,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                if (!isLast) {
+                                    AppleListDivider(startIndent = 66.dp)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SearchFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    fontSize: TextUnit = 13.sp,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    selectedLabelColor: Color = MaterialTheme.colorScheme.primary
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = Color.Transparent,
+            selectedBorderColor = Color.Transparent
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            selectedContainerColor = selectedContainerColor
+        ),
+        label = {
+            Text(
+                label,
+                fontSize = fontSize,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) selectedLabelColor else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    )
 }

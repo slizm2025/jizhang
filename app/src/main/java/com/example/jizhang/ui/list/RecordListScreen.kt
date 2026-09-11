@@ -92,7 +92,6 @@ fun RecordListScreen(
     viewModel: ListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val isReducedMotion = LocalReducedMotion.current
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
     var selectedRecordForAction by remember { mutableStateOf<RecordWithCategoryAndTags?>(null) }
@@ -189,44 +188,6 @@ fun RecordListScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // 超期未备份提醒横幅
-            AnimatedVisibility(
-                visible = uiState.showBackupBanner,
-                enter = if (isReducedMotion) fadeIn() else fadeIn() + slideInVertically(),
-                exit = fadeOut()
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = "未备份警告",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (uiState.unbackedDays == 0) "尚未备份过数据，建议立即备份" else "已 ${uiState.unbackedDays} 天未备份数据，建议立即备份",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onNavigateToSettings) {
-                            Text("去备份", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
             // Apple 设计语言月度概览大卡片
             AppleCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)

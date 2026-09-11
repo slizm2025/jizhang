@@ -2,7 +2,7 @@ package com.example.jizhang.ui.splash
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.jizhang.data.repo.RecordRepo
+import com.example.jizhang.data.repo.StatsRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +22,7 @@ data class FluidSplashUiState(
 )
 
 class FluidSplashViewModel(
-    private val recordRepo: RecordRepo = ServiceLocator.recordRepo
+    private val statsRepo: StatsRepo = ServiceLocator.statsRepo
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FluidSplashUiState())
@@ -34,20 +34,20 @@ class FluidSplashViewModel(
 
     private fun loadCurrentMonthStats() {
         val nowYm = YearMonth.now(DateRange.zoneId)
-        val (from, to) = DateRange.getEpochRange(nowYm)
+        val (from, to) = DateRange.getMonthRange(nowYm)
         val ymDisplay = DateRange.formatYearMonthDisplay(nowYm)
 
         viewModelScope.launch {
-            recordRepo.getSummaryByRange(from, to, null).collect { summary ->
+            statsRepo.getSummaryByRange(from, to, null).collect { summary ->
                 val inc = summary?.incomeCents ?: 0L
                 val exp = summary?.expenseCents ?: 0L
                 val total = inc + exp
 
                 val (incRatio, expRatio) = if (total > 0) {
-                    val r = (inc.toFloat() / total).coerceIn(0.15f, 0.85f)
+                    val r = inc.toFloat() / total
                     Pair(r, 1f - r)
                 } else {
-                    Pair(0.5f, 0.5f)
+                    Pair(0f, 0f)
                 }
 
                 val balance = inc - exp

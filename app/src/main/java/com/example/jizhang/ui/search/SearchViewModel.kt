@@ -5,11 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.di.ServiceLocator
+import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -21,9 +23,28 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+enum class DatePreset {
+    ALL,
+    TODAY,
+    WEEK,
+    MONTH,
+    CUSTOM
+}
+
+data class SearchDayGroup(
+    val dateKey: String,
+    val dateStr: String,
+    val dayOfWeekStr: String,
+    val totalExpenseCents: Long,
+    val totalIncomeCents: Long,
+    val records: List<RecordWithCategoryAndTags>
+)
 
 data class SearchFilter(
     val keyword: String = "",
+    val datePreset: DatePreset = DatePreset.ALL,
     val from: Long? = null,
     val to: Long? = null,
     val ledgerId: Long? = null,
@@ -40,7 +61,8 @@ data class SearchUiState(
     val ledgers: List<LedgerEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
-    val results: List<RecordWithCategoryAndTags> = emptyList()
+    val results: List<RecordWithCategoryAndTags> = emptyList(),
+    val dayGroups: List<SearchDayGroup> = emptyList()
 )
 
 class SearchViewModel(
@@ -54,13 +76,16 @@ class SearchViewModel(
     initialLedgerId: Long? = null
 ) : ViewModel() {
 
-    private val _filter = MutableStateFlow(SearchFilter(
-        categoryId = initialCategoryId,
-        type = initialType,
-        from = initialFrom,
-        to = initialTo,
-        ledgerId = initialLedgerId
-    ))
+    private val _filter = MutableStateFlow(
+        SearchFilter(
+            categoryId = initialCategoryId,
+            type = initialType,
+            from = initialFrom,
+            to = initialTo,
+            ledgerId = initialLedgerId,
+            datePreset = resolveDatePreset(initialFrom, initialTo)
+        )
+    )
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
@@ -114,13 +139,23 @@ class SearchViewModel(
                         keyword = kw
                     )
                 }.collect { list ->
-                    _uiState.value = _uiState.value.copy(results = list)
+                    _uiState.value = _uiState.value.copy(
+                        results = list,
+                        dayGroups = groupRecordsByDay(list)
+                    )
                 }
         }
     }
 
     fun applyInitialFilters(categoryId: Long?, type: Int?, from: Long?, to: Long?, ledgerId: Long?) {
-        _filter.value = _filter.value.copy(categoryId = categoryId, type = type, from = from, to = to, ledgerId = ledgerId)
+        _filter.value = _filter.value.copy(
+            categoryId = categoryId,
+            type = type,
+            from = from,
+            to = to,
+            ledgerId = ledgerId,
+            datePreset = resolveDatePreset(from, to)
+        )
     }
 
     fun updateKeyword(keyword: String) {
@@ -155,7 +190,73 @@ class SearchViewModel(
         _filter.value = _filter.value.copy(maxAmountStr = max)
     }
 
+    fun updateDatePreset(preset: DatePreset) {
+        if (preset == DatePreset.CUSTOM) return
+        val (from, to) = rangeForPreset(preset)
+        _filter.value = _filter.value.copy(datePreset = preset, from = from, to = to)
+    }
+
+    fun updateCustomDateRange(fromDate: LocalDate, toDate: LocalDate) {
+        val (from, to) = DateRange.getInclusiveDateRange(fromDate, toDate)
+        _filter.value = _filter.value.copy(datePreset = DatePreset.CUSTOM, from = from, to = to)
+    }
+
     fun clearFilters() {
         _filter.value = SearchFilter()
+    }
+
+    companion object {
+        fun resolveDatePreset(from: Long?, to: Long?): DatePreset {
+            if (from == null && to == null) return DatePreset.ALL
+            val today = DateRange.todayRange()
+            if (from == today.first && to == today.second) return DatePreset.TODAY
+            val week = DateRange.currentWeekRange()
+            if (from == week.first && to == week.second) return DatePreset.WEEK
+            val month = DateRange.currentMonthRange()
+            if (from == month.first && to == month.second) return DatePreset.MONTH
+            return DatePreset.CUSTOM
+        }
+
+        fun rangeForPreset(preset: DatePreset): Pair<Long?, Long?> {
+            return when (preset) {
+                DatePreset.ALL, DatePreset.CUSTOM -> Pair(null, null)
+                DatePreset.TODAY -> {
+                    val range = DateRange.todayRange()
+                    Pair(range.first, range.second)
+                }
+                DatePreset.WEEK -> {
+                    val range = DateRange.currentWeekRange()
+                    Pair(range.first, range.second)
+                }
+                DatePreset.MONTH -> {
+                    val range = DateRange.currentMonthRange()
+                    Pair(range.first, range.second)
+                }
+            }
+        }
+
+        fun groupRecordsByDay(records: List<RecordWithCategoryAndTags>): List<SearchDayGroup> {
+            return records
+                .groupBy { DateRange.formatDate(it.occurredAt) }
+                .map { (dateStr, list) ->
+                    var dayExpense = 0L
+                    var dayIncome = 0L
+                    for (r in list) {
+                        when (r.type) {
+                            RecordType.EXPENSE -> dayExpense += r.amountCents
+                            RecordType.INCOME -> dayIncome += r.amountCents
+                        }
+                    }
+                    SearchDayGroup(
+                        dateKey = dateStr,
+                        dateStr = dateStr,
+                        dayOfWeekStr = DateRange.dayOfWeekShort(list.first().occurredAt),
+                        totalExpenseCents = dayExpense,
+                        totalIncomeCents = dayIncome,
+                        records = list
+                    )
+                }
+                .sortedByDescending { it.dateKey }
+        }
     }
 }
