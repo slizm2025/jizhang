@@ -6,13 +6,13 @@ import java.util.UUID
 import kotlin.math.roundToLong
 
 @Serializable
-enum class DurableCategory(val label: String) {
-    DIGITAL("数码电子"),
-    APPLIANCE("家电家居"),
-    FASHION("服饰鞋包"),
-    TRANSPORT("出行装备"),
-    HOBBY("影音外设"),
-    OTHER("其他耐用品")
+enum class DurableCategory(val label: String, val defaultIconKey: String) {
+    DIGITAL("数码电子", "phone"),
+    APPLIANCE("家电家居", "appliance"),
+    FASHION("服饰鞋包", "fashion"),
+    TRANSPORT("出行装备", "transport"),
+    HOBBY("影音外设", "audio"),
+    OTHER("其他物品", "box")
 }
 
 @Serializable
@@ -32,6 +32,7 @@ data class DurableItem(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val category: DurableCategory = DurableCategory.DIGITAL,
+    val iconKey: String = "",
     val trackingMode: DurableTrackingMode = DurableTrackingMode.BY_DAY,
     val purchasePriceCents: Long,
     val extraCostCents: Long = 0L,
@@ -101,7 +102,11 @@ object DurableCostCalculator {
         // 包含购入当天，最少按 1 天计算，避免除零
         val ownedDays = (endEpoch - item.purchaseEpochDay + 1L).coerceAtLeast(1L)
         val grossCostCents = (item.purchasePriceCents.coerceAtLeast(0L) + item.extraCostCents.coerceAtLeast(0L))
-        val resale = item.resalePriceCents.coerceAtLeast(0L)
+        val resale = if (item.status == DurableStatus.RETIRED) {
+            item.resalePriceCents.coerceAtLeast(0L)
+        } else {
+            0L
+        }
         val netCostCents = (grossCostCents - resale).coerceAtLeast(0L)
 
         val (unitCostCents, unitSuffix) = when (item.trackingMode) {
@@ -178,7 +183,7 @@ object DurableCostCalculator {
             activeGrossCostCents = active.sumOf { it.grossCostCents },
             activeNetCostCents = active.sumOf { it.netCostCents },
             activeTotalDailyCostCents = activeDailySum,
-            totalRecoveredCents = evaluated.sumOf { it.item.resalePriceCents.coerceAtLeast(0L) },
+            totalRecoveredCents = retired.sumOf { it.item.resalePriceCents.coerceAtLeast(0L) },
             expiringWarrantyCount = expiringCount
         )
     }

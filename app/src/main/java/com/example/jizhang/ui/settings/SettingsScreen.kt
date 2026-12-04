@@ -330,7 +330,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SettingIconBadge(
-                                resId = R.drawable.ic_budget_shield,
+                                resId = R.drawable.ic_durable_box,
                                 bgTint = Color(0xFFFAF3E8),
                                 contentDescription = "耐用品库"
                             )

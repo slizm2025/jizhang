@@ -213,14 +213,26 @@ fun RecordListScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToSearch) {
-                        Icon(Icons.Default.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = onNavigateToStats) {
-                        Icon(Icons.Default.BarChart, contentDescription = "统计分析", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置与备份", tint = MaterialTheme.colorScheme.onSurface)
+                    Row(
+                        modifier = Modifier.padding(end = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HomeTopActionIcon(
+                            iconRes = R.drawable.ic_nav_search,
+                            contentDescription = "搜索",
+                            onClick = onNavigateToSearch
+                        )
+                        HomeTopActionIcon(
+                            iconRes = R.drawable.ic_nav_stats,
+                            contentDescription = "统计分析",
+                            onClick = onNavigateToStats
+                        )
+                        HomeTopActionIcon(
+                            iconRes = R.drawable.ic_nav_settings,
+                            contentDescription = "设置与备份",
+                            onClick = onNavigateToSettings
+                        )
                     }
                 }
             )
@@ -872,6 +884,34 @@ fun RecordListScreen(
                     }
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun HomeTopActionIcon(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                0.75.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                RoundedCornerShape(13.dp)
+            )
+            .appleClickable(role = Role.Button, pressedScale = 0.90f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = iconRes),
+            contentDescription = contentDescription,
+            modifier = Modifier.size(24.dp),
+            contentScale = ContentScale.Fit
         )
     }
 }

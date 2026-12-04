@@ -85,6 +85,7 @@ class DurableItemController(
         current[idx] = item.copy(
             status = DurableStatus.ACTIVE,
             retiredEpochDay = null,
+            resalePriceCents = 0L,
             updatedAt = System.currentTimeMillis()
         )
         userPreferences.saveDurableItems(current)

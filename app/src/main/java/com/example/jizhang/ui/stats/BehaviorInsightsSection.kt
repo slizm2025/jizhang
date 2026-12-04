@@ -1,5 +1,6 @@
 package com.example.jizhang.ui.stats
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.jizhang.R
 import com.example.jizhang.data.stats.BehaviorInsights
 import com.example.jizhang.data.stats.BehaviorInsightsCalculator
 import com.example.jizhang.data.stats.FrequentNoteItem
@@ -63,35 +67,15 @@ fun BehaviorInsightsBlock(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 板块标题
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "消费行为洞察",
-                fontFamily = FontFamily.Serif,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(TeaLeaf.copy(alpha = 0.12f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "纯本地分析",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TeaLeaf
-                )
-            }
-        }
+        // 板块标题（简洁克制，无多余标签）
+        Text(
+            text = "消费行为洞察",
+            fontFamily = FontFamily.Serif,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        )
 
         // 1. 拿铁因子雷达（高频小额漏水）
         LatteFactorCard(
@@ -137,16 +121,16 @@ private fun LatteFactorCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(HoneyAmber.copy(alpha = 0.15f)),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(HoneyAmber.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Default.LocalCafe,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_insight_latte),
                             contentDescription = null,
-                            tint = HoneyAmber,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(26.dp),
+                            contentScale = ContentScale.Fit
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -288,16 +272,16 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(TeaLeaf.copy(alpha = 0.14f)),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TeaLeaf.copy(alpha = 0.13f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Default.Schedule,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_insight_clock),
                             contentDescription = null,
-                            tint = TeaLeaf,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(26.dp),
+                            contentScale = ContentScale.Fit
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -410,11 +394,11 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.NightsStay,
+                Image(
+                    painter = painterResource(id = R.drawable.ic_insight_night),
                     contentDescription = null,
-                    tint = if (timePattern.lateNightCount > 0) ClayCoral else TeaLeaf,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(24.dp),
+                    contentScale = ContentScale.Fit
                 )
                 val lateMsg = if (timePattern.lateNightCount > 0) {
                     "深夜 (22:00–02:00) 消费 ${timePattern.lateNightCount} 笔，共 ¥${Money.formatCents(timePattern.lateNightTotalCents)}（占 ${String.format("%.1f", timePattern.lateNightSharePercent)}%）"
@@ -492,6 +476,21 @@ private fun YoYBaselineCard(baseline: YoYBaselineInsight) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(TeaLeaf.copy(alpha = 0.11f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_insight_yoy),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -567,11 +566,28 @@ private fun FrequentNotesCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "高频备注 / 店铺排行",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TeaLeaf.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_insight_merchant),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "高频备注 / 店铺排行",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Text(
                     text = "点击看明细",
                     fontSize = 11.sp,

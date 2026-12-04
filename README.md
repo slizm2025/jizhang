@@ -4,12 +4,12 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-34875B?style=flat-square)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-266A46?style=flat-square)
-![Version](https://img.shields.io/badge/Latest-v1.6.0%20(Build%2014)-C98A32?style=flat-square)
+![Version](https://img.shields.io/badge/Latest-v1.6.1%20(Build%2015)-C98A32?style=flat-square)
 ![License](https://img.shields.io/badge/Data-100%25%20Local%20First-3C7A72?style=flat-square)
 
 ---
 
-## ✨ 当前版本（v1.6.0）核心功能
+## ✨ 当前版本（v1.6.1）核心功能
 
 ### 1. 液态流体启动画境
 - 启动页采用「茶绿 × 暖蜜」双色液态流体动态水波效果，液面高度随当月支出占比实时起伏；
@@ -102,6 +102,7 @@
 
 ## 📝 近期版本记录
 
+- **`v1.6.1` (Build 15)**：全站 27 枚全新 3D 哑光泥塑图标大换装（首页右上角三入口、设置页备份与管理全系、全部账本与一级分类、消费行为洞察 5 枚「以图表意」图标、耐用品 7 枚专属图标并支持分类联动图标选择）；替换耐用品原生日期选择器为「素雅茶笺」定制日历弹窗；修复退役物品恢复服役后残留售卖价问题并清理多余提示词。
 - **`v1.6.0` (Build 14)**：新增 **耐用品库「物尽其用」**（独立大件台账、按天/按次日均成本、回本进度条、保修临期提醒、退役二手回血净成本、长按流水单向复制，完整纳入云同步与备份）与 **纯本地消费行为洞察**（拿铁因子雷达、工作日 vs 周末与深夜时段画像、去年同期/近3月均值同比、高频备注排行点击钻取）。
 - **`v1.5.1` (Build 13)**：优化 Google 云盘多账号切换体验——点击「连接 / 切换账号」固定唤起 Google 系统账号选择器并按选定账号精确授权，严格隔离多账号令牌与目录缓存。
 - **`v1.5.0` (Build 12)**：云同步新增 **Google 云盘原生支持**（Play Services 一键账号授权、`drive.file` 最小权限可见目录同步、401 令牌静默刷新、与 WebDAV 一键切换，共用防抖自动同步、AES-256 端到端加密与冲突快照保护）。

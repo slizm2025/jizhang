@@ -87,4 +87,24 @@ class DurableCostCalculatorTest {
         // 总日均仅汇总按天持有物品，不把按次成本误加进日均
         assertEquals(2_000L, summary.activeTotalDailyCostCents)
     }
+
+    @Test
+    fun evaluate_activeItemIgnoresStaleResalePriceAfterReactivation() {
+        val today = LocalDate.of(2026, 12, 4)
+        val reactivated = DurableItem(
+            id = "item-reactivated",
+            name = "耳机",
+            purchasePriceCents = 100_000L,
+            purchaseEpochDay = today.minusDays(99).toEpochDay(),
+            status = DurableStatus.ACTIVE,
+            resalePriceCents = 40_000L // 即使旧数据残留回血价，服役中也绝不应抵扣或计入回血
+        )
+
+        val metrics = DurableCostCalculator.evaluate(reactivated, today)
+        assertEquals(100_000L, metrics.netCostCents)
+        assertEquals(1_000L, metrics.unitCostCents)
+
+        val summary = DurableCostCalculator.summarize(listOf(reactivated), today)
+        assertEquals(0L, summary.totalRecoveredCents)
+    }
 }

@@ -1,7 +1,8 @@
 package com.example.jizhang.ui.durable
 
-import android.app.DatePickerDialog
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -65,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.jizhang.R
 import com.example.jizhang.data.durable.DurableCategory
 import com.example.jizhang.data.durable.DurableCostCalculator
 import com.example.jizhang.data.durable.DurableItem
@@ -88,6 +92,7 @@ import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleSegmentedControl
+import com.example.jizhang.ui.common.TeaDatePickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.ClayCoral
 import com.example.jizhang.ui.theme.HoneyAmber
@@ -99,20 +104,44 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToLong
 
+private data class DurableIconOption(
+    val key: String,
+    val label: String,
+    @DrawableRes val resId: Int,
+    val accentTint: Color
+)
+
+private val DURABLE_ICON_OPTIONS = listOf(
+    DurableIconOption("phone", "手机", R.drawable.ic_durable_phone, Color(0xFF34875B)),
+    DurableIconOption("laptop", "电脑", R.drawable.ic_durable_laptop, Color(0xFF3C7A72)),
+    DurableIconOption("audio", "耳机", R.drawable.ic_durable_audio, Color(0xFF7D63A8)),
+    DurableIconOption("appliance", "家电", R.drawable.ic_durable_appliance, Color(0xFF3C7A72)),
+    DurableIconOption("fashion", "服饰", R.drawable.ic_durable_fashion, Color(0xFFC98A32)),
+    DurableIconOption("transport", "出行", R.drawable.ic_durable_transport, Color(0xFF567EA8)),
+    DurableIconOption("box", "收纳", R.drawable.ic_durable_box, Color(0xFF7B857D))
+)
+
+private fun resolveDurableIconOption(iconKey: String, category: DurableCategory): DurableIconOption {
+    val targetKey = iconKey.ifBlank { category.defaultIconKey }
+    return DURABLE_ICON_OPTIONS.find { it.key == targetKey }
+        ?: DURABLE_ICON_OPTIONS.find { it.key == category.defaultIconKey }
+        ?: DURABLE_ICON_OPTIONS.last()
+}
+
 private data class DurableTemplate(
     val title: String,
     val subtitle: String,
     val category: DurableCategory,
     val trackingMode: DurableTrackingMode,
     val lifespanDays: Int?,
-    val iconOverride: ImageVector? = null
+    val iconKey: String = category.defaultIconKey
 )
 
 private val DURABLE_TEMPLATES = listOf(
-    DurableTemplate("主力手机", "3年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1095),
-    DurableTemplate("无线耳机", "2年 · 按天折算", DurableCategory.HOBBY, DurableTrackingMode.BY_DAY, 730),
-    DurableTemplate("笔记本电脑", "4年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1460, Icons.Default.LaptopMac),
-    DurableTemplate("冲锋衣 / 装备", "按次打卡计费", DurableCategory.FASHION, DurableTrackingMode.BY_USE, null)
+    DurableTemplate("主力手机", "3年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1095, "phone"),
+    DurableTemplate("无线耳机", "2年 · 按天折算", DurableCategory.HOBBY, DurableTrackingMode.BY_DAY, 730, "audio"),
+    DurableTemplate("笔记本电脑", "4年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1460, "laptop"),
+    DurableTemplate("冲锋衣 / 装备", "按次打卡计费", DurableCategory.FASHION, DurableTrackingMode.BY_USE, null, "fashion")
 )
 
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -394,18 +423,20 @@ private fun DurableSummaryHeroCard(summary: DurablePortfolioSummary) {
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(TeaLeaf.copy(alpha = 0.12f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "独立台账 · 不混流水",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TeaLeaf
-                    )
+                if (summary.activeCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TeaLeaf.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "服役 ${summary.activeCount} 件",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TeaLeaf
+                        )
+                    }
                 }
             }
 
@@ -474,7 +505,9 @@ private fun DurableItemCard(
     onIncrementUse: () -> Unit
 ) {
     val item = metrics.item
-    val (catIcon, catTint) = categoryVisual(item.category)
+    val iconOpt = remember(item.iconKey, item.category) {
+        resolveDurableIconOption(item.iconKey, item.category)
+    }
     val purchaseDateStr = remember(item.purchaseEpochDay) {
         LocalDate.ofEpochDay(item.purchaseEpochDay).format(DATE_FMT)
     }
@@ -493,16 +526,16 @@ private fun DurableItemCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(44.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .background(catTint.copy(alpha = 0.14f)),
+                        .background(iconOpt.accentTint.copy(alpha = 0.13f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = catIcon,
+                    Image(
+                        painter = painterResource(id = iconOpt.resId),
                         contentDescription = item.category.label,
-                        tint = catTint,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(32.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
 
@@ -563,7 +596,7 @@ private fun DurableItemCard(
                             modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
-                    val priceHint = if (item.resalePriceCents > 0L) {
+                    val priceHint = if (item.status == DurableStatus.RETIRED && item.resalePriceCents > 0L) {
                         "净 ¥${Money.formatCents(metrics.netCostCents)}"
                     } else {
                         "¥${Money.formatCents(metrics.grossCostCents)}"
@@ -578,9 +611,10 @@ private fun DurableItemCard(
             }
 
             // 标签徽章行 + 按次模式的 +1 快捷按钮
+            val showResaleBadge = item.status == DurableStatus.RETIRED && item.resalePriceCents > 0L
             val hasBadges = metrics.warrantyState != WarrantyState.NONE ||
                 item.extraCostCents > 0L ||
-                item.resalePriceCents > 0L ||
+                showResaleBadge ||
                 (item.status == DurableStatus.ACTIVE && item.trackingMode == DurableTrackingMode.BY_USE)
 
             if (hasBadges) {
@@ -619,7 +653,7 @@ private fun DurableItemCard(
                                 color = HoneyAmber
                             )
                         }
-                        if (item.resalePriceCents > 0L) {
+                        if (showResaleBadge) {
                             MiniPill(
                                 text = "回血 ¥${Money.formatCents(item.resalePriceCents)}",
                                 color = TeaLeaf
@@ -724,16 +758,16 @@ private fun DurableEmptyCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(TeaLeaf.copy(alpha = 0.12f)),
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(TeaLeaf.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Inventory2,
+                Image(
+                    painter = painterResource(id = R.drawable.ic_durable_box),
                     contentDescription = null,
-                    tint = TeaLeaf,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(48.dp),
+                    contentScale = ContentScale.Fit
                 )
             }
             Text(
@@ -763,8 +797,7 @@ private fun DurableEmptyCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowTemplates.forEach { tpl ->
-                                val (catIcon, tint) = categoryVisual(tpl.category)
-                                val icon = tpl.iconOverride ?: catIcon
+                                val iconOpt = resolveDurableIconOption(tpl.iconKey, tpl.category)
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
@@ -778,12 +811,17 @@ private fun DurableEmptyCard(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(tint.copy(alpha = 0.14f)),
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(iconOpt.accentTint.copy(alpha = 0.13f)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                                        Image(
+                                            painter = painterResource(id = iconOpt.resId),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(25.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
@@ -816,6 +854,13 @@ private fun DurableItemEditorDialog(
 
     var name by remember { mutableStateOf(initialItem?.name ?: template?.title.orEmpty()) }
     var category by remember { mutableStateOf(initialItem?.category ?: template?.category ?: DurableCategory.DIGITAL) }
+    var selectedIconKey by remember {
+        mutableStateOf(
+            initialItem?.iconKey?.ifBlank { initialItem.category.defaultIconKey }
+                ?: template?.iconKey
+                ?: DurableCategory.DIGITAL.defaultIconKey
+        )
+    }
     var trackingMode by remember {
         mutableStateOf(initialItem?.trackingMode ?: template?.trackingMode ?: DurableTrackingMode.BY_DAY)
     }
@@ -845,16 +890,8 @@ private fun DurableItemEditorDialog(
     }
     var note by remember { mutableStateOf(initialItem?.note.orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
-
-    fun openDatePicker(current: LocalDate, onPicked: (LocalDate) -> Unit) {
-        DatePickerDialog(
-            context,
-            { _, y, m, d -> onPicked(LocalDate.of(y, m + 1, d)) },
-            current.year,
-            current.monthValue - 1,
-            current.dayOfMonth
-        ).show()
-    }
+    var showPurchaseDatePicker by remember { mutableStateOf(false) }
+    var showWarrantyDatePicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         shape = RoundedCornerShape(24.dp),
@@ -885,7 +922,7 @@ private fun DurableItemEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 分类 2x3 网格（6 个分类全展示，零截断）
+                // 分类 2x3 图文网格（点击分类自动匹配对应默认 3D 图标）
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -897,32 +934,90 @@ private fun DurableItemEditorDialog(
                         ) {
                             rowCats.forEach { cat ->
                                 val selected = cat == category
-                                val (_, tint) = categoryVisual(cat)
-                                Box(
+                                val opt = resolveDurableIconOption(cat.defaultIconKey, cat)
+                                Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .background(
-                                            if (selected) tint.copy(alpha = 0.16f)
-                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                            if (selected) opt.accentTint.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
                                         )
                                         .border(
-                                            0.75.dp,
-                                            if (selected) tint else Color.Transparent,
-                                            RoundedCornerShape(9.dp)
+                                            0.85.dp,
+                                            if (selected) opt.accentTint else Color.Transparent,
+                                            RoundedCornerShape(10.dp)
                                         )
-                                        .appleClickable(role = Role.RadioButton) { category = cat }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
+                                        .appleClickable(role = Role.RadioButton) {
+                                            category = cat
+                                            selectedIconKey = cat.defaultIconKey
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
+                                    Image(
+                                        painter = painterResource(id = opt.resId),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = cat.label,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (selected) opt.accentTint else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // 3D 物品图标点选条（支持自由微调如数码分类下选「电脑」或「手机」）
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("物品图标", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DURABLE_ICON_OPTIONS.forEach { opt ->
+                            val isPicked = opt.key == selectedIconKey
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(
+                                        if (isPicked) opt.accentTint.copy(alpha = 0.16f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isPicked) opt.accentTint else Color.Transparent,
+                                        RoundedCornerShape(11.dp)
+                                    )
+                                    .appleClickable(role = Role.RadioButton, pressedScale = 0.94f) {
+                                        selectedIconKey = opt.key
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Image(
+                                    painter = painterResource(id = opt.resId),
+                                    contentDescription = opt.label,
+                                    modifier = Modifier.size(26.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = opt.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isPicked) opt.accentTint else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -983,7 +1078,7 @@ private fun DurableItemEditorDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                         .appleClickable(role = Role.Button) {
-                            openDatePicker(purchaseDate) { picked -> purchaseDate = picked }
+                            showPurchaseDatePicker = true
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1054,9 +1149,7 @@ private fun DurableItemEditorDialog(
                             "+1年" to { warrantyEndDate = purchaseDate.plusYears(1) },
                             "+2年" to { warrantyEndDate = purchaseDate.plusYears(2) },
                             "自选" to {
-                                openDatePicker(warrantyEndDate ?: purchaseDate.plusYears(1)) { picked ->
-                                    warrantyEndDate = picked
-                                }
+                                showWarrantyDatePicker = true
                             }
                         )
                         chips.forEach { (label, action) ->
@@ -1138,6 +1231,7 @@ private fun DurableItemEditorDialog(
                     )).copy(
                         name = trimmedName,
                         category = category,
+                        iconKey = selectedIconKey,
                         trackingMode = trackingMode,
                         purchasePriceCents = priceCents,
                         extraCostCents = extraCents,
@@ -1158,6 +1252,30 @@ private fun DurableItemEditorDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+
+    if (showPurchaseDatePicker) {
+        TeaDatePickerDialog(
+            initialDate = purchaseDate,
+            title = "选择购入日期",
+            onDismiss = { showPurchaseDatePicker = false },
+            onConfirm = { picked ->
+                purchaseDate = picked
+                showPurchaseDatePicker = false
+            }
+        )
+    }
+
+    if (showWarrantyDatePicker) {
+        TeaDatePickerDialog(
+            initialDate = warrantyEndDate ?: purchaseDate.plusYears(1),
+            title = "选择保修到期日",
+            onDismiss = { showWarrantyDatePicker = false },
+            onConfirm = { picked ->
+                warrantyEndDate = picked
+                showWarrantyDatePicker = false
+            }
+        )
+    }
 
     if (confirmDelete && initialItem != null) {
         AlertDialog(
@@ -1188,8 +1306,8 @@ private fun RetireDurableDialog(
     onDismiss: () -> Unit,
     onConfirm: (retiredEpochDay: Long, resalePriceCents: Long) -> Unit
 ) {
-    val context = LocalContext.current
     var retiredDate by remember { mutableStateOf(today) }
+    var showRetireDatePicker by remember { mutableStateOf(false) }
     var resaleText by remember {
         mutableStateOf(item.resalePriceCents.takeIf { it > 0L }?.let { Money.formatCents(it) }.orEmpty())
     }
@@ -1223,13 +1341,7 @@ private fun RetireDurableDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                         .appleClickable(role = Role.Button) {
-                            DatePickerDialog(
-                                context,
-                                { _, y, m, d -> retiredDate = LocalDate.of(y, m + 1, d) },
-                                retiredDate.year,
-                                retiredDate.monthValue - 1,
-                                retiredDate.dayOfMonth
-                            ).show()
+                            showRetireDatePicker = true
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1285,6 +1397,18 @@ private fun RetireDurableDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+
+    if (showRetireDatePicker) {
+        TeaDatePickerDialog(
+            initialDate = retiredDate,
+            title = "选择退役日期",
+            onDismiss = { showRetireDatePicker = false },
+            onConfirm = { picked ->
+                retiredDate = picked
+                showRetireDatePicker = false
+            }
+        )
+    }
 }
 
 private fun parseYuanToCents(raw: String): Long? {
@@ -1293,13 +1417,4 @@ private fun parseYuanToCents(raw: String): Long? {
     val value = cleaned.toDoubleOrNull() ?: return null
     if (value < 0.0) return null
     return (value * 100.0).roundToLong()
-}
-
-private fun categoryVisual(category: DurableCategory): Pair<ImageVector, Color> = when (category) {
-    DurableCategory.DIGITAL -> Icons.Default.Smartphone to Color(0xFF34875B)
-    DurableCategory.APPLIANCE -> Icons.Default.Kitchen to Color(0xFF3C7A72)
-    DurableCategory.FASHION -> Icons.Default.Checkroom to Color(0xFFC98A32)
-    DurableCategory.TRANSPORT -> Icons.AutoMirrored.Filled.DirectionsBike to Color(0xFF567EA8)
-    DurableCategory.HOBBY -> Icons.Default.Headphones to Color(0xFF7D63A8)
-    DurableCategory.OTHER -> Icons.Default.Inventory2 to Color(0xFF7B857D)
 }
