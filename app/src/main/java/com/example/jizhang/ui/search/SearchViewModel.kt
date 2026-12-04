@@ -15,15 +15,14 @@ import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -58,6 +57,16 @@ data class SearchFilter(
     val maxAmountStr: String = "",
     val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC
 ) {
+    internal fun queryFilter() = copy(sortOrder = RecordSortOrder.TIME_DESC)
+
+    internal fun shouldDebounceAfter(previous: SearchFilter?): Boolean {
+        if (previous == null) return false
+        val textChanged = keyword != previous.keyword || minAmountStr != previous.minAmountStr ||
+            maxAmountStr != previous.maxAmountStr
+        return textChanged && (keyword.isNotEmpty() || minAmountStr.isNotEmpty() || maxAmountStr.isNotEmpty()) &&
+            previous.copy(keyword = keyword, minAmountStr = minAmountStr, maxAmountStr = maxAmountStr) == this
+    }
+
     fun activeFilterCount(): Int {
         var count = 0
         if (datePreset != DatePreset.ALL) count++
@@ -72,6 +81,7 @@ data class SearchFilter(
 
 data class SearchUiState(
     val filter: SearchFilter = SearchFilter(),
+    val completedQuery: SearchFilter? = null,
     val ledgers: List<LedgerEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
@@ -104,14 +114,14 @@ class SearchViewModel(
             datePreset = resolveDatePreset(initialFrom, initialTo)
         )
     )
-    private val _uiState = MutableStateFlow(SearchUiState())
+    private val _uiState = MutableStateFlow(SearchUiState(filter = _filter.value))
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     init {
         loadMetadataAndObserve()
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun loadMetadataAndObserve() {
         viewModelScope.launch {
             combine(
@@ -148,10 +158,12 @@ class SearchViewModel(
         }
 
         viewModelScope.launch {
-            _filter
-                .debounce(200)
-                .distinctUntilChangedBy { it.copy(sortOrder = RecordSortOrder.TIME_DESC) }
+            var previousQuery: SearchFilter? = null
+            _filter.map { it.queryFilter() }.distinctUntilChanged()
                 .flatMapLatest { f ->
+                    val debounceText = f.shouldDebounceAfter(previousQuery)
+                    previousQuery = f
+                    if (debounceText) delay(200)
                     val minCents = parseAmountOrNull(f.minAmountStr)
                     val maxCents = parseAmountOrNull(f.maxAmountStr)
                     val kw = f.keyword.trim().ifEmpty { null }
@@ -167,8 +179,8 @@ class SearchViewModel(
                         from = f.from,
                         to = f.to,
                         keyword = kw
-                    )
-                }.collect { list ->
+                    ).map { list -> f to list }
+                }.collect { (query, list) ->
                     val currentSort = _filter.value.sortOrder
                     val sorted = RecordSortOrder.sortRecords(list, currentSort)
                     var totalExp = 0L
@@ -180,6 +192,7 @@ class SearchViewModel(
                         }
                     }
                     _uiState.value = _uiState.value.copy(
+                        completedQuery = query,
                         results = sorted,
                         dayGroups = groupRecordsByDay(sorted),
                         totalExpenseCents = totalExp,

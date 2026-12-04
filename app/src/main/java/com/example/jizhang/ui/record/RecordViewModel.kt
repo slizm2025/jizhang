@@ -63,6 +63,7 @@ class RecordViewModel(
     val message: SharedFlow<String> = _message.asSharedFlow()
     private var originalRecord: RecordEntity? = null
     private var typeJob: Job? = null
+    private var initialDateApplied = false
 
     /**
      * 初始化任务的句柄。loadRecordForEdit 必须先 join 它，否则两个协程会竞争 _uiState：
@@ -91,6 +92,7 @@ class RecordViewModel(
     }
 
     fun loadRecordForEdit(recordId: Long) {
+        if (_uiState.value.editingRecordId == recordId) return
         _uiState.update { it.copy(editingRecordId = recordId, isLoading = true) }
         viewModelScope.launch {
             initJob.join()
@@ -180,7 +182,7 @@ class RecordViewModel(
     }
 
     fun setInitialDateEpochDay(epochDay: Long) {
-        if (_uiState.value.editingRecordId != null) return
+        if (initialDateApplied || _uiState.value.editingRecordId != null) return
         val date = LocalDate.ofEpochDay(epochDay)
         val today = LocalDate.now(DateRange.zoneId)
         val millis = if (date == today) {
@@ -188,6 +190,7 @@ class RecordViewModel(
         } else {
             date.atTime(LocalTime.of(12, 0)).atZone(DateRange.zoneId).toInstant().toEpochMilli()
         }
+        initialDateApplied = true
         _uiState.update { it.copy(occurredAt = millis) }
     }
 

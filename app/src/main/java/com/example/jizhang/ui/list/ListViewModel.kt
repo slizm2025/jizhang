@@ -7,7 +7,6 @@ import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserProfile
-import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
@@ -16,11 +15,14 @@ import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
 import com.example.jizhang.util.RecordSortOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -66,6 +68,8 @@ class ListViewModel(
 ) : ViewModel() {
 
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
+    private val _selectedCalendarDate = MutableStateFlow<LocalDate?>(null)
+    val selectedCalendarDate = _selectedCalendarDate.asStateFlow()
     private val _sortOrder = MutableStateFlow(RecordSortOrder.TIME_DESC)
     private val _viewMode = MutableStateFlow(ListViewMode.LIST)
     private val _uiState = MutableStateFlow(ListUiState())
@@ -97,7 +101,7 @@ class ListViewModel(
                 val daysUnbacked = if (lastBackup == 0L) 0 else ((now - lastBackup) / (1000 * 60 * 60 * 24)).toInt()
                 val showBanner = lastBackup == 0L || daysUnbacked >= 7
                 QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner)
-            }.flatMapLatest { params ->
+            }.distinctUntilChanged().flatMapLatest { params ->
                 val (from, to) = DateRange.getMonthRange(params.ym)
                 val controlsFlow = combine(_sortOrder, _viewMode, userPreferences.recurringBills) { sortOrder, viewMode, bills ->
                     Triple(sortOrder, viewMode, bills)
@@ -109,12 +113,14 @@ class ListViewModel(
                     userPreferences.userProfile
                 ) { records, summary, controls, profile ->
                     val (sortOrder, viewMode, recurringBills) = controls
-                    val recurringSummary = RecurringScheduleCalculator.calculateSummary(
-                        bills = recurringBills,
-                        today = LocalDate.now(DateRange.zoneId)
-                    )
-                    val sorted = RecordSortOrder.sortRecords(records, sortOrder)
-                    val dayGroups = groupRecordsByDay(records)
+                    val today = LocalDate.now(DateRange.zoneId).toEpochDay()
+                    // Room already returns records by descending date and id.
+                    val sorted = if (sortOrder == RecordSortOrder.TIME_DESC || viewMode == ListViewMode.CALENDAR) {
+                        records
+                    } else RecordSortOrder.sortRecords(records, sortOrder)
+                    val dayGroups = if (viewMode == ListViewMode.LIST && sortOrder == RecordSortOrder.TIME_DESC) {
+                        groupRecordsByDay(records)
+                    } else emptyList()
                     ListUiState(
                         currentLedgerId = params.ledgerId,
                         currentYearMonth = params.ym,
@@ -128,11 +134,11 @@ class ListViewModel(
                         unbackedDays = params.unbackedDays,
                         showBackupBanner = params.showBanner,
                         userProfile = profile,
-                        pendingRecurringCount = recurringSummary.duePendingCount,
-                        activeRecurringCount = recurringSummary.activeCount
+                        pendingRecurringCount = recurringBills.count { it.enabled && !it.autoRecord && it.nextDueEpochDay <= today },
+                        activeRecurringCount = recurringBills.count { it.enabled }
                     )
                 }
-            }.collect { newState ->
+            }.flowOn(Dispatchers.Default).collect { newState ->
                 _uiState.value = newState
             }
         }
@@ -167,7 +173,13 @@ class ListViewModel(
     }
 
     fun selectYearMonth(yearMonth: YearMonth) {
+        if (_selectedYm.value != yearMonth) _selectedCalendarDate.value = null
         _selectedYm.value = yearMonth
+    }
+
+    fun selectCalendarDate(date: LocalDate) {
+        _selectedYm.value = YearMonth.from(date)
+        _selectedCalendarDate.value = date
     }
 
     fun selectSortOrder(order: RecordSortOrder) {

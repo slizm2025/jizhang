@@ -228,12 +228,12 @@ object RecurringScheduleCalculator {
 
     fun calculateSummary(
         bills: List<RecurringBill>,
-        today: LocalDate
+        today: LocalDate,
+        monthCompletedExpenseCents: Long = 0L
     ): RecurringSummary {
         val todayEpoch = today.toEpochDay()
         val windowEnd = today.plusDays(30)
         val currentYm = YearMonth.from(today)
-        val monthStart = currentYm.atDay(1)
         val monthEnd = currentYm.atEndOfMonth()
 
         var activeCount = 0
@@ -243,7 +243,6 @@ object RecurringScheduleCalculator {
         var monthlyIncome = 0L
         var upcoming30Expense = 0L
         var upcoming30Income = 0L
-        var monthCompletedExpense = 0L
         var monthRemainingExpense = 0L
         var duePendingCount = 0
         var dueSoonCount = 0
@@ -265,24 +264,6 @@ object RecurringScheduleCalculator {
                     val remainingThisMonth = occurrencesInWindow(bill, today, monthEnd).size
                     monthRemainingExpense += bill.amountCents * remainingThisMonth
 
-                    // 本月已走/已扣：若最近触发日在本月，从 nextDue 往回推算本月内已过的周期
-                    val lastTriggered = bill.lastTriggeredEpochDay?.let { LocalDate.ofEpochDay(it) }
-                    if (lastTriggered != null && !lastTriggered.isBefore(monthStart) && !lastTriggered.isAfter(monthEnd)) {
-                        var back = retreatDate(
-                            LocalDate.ofEpochDay(bill.nextDueEpochDay),
-                            bill.frequency,
-                            bill.interval,
-                            bill.anchorDayOfMonth
-                        )
-                        var guard = 0
-                        while (!back.isBefore(monthStart) && guard < 31) {
-                            if (!back.isAfter(lastTriggered)) {
-                                monthCompletedExpense += bill.amountCents
-                            }
-                            back = retreatDate(back, bill.frequency, bill.interval, bill.anchorDayOfMonth)
-                            guard++
-                        }
-                    }
                 }
                 RecordType.INCOME -> {
                     enabledIncomeCount++
@@ -308,7 +289,7 @@ object RecurringScheduleCalculator {
             monthlyNormalizedIncomeCents = monthlyIncome,
             upcoming30DaysExpenseCents = upcoming30Expense,
             upcoming30DaysIncomeCents = upcoming30Income,
-            monthCompletedExpenseCents = monthCompletedExpense,
+            monthCompletedExpenseCents = monthCompletedExpenseCents,
             monthRemainingExpenseCents = monthRemainingExpense,
             duePendingCount = duePendingCount,
             dueSoonCount = dueSoonCount

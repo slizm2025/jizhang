@@ -395,7 +395,7 @@ fun RecurringBillsScreen(
             categories = uiState.categories,
             onDismiss = { editingBill = null },
             onSave = { saved ->
-                viewModel.saveBill(saved, isNew = isCreatingNew)
+                viewModel.saveBill(saved, isNew = isCreatingNew, originalDue = draft.nextDueEpochDay)
                 editingBill = null
             },
             onDelete = if (!isCreatingNew) {

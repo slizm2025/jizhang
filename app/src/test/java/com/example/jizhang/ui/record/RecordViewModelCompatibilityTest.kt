@@ -13,6 +13,12 @@ import com.example.jizhang.data.db.entity.TagEntity
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
+import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.ui.list.ListViewMode
+import com.example.jizhang.ui.list.ListViewModel
+import com.example.jizhang.util.DateRange
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -122,5 +128,46 @@ class RecordViewModelCompatibilityTest {
         val summary = db.recordDao().getSummaryByRange(0, Long.MAX_VALUE, null).first()!!
         assertEquals(0L, summary.expenseCents)
         assertEquals(0L, summary.incomeCents)
+    }
+
+    @Test fun reenteringEditWithSameIdPreservesDraftThroughSave() = runBlocking {
+        val vm = createViewModel()
+        db.recordDao().insert(RecordEntity(id = 42, ledgerId = 7, categoryId = 20,
+            amountCents = 100, type = RecordType.EXPENSE, occurredAt = 1, createdAt = 1, updatedAt = 1))
+        vm.loadRecordForEdit(42)
+        awaitReady(vm)
+        vm.setAmountInput("23.45")
+        vm.setNote("draft")
+        vm.loadRecordForEdit(42)
+        assertEquals("draft", awaitReady(vm).note)
+        vm.setNote("finished")
+        vm.saveRecord()
+        withTimeout(10000) { vm.uiState.first { it.isSaved } }
+        val saved = db.recordDao().getRecordById(42)!!
+        assertEquals(2345L, saved.amountCents)
+        assertEquals("finished", saved.note)
+    }
+
+    @Test fun calendarSelectionSurvivesBackdatedSaveAndResetsOnMonthChange() = runBlocking {
+        val list = ListViewModel(RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
+            LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences)
+        store.put("list", list)
+        val day = LocalDate.now(DateRange.zoneId).minusDays(1)
+        list.selectViewMode(ListViewMode.CALENDAR)
+        list.selectCalendarDate(day)
+        val vm = createViewModel()
+        awaitReady(vm)
+        vm.setInitialDateEpochDay(day.toEpochDay())
+        val changedTime = day.atTime(9, 30).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+        vm.setOccurredAt(changedTime)
+        vm.setInitialDateEpochDay(day.toEpochDay())
+        vm.setAmountInput("1.25")
+        vm.saveRecord()
+        val refreshed = withTimeout(10000) { list.uiState.first { it.sortedRecords.isNotEmpty() } }
+        assertEquals(changedTime, refreshed.sortedRecords.single().occurredAt)
+        assertEquals(ListViewMode.CALENDAR, refreshed.viewMode)
+        assertEquals(day, list.selectedCalendarDate.value)
+        list.selectYearMonth(YearMonth.from(day).minusMonths(1))
+        assertEquals(null, list.selectedCalendarDate.value)
     }
 }

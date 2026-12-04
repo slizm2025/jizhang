@@ -431,7 +431,9 @@ fun BudgetScreen(
                                         Spacer(modifier = Modifier.width(12.dp))
 
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(b.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            val inherited = b.ledgerId == 0L && uiState.currentLedgerId != null
+                                            Text(if (inherited) "${b.name} · 全局" else b.name,
+                                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 "¥${Money.formatCents(b.usedCents)} / ¥${Money.formatCents(b.budgetCents)}",
@@ -496,7 +498,8 @@ fun BudgetScreen(
                         size = 20.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("${target.name}预算", fontWeight = FontWeight.Bold)
+                    val scopeName = uiState.ledgers.find { it.id == target.ledgerId }?.name ?: "全局"
+                    Text("$scopeName · ${target.name}预算", fontWeight = FontWeight.Bold)
                 }
             },
             text = {
@@ -518,7 +521,7 @@ fun BudgetScreen(
                     onClick = {
                         val cents = Money.parseToCents(editAmount)
                         if (cents > 0L) {
-                            viewModel.setBudget(categoryId = target.categoryId, amountCents = cents)
+                            viewModel.setBudget(target.categoryId, cents, target.ledgerId)
                             editingCategoryBudget = null
                         }
                     }

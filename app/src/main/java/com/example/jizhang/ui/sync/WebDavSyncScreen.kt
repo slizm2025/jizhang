@@ -385,7 +385,12 @@ fun WebDavSyncScreen(
                                 val subtitle = when {
                                     syncState.lastSyncedAt > 0L -> {
                                         val time = "${DateRange.formatDate(syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(syncState.lastSyncedAt)}"
-                                        "上次 $time · #${syncState.lastSyncedRevision} · ${savedConfig.displayRemotePath()}"
+                                        val protection = when (syncState.remoteEncrypted) {
+                                            true -> "已加密"
+                                            false -> "未加密"
+                                            null -> "加密待确认"
+                                        }
+                                        "上次 $time · #${syncState.lastSyncedRevision} · $protection · ${savedConfig.displayRemotePath()}"
                                     }
                                     savedConfig.isConfigured && savedConfig.provider == CloudSyncProvider.GOOGLE_DRIVE ->
                                         "${savedConfig.googleAccountDisplayLabel()} · ${savedConfig.displayRemotePath()}"

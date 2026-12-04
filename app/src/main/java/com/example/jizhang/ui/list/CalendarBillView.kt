@@ -28,10 +28,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +65,8 @@ private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "�
 fun CalendarBillView(
     yearMonth: YearMonth,
     records: List<RecordWithCategoryAndTags>,
+    calendarSelection: LocalDate?,
+    onSelectDate: (LocalDate) -> Unit,
     onSelectYearMonth: (YearMonth) -> Unit,
     onEditRecord: (Long) -> Unit,
     onLongClickRecord: (RecordWithCategoryAndTags) -> Unit,
@@ -78,16 +78,8 @@ fun CalendarBillView(
         CalendarHeatmapHelper.buildMonthGrid(yearMonth, records, today)
     }
 
-    var selectedDate by remember(yearMonth) {
-        mutableStateOf(
-            CalendarHeatmapHelper.defaultSelectedDate(yearMonth, grid.recordsByDate, today)
-        )
-    }
-    LaunchedEffect(yearMonth) {
-        if (YearMonth.from(selectedDate) != yearMonth) {
-            selectedDate = CalendarHeatmapHelper.defaultSelectedDate(yearMonth, grid.recordsByDate, today)
-        }
-    }
+    val selectedDate = calendarSelection?.takeIf { YearMonth.from(it) == yearMonth }
+        ?: CalendarHeatmapHelper.defaultSelectedDate(yearMonth, grid.recordsByDate, today)
 
     val selectedRecords = remember(grid, selectedDate) {
         grid.recordsByDate[selectedDate].orEmpty().sortedByDescending { it.occurredAt }
@@ -196,8 +188,7 @@ fun CalendarBillView(
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.primaryContainer)
                                         .appleClickable(role = Role.Button, pressedScale = 0.9f) {
-                                            onSelectYearMonth(currentYm)
-                                            selectedDate = today
+                                            onSelectDate(today)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -231,8 +222,10 @@ fun CalendarBillView(
                             Text(
                                 text = buildString {
                                     append("${grid.zeroSpendDaysCount}天")
-                                    if (grid.zeroSpendStreakDays >= 2) {
+                                    if (grid.zeroSpendStreakDays > 0) {
                                         append(" · 连${grid.zeroSpendStreakDays}天")
+                                    } else if (grid.longestZeroSpendStreak > 0) {
+                                        append(" · 最长${grid.longestZeroSpendStreak}天")
                                     }
                                 },
                                 fontSize = 11.sp,
@@ -276,7 +269,7 @@ fun CalendarBillView(
                                             isSelected = cell.date == selectedDate,
                                             isDark = isDark,
                                             modifier = Modifier.weight(1f),
-                                            onClick = { selectedDate = cell.date }
+                                            onClick = { onSelectDate(cell.date) }
                                         )
                                     }
                                 }

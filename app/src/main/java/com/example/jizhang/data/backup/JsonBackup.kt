@@ -122,11 +122,7 @@ object JsonBackup {
             recordDao.insertAll(dto.records)
             recordTagDao.insertAll(dto.recordTags)
         }
-        if (userPreferences != null) {
-            dto.userProfile?.let { userPreferences.saveUserProfile(it) }
-            dto.recurringBills?.let { userPreferences.saveRecurringBills(it) }
-            dto.durableItems?.let { userPreferences.saveDurableItems(it) }
-        }
+        userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
     }
 
     /**

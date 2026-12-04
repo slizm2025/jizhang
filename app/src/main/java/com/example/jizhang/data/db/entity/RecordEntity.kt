@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
     indices = [
         Index("ledgerId", "occurredAt"),   // 覆盖「某账本某时间段」的主查询
         Index("categoryId"),
+        Index("recurringOccurrence", unique = true),
         Index("occurredAt")                // 覆盖全账本汇总
     ]
 )
@@ -24,5 +25,11 @@ data class RecordEntity(
     val note: String = "",
     val imagePath: String? = null,     // 应用私有目录相对路径
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val recurringOccurrence: String? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val recurringAuto: Boolean? = null
 )

@@ -4,12 +4,17 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.example.jizhang.data.backup.JsonBackup
+import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.entity.BudgetEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.durable.DurableItem
+import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.recurring.RecurringBill
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -137,7 +142,7 @@ class DatabaseCompatibilityTest {
 
         // 2. 使用 Room 打开数据库，执行 MIGRATION_1_2, MIGRATION_2_3 升至 v3
         val appDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
 
         // 3. 验证历史数据完整保留与 ID 关系
@@ -217,7 +222,7 @@ class DatabaseCompatibilityTest {
 
         // 2. 打开 v3
         val appDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
 
         val budgets = appDb.budgetDao().getAllBudgets().first()
@@ -231,6 +236,58 @@ class DatabaseCompatibilityTest {
         assertEquals(10L, b2.categoryId)
 
         appDb.close()
+    }
+
+    @Test
+    fun v3UpgradePreservesExistingDataAndSettings() = runBlocking {
+        val prefs = UserPreferences(context)
+        val profile = UserProfile(mode = UserIdentityMode.STUDENT, monthlyAllowanceCents = 187_600)
+        val recurring = RecurringBill(id = "rent", title = "房租", amountCents = 130_000, ledgerId = 42,
+            categoryId = 12, nextDueEpochDay = 21_100, recordedCount = 3, recordedTotalCents = 400_000)
+        val durable = DurableItem(id = "camera", name = "相机", purchasePriceCents = 450_000,
+            purchaseEpochDay = 20_000, useCount = 18, extraCostCents = 5_000)
+        prefs.restoreSettings(profile, listOf(recurring), listOf(durable))
+        prefs.setCurrentLedgerId(42L)
+
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        createDatabaseFromSchema(dbFile, 3).use { db ->
+            db.execSQL("INSERT INTO ledgers VALUES (42, '家用', 'A', -1, 0, 3, 50)")
+            db.execSQL("INSERT INTO ledgers VALUES (43, '旧账本', 'B', -2, 1, 4, 51)")
+            db.execSQL("INSERT INTO categories VALUES (11, NULL, '生活', 'C', -3, 0, 2, 0, 1)")
+            db.execSQL("INSERT INTO categories VALUES (12, 11, '隐藏子分类', 'D', -4, 0, 7, 1, 0)")
+            db.execSQL("INSERT INTO tags VALUES (9, '报销', -9, 3, 60)")
+            db.execSQL("INSERT INTO records VALUES (70, 42, 12, 130000, 0, 1000, '房租 [周期自动]', 'receipts/old.jpg', 1010, 1020)")
+            db.execSQL("INSERT INTO records VALUES (71, 43, 12, 50, 2, 1100, '归档流水', NULL, 1110, 1120)")
+            db.execSQL("INSERT INTO record_tags VALUES (70, 9)")
+            db.execSQL("INSERT INTO budgets VALUES (7, 0, 11, 202612, 320000)")
+            db.execSQL("INSERT INTO budgets VALUES (8, 42, 0, 202612, 240000)")
+        }
+
+        val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabase.MIGRATION_3_4).build()
+        try {
+            val backup = JsonBackup.createBackupDto(upgraded, prefs)
+            assertEquals(listOf(LedgerEntity(42, "家用", "A", -1, false, 3, 50),
+                LedgerEntity(43, "旧账本", "B", -2, true, 4, 51)), backup.ledgers)
+            assertEquals(listOf(CategoryEntity(11, null, "生活", "C", -3, 0, 2, false, true),
+                CategoryEntity(12, 11, "隐藏子分类", "D", -4, 0, 7, true, false)), backup.categories)
+            assertEquals(listOf(TagEntity(9, "报销", -9, 3, 60)), backup.tags)
+            assertEquals(listOf(
+                RecordEntity(70, 42, 12, 130_000, 0, 1000, "房租 [周期自动]", "receipts/old.jpg", 1010, 1020),
+                RecordEntity(71, 43, 12, 50, 2, 1100, "归档流水", null, 1110, 1120)
+            ), backup.records.sortedBy { it.id })
+            assertEquals(listOf(RecordTagEntity(70, 9)), backup.recordTags)
+            assertEquals(listOf(BudgetEntity(7, 0, 11, 202612, 320_000),
+                BudgetEntity(8, 42, 0, 202612, 240_000)), backup.budgets.sortedBy { it.id })
+            assertEquals(profile, backup.userProfile)
+            assertEquals(listOf(recurring), backup.recurringBills)
+            assertEquals(listOf(durable), backup.durableItems)
+            assertEquals(42L, prefs.currentLedgerId.first())
+            assertEquals(130_000L, upgraded.recordDao().recurringExpense(0, 2000).first())
+        } finally {
+            upgraded.close()
+        }
     }
 
     @Test

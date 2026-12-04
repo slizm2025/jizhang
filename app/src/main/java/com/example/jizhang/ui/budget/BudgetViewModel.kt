@@ -23,6 +23,7 @@ import java.time.YearMonth
 
 data class BudgetCategoryItem(
     val budgetId: Long,
+    val ledgerId: Long,
     val categoryId: Long,
     val name: String,
     val icon: String,
@@ -115,6 +116,7 @@ class BudgetViewModel(
                         val used = usedMap[b.categoryId]?.totalCents ?: 0L
                         BudgetCategoryItem(
                             budgetId = b.id,
+                            ledgerId = b.ledgerId,
                             categoryId = b.categoryId,
                             name = b.categoryName ?: "未知分类",
                             icon = b.categoryIcon ?: "📦",
@@ -148,11 +150,11 @@ class BudgetViewModel(
         _selectedYm.value = ym
     }
 
-    fun setBudget(categoryId: Long, amountCents: Long) {
+    fun setBudget(categoryId: Long, amountCents: Long, ledgerId: Long = _uiState.value.currentLedgerId ?: 0L) {
         viewModelScope.launch {
             val ymInt = _selectedYm.value.year * 100 + _selectedYm.value.monthValue
             budgetRepo.setBudget(
-                ledgerId = _uiState.value.currentLedgerId ?: 0L,
+                ledgerId = ledgerId,
                 categoryId = categoryId,
                 yearMonth = ymInt,
                 amountCents = amountCents

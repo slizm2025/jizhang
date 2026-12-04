@@ -92,7 +92,7 @@ private const val WAVE_SPREAD = 0.22f
 internal fun computeEffectiveExpenseRatio(incomeRatio: Float, expenseRatio: Float): Float {
     return when {
         incomeRatio == 0f && expenseRatio == 0f -> 0.50f
-        else -> expenseRatio.coerceIn(0.33f, 0.67f)
+        else -> 0.33f + 0.34f * expenseRatio.coerceIn(0f, 1f)
     }
 }
 

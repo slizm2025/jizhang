@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,13 +85,13 @@ import com.example.jizhang.ui.common.AnimatedAmountDisplay
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
-import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.MoneyText
 import com.example.jizhang.ui.common.appleClickable
+import com.example.jizhang.ui.common.recordCardItems
 import com.example.jizhang.ui.theme.BudgetGreen
 import com.example.jizhang.ui.theme.BudgetRed
 import com.example.jizhang.ui.theme.BudgetYellow
@@ -645,7 +644,7 @@ fun RecordListScreen(
             // 流水列表 / 月历热力图切换
             val isReducedMotion = LocalReducedMotion.current
             AnimatedContent(
-                targetState = Triple(uiState.viewMode, uiState.sortOrder, uiState.sortedRecords),
+                targetState = uiState.viewMode,
                 transitionSpec = {
                     if (isReducedMotion) {
                         fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
@@ -665,11 +664,15 @@ fun RecordListScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 label = "RecordListTransition"
-            ) { (viewMode, sortOrder, sortedRecords) ->
+            ) { viewMode ->
+                val sortedRecords = uiState.sortedRecords
                 if (viewMode == ListViewMode.CALENDAR) {
+                    val calendarSelection by viewModel.selectedCalendarDate.collectAsState()
                     CalendarBillView(
                         yearMonth = uiState.currentYearMonth,
                         records = sortedRecords,
+                        calendarSelection = calendarSelection,
+                        onSelectDate = viewModel::selectCalendarDate,
                         onSelectYearMonth = { ym -> viewModel.selectYearMonth(ym) },
                         onEditRecord = { recordId -> onNavigateToAddRecord(recordId) },
                         onLongClickRecord = { record -> selectedRecordForAction = record },
@@ -686,7 +689,7 @@ fun RecordListScreen(
                             title = "本月茶笺尚空"
                         )
                     }
-                } else if (sortOrder == RecordSortOrder.TIME_DESC) {
+                } else if (uiState.sortOrder == RecordSortOrder.TIME_DESC) {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -727,24 +730,13 @@ fun RecordListScreen(
                                 }
                             }
 
-                            item(key = "group_${dayGroup.dateStr}") {
-                                AppleCard(
-                                    modifier = Modifier.padding(bottom = 8.dp)
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        dayGroup.records.forEachIndexed { index, record ->
-                                            RecordRowItem(
-                                                record = record,
-                                                showDatePrefix = false,
-                                                onClick = { onNavigateToAddRecord(record.id) },
-                                                onLongClick = { selectedRecordForAction = record }
-                                            )
-                                            if (index < dayGroup.records.lastIndex) {
-                                                AppleListDivider(startIndent = 68.dp)
-                                            }
-                                        }
-                                    }
-                                }
+                            recordCardItems(dayGroup.records, dividerIndent = 68.dp) { record ->
+                                RecordRowItem(
+                                    record = record,
+                                    showDatePrefix = false,
+                                    onClick = { onNavigateToAddRecord(record.id) },
+                                    onLongClick = { selectedRecordForAction = record }
+                                )
                             }
                         }
                     }
@@ -756,22 +748,13 @@ fun RecordListScreen(
                             .padding(horizontal = 16.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
                     ) {
-                        item(key = "amount_sorted_card") {
-                            AppleCard {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    sortedRecords.forEachIndexed { index, record ->
-                                        RecordRowItem(
-                                            record = record,
-                                            showDatePrefix = true,
-                                            onClick = { onNavigateToAddRecord(record.id) },
-                                            onLongClick = { selectedRecordForAction = record }
-                                        )
-                                        if (index < sortedRecords.lastIndex) {
-                                            AppleListDivider(startIndent = 68.dp)
-                                        }
-                                    }
-                                }
-                            }
+                        recordCardItems(sortedRecords, dividerIndent = 68.dp) { record ->
+                            RecordRowItem(
+                                record = record,
+                                showDatePrefix = true,
+                                onClick = { onNavigateToAddRecord(record.id) },
+                                onLongClick = { selectedRecordForAction = record }
+                            )
                         }
                     }
                 }

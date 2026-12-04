@@ -176,6 +176,29 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun updateDurableItems(transform: (MutableList<DurableItem>) -> Unit) {
+        context.dataStore.edit { prefs ->
+            val raw = prefs[KEY_DURABLE_ITEMS_JSON]
+            val items = if (raw.isNullOrBlank()) {
+                mutableListOf()
+            } else {
+                runCatching { profileJson.decodeFromString<List<DurableItem>>(raw) }
+                    .getOrDefault(emptyList())
+                    .toMutableList()
+            }
+            transform(items)
+            prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(items.toList())
+        }
+    }
+
+    suspend fun restoreSettings(profile: UserProfile?, bills: List<RecurringBill>?, items: List<DurableItem>?) {
+        context.dataStore.edit { prefs ->
+            profile?.let { prefs[KEY_USER_PROFILE_JSON] = profileJson.encodeToString(it) }
+            bills?.let { prefs[KEY_RECURRING_BILLS_JSON] = profileJson.encodeToString(it) }
+            items?.let { prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(it) }
+        }
+    }
+
     suspend fun saveWebDavConfig(config: WebDavConfig) {
         val serialized = profileJson.encodeToString(config)
         context.dataStore.edit { prefs ->

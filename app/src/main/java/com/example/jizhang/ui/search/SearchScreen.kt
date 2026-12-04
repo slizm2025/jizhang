@@ -85,6 +85,7 @@ import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.MoneyText
 import com.example.jizhang.ui.common.appleClickable
+import com.example.jizhang.ui.common.recordCardItems
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
@@ -120,6 +121,7 @@ fun SearchScreen(
     )
     val uiState by viewModel.uiState.collectAsState()
     val filter = uiState.filter
+    val queryComplete = uiState.completedQuery == filter.queryFilter()
     val context = LocalContext.current
 
     // 默认折叠筛选面板，聚焦搜索框与结果列表，需要时随时一键展开
@@ -587,7 +589,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "共 ${uiState.results.size} 条记录",
+                    text = if (queryComplete) "共 ${uiState.results.size} 条记录" else "查询中…",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -612,6 +614,7 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            if (uiState.results.isEmpty() && !queryComplete) return@Column
             if (uiState.results.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -688,21 +691,12 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
-                    item(key = "search_amount_sorted") {
-                        AppleCard {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                uiState.results.forEachIndexed { index, record ->
-                                    SearchRecordRow(
-                                        record = record,
-                                        showDatePrefix = true,
-                                        onClick = { onNavigateToEditRecord(record.id) }
-                                    )
-                                    if (index < uiState.results.lastIndex) {
-                                        AppleListDivider(startIndent = 66.dp)
-                                    }
-                                }
-                            }
-                        }
+                    recordCardItems(uiState.results, dividerIndent = 66.dp) { record ->
+                        SearchRecordRow(
+                            record = record,
+                            showDatePrefix = true,
+                            onClick = { onNavigateToEditRecord(record.id) }
+                        )
                     }
                 }
             }

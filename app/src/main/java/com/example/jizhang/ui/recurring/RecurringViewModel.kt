@@ -110,18 +110,18 @@ class RecurringViewModel(
     private fun observeData() {
         viewModelScope.launch {
             combine(
-                controller.bills,
+                combine(controller.bills, controller.monthlyPaid(LocalDate.now(DateRange.zoneId)), ::Pair),
                 categoryRepo.allCategories,
                 ledgerRepo.activeLedgers,
                 userPreferences.currentLedgerId,
                 _filterType
-            ) { bills, categories, ledgers, savedLedgerId, filterType ->
+            ) { (bills, paid), categories, ledgers, savedLedgerId, filterType ->
                 val today = LocalDate.now(DateRange.zoneId)
                 val todayEpoch = today.toEpochDay()
                 val categoryMap = categories.associateBy { it.id }
                 val ledgerMap = ledgers.associateBy { it.id }
                 val sorted = RecurringScheduleCalculator.sortBillsForDisplay(bills, todayEpoch)
-                val summary = RecurringScheduleCalculator.calculateSummary(bills, today)
+                val summary = RecurringScheduleCalculator.calculateSummary(bills, today, paid)
                 val defaultLedgerId = LedgerSelection.forNewRecord(savedLedgerId, ledgers)
 
                 val displayItems = sorted.map { bill ->
@@ -187,9 +187,9 @@ class RecurringViewModel(
         _filterType.value = filter
     }
 
-    fun saveBill(bill: RecurringBill, isNew: Boolean) {
+    fun saveBill(bill: RecurringBill, isNew: Boolean, originalDue: Long) {
         viewModelScope.launch {
-            controller.upsertBill(bill)
+            controller.upsertBill(bill, originalDue)
             val autoCount = if (bill.enabled && bill.autoRecord) {
                 controller.processDueAutoBills()
             } else {
@@ -206,7 +206,7 @@ class RecurringViewModel(
 
     fun confirmBill(bill: RecurringBill) {
         viewModelScope.launch {
-            val ok = controller.confirmBillOnce(bill.id)
+            val ok = controller.confirmBillOnce(bill.id, expectedDue = bill.nextDueEpochDay)
             if (ok) {
                 _message.emit("已入账「${bill.title}」，并推进至下个周期")
             } else {
@@ -217,7 +217,7 @@ class RecurringViewModel(
 
     fun skipCycle(bill: RecurringBill) {
         viewModelScope.launch {
-            val ok = controller.skipCurrentCycle(bill.id)
+            val ok = controller.skipCurrentCycle(bill.id, bill.nextDueEpochDay)
             if (ok) {
                 _message.emit("已跳过「${bill.title}」本期")
             }

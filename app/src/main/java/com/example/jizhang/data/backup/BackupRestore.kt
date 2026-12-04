@@ -46,7 +46,7 @@ object BackupRestore {
             val snapshot = BackupSnapshots.saveSnapshot(context, beforeRestore)
 
             try {
-                JsonBackup.restoreBackup(database, dto, userPreferences)
+                JsonBackup.restoreBackup(database, dto)
             } catch (e: CancellationException) {
                 // Cancellation can race with a commit. Keep all snapshots in either case.
                 throw e
@@ -59,6 +59,14 @@ object BackupRestore {
                     }
                 }
                 throw e
+            }
+
+            try {
+                userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("流水已恢复，附加数据恢复失败。可在本地快照中回滚：${snapshot.name}", e)
             }
 
             // Cleanup errors must not turn an already committed restore into a failure.

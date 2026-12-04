@@ -81,6 +81,7 @@ data class WebDavConfig(
 
 @Serializable
 data class WebDavSyncState(
+    val remoteEncrypted: Boolean? = null,
     val lastSyncedRevision: Long = 0L,
     val lastSyncedAt: Long = 0L,
     val lastSyncedHash: String = "",
@@ -146,7 +147,9 @@ object WebDavSyncPlanner {
         localRecordCount: Int,
         lastSyncedHash: String,
         lastSyncedRevision: Long,
-        remoteMeta: RemoteSyncMeta?
+        remoteMeta: RemoteSyncMeta?,
+        hasUserData: Boolean = localRecordCount > 0,
+        encryptEnabled: Boolean = false
     ): SyncDecision {
         // 1. 云端尚未建立任何同步版本 -> 首次上传
         if (remoteMeta == null) {
@@ -155,13 +158,13 @@ object WebDavSyncPlanner {
 
         // 2. 内容哈希完全一致 -> 无需传输，直接视为已同步
         if (remoteMeta.contentSha256.isNotBlank() && remoteMeta.contentSha256 == localHash) {
-            return SyncDecision.ALREADY_IN_SYNC
+            return if (encryptEnabled && !remoteMeta.encrypted) SyncDecision.UPLOAD_LOCAL else SyncDecision.ALREADY_IN_SYNC
         }
 
         val localChanged = lastSyncedHash.isBlank() || localHash != lastSyncedHash
 
         // 3. 全新空白设备首次连接已有云端数据 -> 自动下载云端
-        if (lastSyncedRevision == 0L && localRecordCount == 0) {
+        if (lastSyncedRevision == 0L && !hasUserData) {
             return SyncDecision.DOWNLOAD_REMOTE
         }
 

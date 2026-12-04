@@ -90,6 +90,7 @@ object AppUpdateManager {
         mirrorPrefix: String,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): File = withContext(Dispatchers.IO) {
+        require(release.sha256.matches(Regex("[0-9a-fA-F]{64}"))) { "此版本缺少有效的 SHA-256 校验值，无法验证安装包" }
         val updatesDir = File(context.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
         // 清理旧的缓存安装包
         updatesDir.listFiles()?.forEach { file ->
@@ -118,9 +119,7 @@ object AppUpdateManager {
                 )
 
                 // SHA-256 校验（防半截包或劫持）
-                if (release.sha256.isNotBlank() &&
-                    !actualSha256.equals(release.sha256.trim(), ignoreCase = true)
-                ) {
+                if (!actualSha256.equals(release.sha256, ignoreCase = true)) {
                     partFile.delete()
                     throw IOException("安装包校验失败（SHA-256 不一致），请重试下载")
                 }

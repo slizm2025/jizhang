@@ -15,13 +15,18 @@ import com.example.jizhang.data.stats.BehaviorInsightsCalculator
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -87,10 +92,12 @@ class StatsViewModel(
 ) : ViewModel() {
 
     private val _granularity = MutableStateFlow(TimeGranularity.MONTH)
+    val selectedGranularity = _granularity.asStateFlow()
     private val _selectedDate = MutableStateFlow(LocalDate.now(DateRange.zoneId))
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
     private val _selectedYear = MutableStateFlow(LocalDate.now(DateRange.zoneId).year)
     private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
+    val selectedType = _selectedType.asStateFlow()
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
     private val _latteThresholdCents = MutableStateFlow(3000L)
 
@@ -258,15 +265,11 @@ class StatsViewModel(
                             growthPercent = momPercent
                         ),
                         topExpenses = tops
-                    )
+                    ) to summaries.lastYearExpense
                 }
 
-                combine(
-                    coreStatsFlow,
-                    statsRepo.getRecordsByRange(from, to, p.ledgerId),
-                    summariesFlow,
-                    _latteThresholdCents
-                ) { baseState, periodRecords, summaries, latteThreshold ->
+                coreStatsFlow.distinctUntilChanged().transformLatest { (baseState, lastYearExpense) ->
+                    emit(baseState)
                     val recent3Avg = if (p.gran == TimeGranularity.MONTH && baseState.trendMonths.size >= 2) {
                         // trendMonths 最后一项是当月，取前面最多 3 个有数据的月份求均值作为新账号兜底基线
                         val prevMonths = baseState.trendMonths.dropLast(1).takeLast(3).filter { it.expenseCents > 0L }
@@ -274,16 +277,22 @@ class StatsViewModel(
                     } else {
                         0L
                     }
-                    val insights = BehaviorInsightsCalculator.analyze(
-                        records = periodRecords,
-                        periodFromMillis = from,
-                        periodToMillis = to,
-                        latteThresholdCents = latteThreshold,
-                        samePeriodLastYearExpenseCents = summaries.lastYearExpense,
-                        yoyLabel = yoyLabel,
-                        recent3MonthAvgExpenseCents = recent3Avg
-                    )
-                    baseState.copy(behaviorInsights = insights)
+                    val insightsFlow = combine(
+                        statsRepo.getRecordsByRange(from, to, p.ledgerId),
+                        _latteThresholdCents
+                    ) { periodRecords, latteThreshold ->
+                        val insights = BehaviorInsightsCalculator.analyze(
+                            records = periodRecords,
+                            periodFromMillis = from,
+                            periodToMillis = to,
+                            latteThresholdCents = latteThreshold,
+                            samePeriodLastYearExpenseCents = lastYearExpense,
+                            yoyLabel = yoyLabel,
+                            recent3MonthAvgExpenseCents = recent3Avg
+                        )
+                        baseState.copy(behaviorInsights = insights)
+                    }
+                    emitAll(insightsFlow.flowOn(Dispatchers.Default))
                 }
             }.collect { state ->
                 _uiState.value = state

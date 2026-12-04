@@ -32,6 +32,7 @@ data class CalendarMonthGrid(
     val weeks: List<List<CalendarDayCell?>>,
     val zeroSpendDaysCount: Int,
     val zeroSpendStreakDays: Int,
+    val longestZeroSpendStreak: Int,
     val spendDaysCount: Int,
     val maxDailyExpenseCents: Long,
     val recordsByDate: Map<LocalDate, List<RecordWithCategoryAndTags>>
@@ -126,17 +127,12 @@ object CalendarHeatmapHelper {
             flatCells.add(null)
         }
 
-        val displayStreak = if (YearMonth.from(today) == yearMonth && streakAtToday > 0) {
-            streakAtToday
-        } else {
-            maxStreak
-        }
-
         return CalendarMonthGrid(
             yearMonth = yearMonth,
             weeks = flatCells.chunked(7),
             zeroSpendDaysCount = zeroSpendDays,
-            zeroSpendStreakDays = displayStreak,
+            zeroSpendStreakDays = streakAtToday,
+            longestZeroSpendStreak = maxStreak,
             spendDaysCount = spendDays,
             maxDailyExpenseCents = maxDailyExpense,
             recordsByDate = recordsByDate

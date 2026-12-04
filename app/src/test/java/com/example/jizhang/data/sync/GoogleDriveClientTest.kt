@@ -259,6 +259,7 @@ class GoogleDriveClientTest {
                     return Result.success("webdav")
                 }
                 override suspend fun ensureDirectory(config: WebDavConfig) = Result.success(Unit)
+                override suspend fun deleteFile(config: WebDavConfig, fileName: String) = Result.success(Unit)
                 override suspend fun getFile(config: WebDavConfig, fileName: String) = Result.success(null)
                 override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String) = Result.success(Unit)
             },
@@ -268,6 +269,7 @@ class GoogleDriveClientTest {
                     return Result.success("gdrive")
                 }
                 override suspend fun ensureDirectory(config: WebDavConfig) = Result.success(Unit)
+                override suspend fun deleteFile(config: WebDavConfig, fileName: String) = Result.success(Unit)
                 override suspend fun getFile(config: WebDavConfig, fileName: String) = Result.success(null)
                 override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String) = Result.success(Unit)
             }

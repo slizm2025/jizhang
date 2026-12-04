@@ -19,6 +19,20 @@ class RecordRepo(
 ) {
     val allTags: Flow<List<TagEntity>> = tagDao.getAllTags()
 
+    fun recurringExpense(from: Long, to: Long) = recordDao.recurringExpense(from, to)
+
+    suspend fun postOccurrence(bill: com.example.jizhang.data.recurring.RecurringBill, due: Long,
+        ledgerId: Long, categoryId: Long, occurredAt: Long, note: String, automatic: Boolean
+    ): RecordEntity = database.withTransaction {
+        val key = "${bill.id}:$due"
+        recordDao.getOccurrence(key)?.let { return@withTransaction it }
+        val now = System.currentTimeMillis()
+        val record = RecordEntity(ledgerId = ledgerId, categoryId = categoryId, amountCents = bill.amountCents,
+            type = bill.type, occurredAt = occurredAt, note = note, createdAt = now, updatedAt = now,
+            recurringOccurrence = key, recurringAuto = automatic)
+        record.copy(id = recordDao.insert(record))
+    }
+
     fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?): Flow<List<RecordWithCategoryAndTags>> =
         recordDao.getRecordsByRange(from, to, ledgerId)
 

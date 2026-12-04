@@ -6,7 +6,6 @@ import com.example.jizhang.util.DateRange
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.roundToLong
 
@@ -197,7 +196,7 @@ object BehaviorInsightsCalculator {
             }
 
             // 过滤 00:00:00 整点或周期自动入账，防止房租/订阅被误判为「深夜冲动消费」
-            if (isAutoMidnightEntry(zdt.toLocalTime(), rec.note)) {
+            if (rec.recurringAuto ?: isLegacyAutoEntry(rec.note)) {
                 continue
             }
 
@@ -270,11 +269,10 @@ object BehaviorInsightsCalculator {
         )
     }
 
-    private fun isAutoMidnightEntry(localTime: LocalTime, note: String): Boolean {
-        val exactMidnight = localTime.hour == 0 && localTime.minute == 0 && localTime.second == 0
+    private fun isLegacyAutoEntry(note: String): Boolean {
         val trimmed = note.trim()
         val isRecurringAutoTag = trimmed.startsWith("[周期]") || trimmed.startsWith("[自动]") || trimmed.startsWith("周期自动")
-        return exactMidnight || isRecurringAutoTag
+        return isRecurringAutoTag || trimmed.endsWith("[周期自动]")
     }
 
     internal fun countElapsedWeekdaysAndWeekends(

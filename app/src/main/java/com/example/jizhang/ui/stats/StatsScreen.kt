@@ -30,6 +30,13 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import android.app.DatePickerDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.YearMonth
 import androidx.compose.ui.platform.LocalContext
 import java.util.Calendar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,10 +106,13 @@ fun StatsScreen(
     viewModel: StatsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val selectedGranularity by viewModel.selectedGranularity.collectAsState()
+    val selectedType by viewModel.selectedType.collectAsState()
     val context = LocalContext.current
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showMonthDropdown by remember { mutableStateOf(false) }
     var showYearDropdown by remember { mutableStateOf(false) }
+    var periodPicker by remember { mutableStateOf<TimeGranularity?>(null) }
     var hideEmptyMonthsInYear by remember { mutableStateOf(false) }
     var selectedYearMonthIndex by remember { mutableStateOf<Int?>(null) }
     var selectedHighlightCatId by remember { mutableStateOf<Long?>(null) }
@@ -125,6 +135,67 @@ fun StatsScreen(
                 )
             )
         }
+    }
+
+    periodPicker?.let { granularity ->
+        val monthly = granularity == TimeGranularity.MONTH
+        var year by remember { mutableStateOf(uiState.selectedYear.toString()) }
+        var month by remember { mutableStateOf(uiState.selectedYearMonth.monthValue.toString()) }
+        val y = year.toIntOrNull()
+        val m = month.toIntOrNull()
+        AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            onDismissRequest = { periodPicker = null },
+            title = {
+                Text(
+                    text = if (monthly) "选择年月" else "选择年份",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = year,
+                        onValueChange = { year = it.filter(Char::isDigit).take(4) },
+                        label = { Text("年份") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (monthly) {
+                        OutlinedTextField(
+                            value = month,
+                            onValueChange = { month = it.filter(Char::isDigit).take(2) },
+                            label = { Text("月份（1–12）") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = y != null && y in 1..9999 && (!monthly || m != null && m in 1..12),
+                    shape = RoundedCornerShape(10.dp),
+                    onClick = {
+                        if (monthly) viewModel.selectYearMonth(YearMonth.of(requireNotNull(y), requireNotNull(m)))
+                        else viewModel.selectYear(requireNotNull(y))
+                        periodPicker = null
+                    }
+                ) {
+                    Text("确定", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { periodPicker = null }) { Text("取消") }
+            }
+        )
     }
 
     Scaffold(
@@ -233,7 +304,7 @@ fun StatsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val granItems = listOf("日", "周", "月", "年")
-                    val granIndex = when (uiState.granularity) {
+                    val granIndex = when (selectedGranularity) {
                         TimeGranularity.DAY -> 0
                         TimeGranularity.WEEK -> 1
                         TimeGranularity.MONTH -> 2
@@ -256,7 +327,7 @@ fun StatsScreen(
 
                     AppleSegmentedControl(
                         items = listOf("支出", "收入"),
-                        selectedIndex = if (uiState.selectedType == RecordType.EXPENSE) 0 else 1,
+                        selectedIndex = if (selectedType == RecordType.EXPENSE) 0 else 1,
                         onSelect = { idx ->
                             viewModel.selectType(if (idx == 0) RecordType.EXPENSE else RecordType.INCOME)
                         },
@@ -352,6 +423,10 @@ fun StatsScreen(
                                         }
                                     )
                                 }
+                                AppleDropdownMenuItem("其他年月…", onClick = {
+                                    showMonthDropdown = false
+                                    periodPicker = TimeGranularity.MONTH
+                                })
                             }
                         }
 
@@ -370,6 +445,10 @@ fun StatsScreen(
                                         }
                                     )
                                 }
+                                AppleDropdownMenuItem("其他年份…", onClick = {
+                                    showYearDropdown = false
+                                    periodPicker = TimeGranularity.YEAR
+                                })
                             }
                         }
                     }
@@ -913,8 +992,9 @@ fun StatsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
+                                val prevLbl = uiState.comparison.previousPeriodLabel
                                 Text(
-                                    "较${uiState.comparison.previousPeriodLabel}",
+                                    if (prevLbl.startsWith("较")) prevLbl else "较$prevLbl",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

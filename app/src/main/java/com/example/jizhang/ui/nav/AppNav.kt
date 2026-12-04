@@ -1,5 +1,7 @@
 package com.example.jizhang.ui.nav
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,13 +47,25 @@ fun AppNav(
         navController = navController,
         startDestination = Screen.FluidSplash.route,
         enterTransition = {
-            if (isReducedMotion) reducedIn else ApplePageTransitions.pushEnter()
+            when {
+                initialState.destination.route == Screen.FluidSplash.route -> fadeIn(tween(350))
+                isReducedMotion -> reducedIn
+                else -> ApplePageTransitions.pushEnter()
+            }
         },
         exitTransition = {
-            if (isReducedMotion) reducedOut else ApplePageTransitions.pushExit()
+            when {
+                targetState.destination.route == Screen.AddRecord.route -> ExitTransition.KeepUntilTransitionsFinished
+                isReducedMotion -> reducedOut
+                else -> ApplePageTransitions.pushExit()
+            }
         },
         popEnterTransition = {
-            if (isReducedMotion) reducedIn else ApplePageTransitions.popEnter()
+            when {
+                initialState.destination.route == Screen.AddRecord.route -> EnterTransition.None
+                isReducedMotion -> reducedIn
+                else -> ApplePageTransitions.popEnter()
+            }
         },
         popExitTransition = {
             if (isReducedMotion) reducedOut else ApplePageTransitions.popExit()
@@ -73,12 +87,7 @@ fun AppNav(
             )
         }
 
-        composable(
-            route = Screen.List.route,
-            enterTransition = {
-                fadeIn(animationSpec = tween(durationMillis = 350))
-            }
-        ) {
+        composable(Screen.List.route) {
             LaunchedEffect(Unit) {
                 ServiceLocator.recurringController.processDueAutoBills()
                 ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunch()

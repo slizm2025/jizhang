@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
         RecordTagEntity::class,
         BudgetEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -70,6 +70,14 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("DROP TABLE budgets")
                 db.execSQL("ALTER TABLE budgets_new RENAME TO budgets")
                 db.execSQL("CREATE UNIQUE INDEX index_budgets_ledgerId_categoryId_yearMonth ON budgets(ledgerId, categoryId, yearMonth)")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE records ADD COLUMN recurringOccurrence TEXT")
+                db.execSQL("ALTER TABLE records ADD COLUMN recurringAuto INTEGER")
+                db.execSQL("CREATE UNIQUE INDEX index_records_recurringOccurrence ON records(recurringOccurrence)")
             }
         }
 
@@ -110,7 +118,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "jizhang.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(object : Callback() {
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         // 首次创建数据库时异步灌入种子数据

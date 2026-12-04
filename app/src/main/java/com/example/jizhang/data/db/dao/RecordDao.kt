@@ -42,11 +42,19 @@ data class RecordWithCategoryAndTags(
     val categoryIcon: String,
     val categoryColor: Int,
     val parentCategoryId: Long?,
-    val parentCategoryName: String?
+    val parentCategoryName: String?,
+    val recurringAuto: Boolean? = null
 )
 
 @Dao
 interface RecordDao {
+    @Query("SELECT * FROM records WHERE recurringOccurrence = :key LIMIT 1")
+    suspend fun getOccurrence(key: String): RecordEntity?
+
+    @Query("""SELECT COALESCE(SUM(amountCents),0) FROM records WHERE type = 0
+        AND occurredAt >= :from AND occurredAt < :to AND (recurringOccurrence IS NOT NULL
+        OR note LIKE '%[周期自动]' OR note LIKE '%[周期账单]')""")
+    fun recurringExpense(from: Long, to: Long): Flow<Long>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: RecordEntity): Long
 
@@ -70,7 +78,7 @@ interface RecordDao {
 
     @Query("""
         SELECT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
-               r.note, r.imagePath, r.createdAt, r.updatedAt,
+               r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r
@@ -146,7 +154,7 @@ interface RecordDao {
     // 单笔最大支出 Top N
     @Query("""
         SELECT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
-               r.note, r.imagePath, r.createdAt, r.updatedAt,
+               r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r
@@ -163,7 +171,7 @@ interface RecordDao {
     // 多条件搜索（支持 keyword 模糊匹配备注、分类名或一级分类名，支持 categoryId 匹配一级或二级分类）
     @Query("""
         SELECT DISTINCT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
-               r.note, r.imagePath, r.createdAt, r.updatedAt,
+               r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r

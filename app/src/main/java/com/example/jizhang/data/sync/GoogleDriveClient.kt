@@ -174,6 +174,17 @@ class GoogleDriveClient(
         }
     }
 
+    override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        withFreshToken(config) { token ->
+            val folder = resolveFolderId(config, token, createIfMissing = false) ?: return@withFreshToken
+            val id = findFileIdInFolder(token, folder, fileName) ?: return@withFreshToken
+            val req = Request.Builder().url("$apiBaseUrl/files/$id").header("Authorization", "Bearer $token").delete().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) throw buildHttpException(resp.code, resp.body?.string().orEmpty(), "清理旧备份失败")
+            }
+        }
+    }
+
     private suspend fun <T> withFreshToken(
         config: WebDavConfig,
         block: suspend (token: String) -> T
@@ -423,6 +434,9 @@ class RoutingCloudSyncTransport(
 
     override suspend fun ensureDirectory(config: WebDavConfig): Result<Unit> =
         resolve(config).ensureDirectory(config)
+
+    override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> =
+        resolve(config).deleteFile(config, fileName)
 
     override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> =
         resolve(config).getFile(config, fileName)

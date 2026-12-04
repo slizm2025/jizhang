@@ -184,6 +184,28 @@ class StatsViewModelLedgerSelectionTest {
     }
 
     @Test
+    fun quickFilterChangesKeepInsightsAndTotalsOnTheFinalSelection() = runBlocking {
+        preferences.setCurrentLedgerId(2L)
+        val vm = createViewModel()
+        withTimeout(10000) { vm.uiState.first { it.behaviorInsights?.totalExpenseCents == 2000L } }
+        vm.selectGranularity(TimeGranularity.WEEK)
+        vm.selectGranularity(TimeGranularity.YEAR)
+        vm.selectType(RecordType.INCOME)
+        assertEquals(TimeGranularity.YEAR, vm.selectedGranularity.value)
+        assertEquals(RecordType.INCOME, vm.selectedType.value)
+
+        vm.selectYear(testYm.year - 1)
+        val final = withTimeout(10000) {
+            vm.uiState.first {
+                it.granularity == TimeGranularity.YEAR && it.selectedType == RecordType.INCOME &&
+                    it.selectedYear == testYm.year - 1 && it.behaviorInsights != null
+            }
+        }
+        assertEquals(0L, final.periodExpenseCents)
+        assertEquals(0L, final.behaviorInsights!!.totalExpenseCents)
+    }
+
+    @Test
     fun yearGranularityPopulatesTwelveMonthsBreakdown() = runBlocking {
         preferences.setCurrentLedgerId(2L)
         val vm = createViewModel()

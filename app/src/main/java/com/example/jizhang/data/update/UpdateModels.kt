@@ -35,6 +35,7 @@ internal data class GitHubReleaseDto(
 @Serializable
 internal data class GitHubAssetDto(
     val name: String = "",
+    val digest: String? = null,
     val size: Long = 0L,
     @SerialName("browser_download_url") val browserDownloadUrl: String = ""
 )
@@ -128,7 +129,7 @@ object ReleaseManifestParser {
             releaseNotes = dto.body.trim(),
             apkUrl = apkAsset.browserDownloadUrl,
             fileName = apkAsset.name,
-            sha256 = "",
+            sha256 = apkAsset.digest?.takeIf { it.startsWith("sha256:") }?.substringAfter(':').orEmpty(),
             sizeBytes = apkAsset.size,
             publishedAt = dto.publishedAt,
             mandatory = false

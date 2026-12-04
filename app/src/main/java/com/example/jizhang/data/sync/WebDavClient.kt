@@ -12,6 +12,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 interface WebDavTransport {
+    suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit>
     suspend fun testConnection(config: WebDavConfig): Result<String>
     suspend fun ensureDirectory(config: WebDavConfig): Result<Unit>
     suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?>
@@ -166,6 +167,18 @@ class OkHttpWebDavClient(
                     507 -> throw IOException("云端网盘空间不足（507）")
                     else -> throw IOException("上传云端文件失败（HTTP ${resp.code}）")
                 }
+            }
+        }
+    }
+
+    override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            validateConfig(config)
+            val req = Request.Builder().url(buildFileUrl(config, fileName))
+                .header("Authorization", Credentials.basic(config.username.trim(), config.password, Charsets.UTF_8))
+                .delete().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) throw IOException("清理旧备份失败（HTTP ${resp.code}）")
             }
         }
     }

@@ -4,7 +4,6 @@ import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.util.UUID
 
@@ -18,7 +17,6 @@ class DurableItemController(
     val items: Flow<List<DurableItem>> = userPreferences.durableItems
 
     suspend fun upsertItem(item: DurableItem) {
-        val current = userPreferences.durableItems.first().toMutableList()
         val now = System.currentTimeMillis()
         val normalized = item.copy(
             name = item.name.trim(),
@@ -29,33 +27,23 @@ class DurableItemController(
             useCount = item.useCount.coerceAtLeast(1),
             updatedAt = now
         )
-        val idx = current.indexOfFirst { it.id == normalized.id }
-        if (idx >= 0) {
-            current[idx] = normalized
-        } else {
-            current.add(0, normalized.copy(createdAt = now))
+        userPreferences.updateDurableItems { current ->
+            val idx = current.indexOfFirst { it.id == normalized.id }
+            if (idx >= 0) current[idx] = normalized else current.add(0, normalized.copy(createdAt = now))
         }
-        userPreferences.saveDurableItems(current)
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
     suspend fun deleteItem(id: String) {
-        val current = userPreferences.durableItems.first().filterNot { it.id == id }
-        userPreferences.saveDurableItems(current)
+        userPreferences.updateDurableItems { items -> items.removeAll { it.id == id } }
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
     suspend fun incrementUseCount(id: String, delta: Int = 1) {
-        val current = userPreferences.durableItems.first().toMutableList()
-        val idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return
-        val item = current[idx]
-        current[idx] = item.copy(
+        updateItem(id) { item -> item.copy(
             useCount = (item.useCount + delta).coerceAtLeast(1),
             updatedAt = System.currentTimeMillis()
-        )
-        userPreferences.saveDurableItems(current)
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
+        ) }
     }
 
     suspend fun retireItem(
@@ -63,32 +51,28 @@ class DurableItemController(
         retiredEpochDay: Long,
         resalePriceCents: Long
     ) {
-        val current = userPreferences.durableItems.first().toMutableList()
-        val idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return
-        val item = current[idx]
-        current[idx] = item.copy(
+        updateItem(id) { item -> item.copy(
             status = DurableStatus.RETIRED,
             retiredEpochDay = retiredEpochDay.coerceAtLeast(item.purchaseEpochDay),
             resalePriceCents = resalePriceCents.coerceAtLeast(0L),
             updatedAt = System.currentTimeMillis()
-        )
-        userPreferences.saveDurableItems(current)
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
+        ) }
     }
 
     suspend fun reactivateItem(id: String) {
-        val current = userPreferences.durableItems.first().toMutableList()
-        val idx = current.indexOfFirst { it.id == id }
-        if (idx < 0) return
-        val item = current[idx]
-        current[idx] = item.copy(
+        updateItem(id) { item -> item.copy(
             status = DurableStatus.ACTIVE,
             retiredEpochDay = null,
             resalePriceCents = 0L,
             updatedAt = System.currentTimeMillis()
-        )
-        userPreferences.saveDurableItems(current)
+        ) }
+    }
+
+    private suspend fun updateItem(id: String, transform: (DurableItem) -> DurableItem) {
+        userPreferences.updateDurableItems { items ->
+            val index = items.indexOfFirst { it.id == id }
+            if (index >= 0) items[index] = transform(items[index])
+        }
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
