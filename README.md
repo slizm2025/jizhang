@@ -4,12 +4,12 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-34875B?style=flat-square)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-266A46?style=flat-square)
-![Version](https://img.shields.io/badge/Latest-v1.4.0%20(Build%2011)-C98A32?style=flat-square)
+![Version](https://img.shields.io/badge/Latest-v1.5.0%20(Build%2012)-C98A32?style=flat-square)
 ![License](https://img.shields.io/badge/Data-100%25%20Local%20First-3C7A72?style=flat-square)
 
 ---
 
-## ✨ 当前版本（v1.4.0）核心功能
+## ✨ 当前版本（v1.5.0）核心功能
 
 ### 1. 液态流体启动画境
 - 启动页采用「茶绿 × 暖蜜」双色液态流体动态水波效果，液面高度随当月支出占比实时起伏；
@@ -51,9 +51,11 @@
 ### 8. 组合搜索与多维筛选
 - 支持关键词（备注/分类名）、时间预设与自定义区间、收支类型、金额上下限、一二级分类、标签组合筛选，并实时汇总命中条数与收支总额，支持按时间或金额排序。
 
-### 9. 纯本地数据安全、WebDAV 云同步与快照
-- **100% 本地优先**：所有账本、分类与流水数据存储于本地 Room 数据库，无强制云端账号绑定；
-- **WebDAV 独立云同步（v1.4.0）**：支持坚果云、Alist、Nextcloud 及自建 VPS WebDAV，通过独立同步子目录（如 `jizhang/userA`）实现多用户完全数据隔离；支持连接测试、启动/记账防抖自动同步、仅 Wi-Fi 同步、**AES-256-GCM 端到端加密**与版本冲突保护（覆盖本机前自动生成本地安全快照）；
+### 9. 纯本地数据安全、多云盘同步（Google 云盘 / WebDAV）与快照
+- **100% 本地优先**：所有账本、分类与流水数据存储于本地 Room 数据库，无强制自建账号绑定；
+- **Google 云盘原生同步（v1.5.0）**：基于 Google Identity Services `AuthorizationClient` 一键授权，采用最小权限 `drive.file` 将备份保存在各自 Google 云盘可见目录（默认 `我的云端硬盘/jizhang`），不同用户使用各自 Google 账号天然隔离；
+- **WebDAV 独立云同步（v1.4.0）**：支持坚果云、Alist、Nextcloud 及自建 VPS WebDAV，通过独立同步子目录（如 `jizhang/userA`）实现多用户完全数据隔离；
+- **统一同步保护机制**：Google 云盘与 WebDAV 共用同一套同步引擎，支持连接测试、启动/记账防抖自动同步、仅 Wi-Fi 同步、**AES-256-GCM 端到端加密**与版本冲突保护（覆盖本机前自动生成本地安全快照）；
 - **JSON 完整备份 & CSV 导出**：JSON 完整备份同时涵盖账本、分类、流水、预算、身份模式与周期订阅，支持单向导出 CSV 表格供 Excel 分析；
 - **本地安全快照**：导出、导入或云同步拉取恢复前自动保存本地安全快照（保留最近 3 份），支持随时一键回滚撤销误操作。
 
@@ -91,6 +93,7 @@
 
 ## 📝 近期版本记录
 
+- **`v1.5.0` (Build 12)**：云同步新增 **Google 云盘原生支持**（Play Services 一键账号授权、`drive.file` 最小权限可见目录同步、401 令牌静默刷新、与 WebDAV 一键切换，共用防抖自动同步、AES-256 端到端加密与冲突快照保护）。
 - **`v1.4.0` (Build 11)**：新增 **WebDAV 独立云同步**（支持坚果云 / Alist / Nextcloud / 自建 VPS、多目录用户隔离、自动/防抖同步、仅 Wi-Fi 同步、AES-256 端到端加密与版本冲突保护，完整涵盖账本/流水/身份模式/周期订阅）；搜索页进入时默认折叠筛选条件。
 - **`v1.3.2` (Build 10)**：全站「以图表意」精简与 9 枚全新 3D 泥塑图标/空状态插画换装；优化首页列表/月历切换胶囊锚定防位移；预算页移除裸露删除按钮改为点击编辑。
 - **`v1.3.1` (Build 9)**：周期订阅与月历热力图接入 7 枚专属 3D 泥塑素材；新增 Copilot 风格本月扣款进度条、Moze 周期进度细条、累计期数追踪、日历内手势切月与连续零消费连签统计。

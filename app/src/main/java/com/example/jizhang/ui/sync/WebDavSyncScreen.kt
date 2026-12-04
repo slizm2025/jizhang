@@ -1,6 +1,12 @@
 package com.example.jizhang.ui.sync
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,12 +25,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
@@ -68,7 +78,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jizhang.R
+import com.example.jizhang.data.sync.CloudSyncProvider
 import com.example.jizhang.data.sync.ForceSyncDirection
+import com.example.jizhang.data.sync.GoogleAuthStepResult
 import com.example.jizhang.data.sync.SyncConflictInfo
 import com.example.jizhang.data.sync.WebDavConfig
 import com.example.jizhang.data.sync.WebDavSyncController
@@ -76,6 +88,7 @@ import com.example.jizhang.data.sync.WebDavSyncPhase
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
+import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.ClayCoral
 import com.example.jizhang.ui.theme.HoneyAmber
@@ -94,6 +107,12 @@ private val WEBDAV_PRESETS = listOf(
     WebDavPreset("Nextcloud", "https://cloud.example.com/remote.php/dav/files/username/")
 )
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebDavSyncScreen(
@@ -105,6 +124,7 @@ fun WebDavSyncScreen(
     val scope = rememberCoroutineScope()
 
     val savedConfig = uiState.config
+    var selectedProvider by remember(savedConfig.provider) { mutableStateOf(savedConfig.provider) }
     var serverUrl by remember(savedConfig.serverUrl) { mutableStateOf(savedConfig.serverUrl) }
     var username by remember(savedConfig.username) { mutableStateOf(savedConfig.username) }
     var password by remember(savedConfig.password) { mutableStateOf(savedConfig.password) }
@@ -120,20 +140,96 @@ fun WebDavSyncScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var passphraseVisible by remember { mutableStateOf(false) }
     var pendingForceAction by remember { mutableStateOf<ForceSyncDirection?>(null) }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+    var isAuthorizingGoogle by remember { mutableStateOf(false) }
 
-    val isBusy = uiState.phase is WebDavSyncPhase.Testing || uiState.phase is WebDavSyncPhase.Syncing
+    val isBusy = isAuthorizingGoogle ||
+        uiState.phase is WebDavSyncPhase.Testing ||
+        uiState.phase is WebDavSyncPhase.Syncing
 
-    fun buildDraftConfig(): WebDavConfig = WebDavConfig(
+    fun buildDraftConfig(providerOverride: CloudSyncProvider = selectedProvider): WebDavConfig = WebDavConfig(
+        provider = providerOverride,
         serverUrl = serverUrl.trim(),
         username = username.trim(),
         password = password,
         remoteDir = remoteDir.trim().ifEmpty { "jizhang" },
+        googleAccountEmail = savedConfig.googleAccountEmail,
+        googleAccountName = savedConfig.googleAccountName,
+        googleAuthorized = savedConfig.googleAuthorized,
         autoSyncEnabled = autoSyncEnabled,
         syncWifiOnly = syncWifiOnly,
         encryptEnabled = encryptEnabled,
         encryptPassphrase = encryptPassphrase,
         deviceName = deviceName.trim().ifEmpty { controller.defaultDeviceName() }
     )
+
+    val googleAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        val activity = context.findActivity()
+        if (activity == null) {
+            isAuthorizingGoogle = false
+            Toast.makeText(context, "无法获取页面上下文，请重试", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        val step = controller.googleAuthManager.handleAuthorizationIntentResult(activity, activityResult.data)
+        when (step) {
+            is GoogleAuthStepResult.Authorized -> {
+                scope.launch {
+                    try {
+                        controller.completeGoogleDriveAuthorization(
+                            accessToken = step.accessToken,
+                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE)
+                        )
+                    } finally {
+                        isAuthorizingGoogle = false
+                    }
+                }
+            }
+            is GoogleAuthStepResult.Error -> {
+                isAuthorizingGoogle = false
+                Toast.makeText(context, step.message, Toast.LENGTH_LONG).show()
+            }
+            is GoogleAuthStepResult.NeedsConsent -> {
+                isAuthorizingGoogle = false
+            }
+        }
+    }
+
+    fun startGoogleConnect() {
+        val activity = context.findActivity()
+        if (activity == null) {
+            Toast.makeText(context, "当前页面无法调起 Google 授权", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isAuthorizingGoogle = true
+        scope.launch {
+            when (val step = controller.googleAuthManager.requestInteractiveAuthorization(activity)) {
+                is GoogleAuthStepResult.NeedsConsent -> {
+                    runCatching {
+                        googleAuthLauncher.launch(IntentSenderRequest.Builder(step.pendingIntent).build())
+                    }.onFailure { err ->
+                        isAuthorizingGoogle = false
+                        Toast.makeText(context, "无法打开 Google 授权页：${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+                is GoogleAuthStepResult.Authorized -> {
+                    try {
+                        controller.completeGoogleDriveAuthorization(
+                            accessToken = step.accessToken,
+                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE)
+                        )
+                    } finally {
+                        isAuthorizingGoogle = false
+                    }
+                }
+                is GoogleAuthStepResult.Error -> {
+                    isAuthorizingGoogle = false
+                    Toast.makeText(context, step.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -144,7 +240,7 @@ fun WebDavSyncScreen(
                 ),
                 title = {
                     Text(
-                        "WebDAV 云同步",
+                        "云同步",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -177,6 +273,7 @@ fun WebDavSyncScreen(
                     is WebDavSyncPhase.Error -> "同步异常" to ClayCoral
                     is WebDavSyncPhase.Success -> "已同步" to TeaLeaf
                     WebDavSyncPhase.Idle -> when {
+                        isAuthorizingGoogle -> "Google 授权中…" to HoneyAmber
                         !savedConfig.isConfigured -> "未配置" to MaterialTheme.colorScheme.onSurfaceVariant
                         syncState.lastSyncedAt > 0L -> "已连接" to TeaLeaf
                         else -> "待首次同步" to HoneyAmber
@@ -240,8 +337,10 @@ fun WebDavSyncScreen(
                                         val time = "${DateRange.formatDate(syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(syncState.lastSyncedAt)}"
                                         "上次 $time · #${syncState.lastSyncedRevision} · ${savedConfig.displayRemotePath()}"
                                     }
+                                    savedConfig.isConfigured && savedConfig.provider == CloudSyncProvider.GOOGLE_DRIVE ->
+                                        "${savedConfig.googleAccountDisplayLabel()} · ${savedConfig.displayRemotePath()}"
                                     savedConfig.isConfigured -> "目录 ${savedConfig.displayRemotePath()}"
-                                    else -> "支持坚果云 / Alist / 自建 VPS"
+                                    else -> "支持 Google 云盘 / 坚果云 / Alist"
                                 }
                                 Text(
                                     text = subtitle,
@@ -276,12 +375,31 @@ fun WebDavSyncScreen(
                             }
                         }
 
+                        if (uiState.phase is WebDavSyncPhase.Error) {
+                            val errText = (uiState.phase as WebDavSyncPhase.Error).message
+                            Text(
+                                text = errText,
+                                fontSize = 12.sp,
+                                color = ClayCoral,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ClayCoral.copy(alpha = 0.08f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+
                         // 主同步按钮 + 手动覆盖双按钮
                         Button(
                             onClick = {
                                 val draft = buildDraftConfig()
                                 if (!draft.isConfigured) {
-                                    Toast.makeText(context, "请先填写 WebDAV 地址、账号与密码", Toast.LENGTH_SHORT).show()
+                                    val hint = if (draft.provider == CloudSyncProvider.GOOGLE_DRIVE) {
+                                        "请先在下方连接 Google 账号"
+                                    } else {
+                                        "请先填写 WebDAV 地址、账号与密码"
+                                    }
+                                    Toast.makeText(context, hint, Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
                                 scope.launch {
@@ -300,7 +418,7 @@ fun WebDavSyncScreen(
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("同步中…", fontWeight = FontWeight.SemiBold)
+                                Text(if (isAuthorizingGoogle) "授权中…" else "同步中…", fontWeight = FontWeight.SemiBold)
                             } else {
                                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -341,145 +459,303 @@ fun WebDavSyncScreen(
                 }
             }
 
-            // 2. 快捷服务商预设
-            item(key = "presets") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "常用模板",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                    WEBDAV_PRESETS.forEach { preset ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                                .appleClickable(role = Role.Button, pressedScale = 0.95f) {
-                                    serverUrl = preset.serverUrl
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = preset.name,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
+            // 2. 云盘通道切换器（Google 云盘 / WebDAV）
+            item(key = "provider_switcher") {
+                AppleSegmentedControl(
+                    items = listOf("Google 云盘", "WebDAV"),
+                    selectedIndex = if (selectedProvider == CloudSyncProvider.GOOGLE_DRIVE) 0 else 1,
+                    onSelect = { idx ->
+                        selectedProvider = if (idx == 0) CloudSyncProvider.GOOGLE_DRIVE else CloudSyncProvider.WEBDAV
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 40.dp
+                )
             }
 
-            // 3. 服务器与隔离目录配置卡
-            item(key = "server_config") {
-                AppleCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = serverUrl,
-                            onValueChange = { serverUrl = it },
-                            label = { Text("WebDAV 服务器地址") },
-                            placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            label = { Text("账号") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("密码 / 应用专用密码") },
-                            singleLine = true,
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { passwordVisible = !passwordVisible }) {
+            // 3A. Google 云盘配置卡
+            if (selectedProvider == CloudSyncProvider.GOOGLE_DRIVE) {
+                item(key = "google_drive_config") {
+                    AppleCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (savedConfig.googleAuthorized) TeaLeaf.copy(alpha = 0.16f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
-                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        imageVector = if (savedConfig.googleAuthorized) Icons.Default.CloudDone else Icons.Default.AccountCircle,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = if (savedConfig.googleAuthorized) TeaLeaf else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = remoteDir,
-                            onValueChange = { remoteDir = it },
-                            label = { Text("同步目录（多用户隔离）") },
-                            placeholder = { Text("jizhang/你的名字") },
-                            leadingIcon = {
-                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            },
-                            supportingText = {
-                                Text("不同人填不同子目录即可完全隔离，如 jizhang/userA", fontSize = 11.sp)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    controller.testConnection(buildDraftConfig())
-                                },
-                                enabled = !isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("测试连接", fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = savedConfig.googleAccountDisplayLabel(),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (savedConfig.googleAuthorized) {
+                                            "各自 Google 账号独立隔离 · 仅访问本 App 目录"
+                                        } else {
+                                            "通过系统 Google 账号一键授权"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    val draft = buildDraftConfig()
-                                    if (!draft.isConfigured) {
-                                        Toast.makeText(context, "请完整填写地址、账号和密码", Toast.LENGTH_SHORT).show()
-                                        return@Button
+
+                            if (!savedConfig.googleAuthorized) {
+                                Button(
+                                    onClick = { startGoogleConnect() },
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("连接 Google 账号", fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { startGoogleConnect() },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("切换 / 重新授权", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     }
-                                    scope.launch {
-                                        controller.saveConfig(draft)
-                                        Toast.makeText(context, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show()
+                                    OutlinedButton(
+                                        onClick = { showDisconnectDialog = true },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(0.75f)
+                                    ) {
+                                        Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(15.dp), tint = ClayCoral)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("断开", fontSize = 13.sp, color = ClayCoral)
+                                    }
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = remoteDir,
+                                onValueChange = { remoteDir = it },
+                                label = { Text("云盘目录（我的云端硬盘）") },
+                                placeholder = { Text("jizhang") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                supportingText = {
+                                    Text("默认存于「我的云端硬盘/jizhang」，支持多级目录", fontSize = 11.sp)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            if (savedConfig.googleAuthorized) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            controller.testConnection(buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE))
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("测试连接", fontWeight = FontWeight.Medium)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                controller.saveConfig(buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE))
+                                                Toast.makeText(context, "Google 云盘配置已保存", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("保存配置", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 3B. WebDAV 快捷服务商预设 + 配置卡
+                item(key = "presets") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "常用模板",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                        WEBDAV_PRESETS.forEach { preset ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                    .appleClickable(role = Role.Button, pressedScale = 0.95f) {
+                                        serverUrl = preset.serverUrl
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "server_config") {
+                    AppleCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = serverUrl,
+                                onValueChange = { serverUrl = it },
+                                label = { Text("WebDAV 服务器地址") },
+                                placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text("账号") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text("密码 / 应用专用密码") },
+                                singleLine = true,
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 },
-                                enabled = !isBusy,
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = remoteDir,
+                                onValueChange = { remoteDir = it },
+                                label = { Text("同步目录（多用户隔离）") },
+                                placeholder = { Text("jizhang/你的名字") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                supportingText = {
+                                    Text("不同人填不同子目录即可完全隔离，如 jizhang/userA", fontSize = 11.sp)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("保存配置", fontWeight = FontWeight.SemiBold)
+                                OutlinedButton(
+                                    onClick = {
+                                        controller.testConnection(buildDraftConfig(CloudSyncProvider.WEBDAV))
+                                    },
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("测试连接", fontWeight = FontWeight.Medium)
+                                }
+                                Button(
+                                    onClick = {
+                                        val draft = buildDraftConfig(CloudSyncProvider.WEBDAV)
+                                        if (!draft.isConfigured) {
+                                            Toast.makeText(context, "请完整填写地址、账号和密码", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        scope.launch {
+                                            controller.saveConfig(draft)
+                                            Toast.makeText(context, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    enabled = !isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("保存配置", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 4. 自动同步与端到端加密选项卡
+            // 4. 自动同步与端到端加密选项卡（Google 云盘与 WebDAV 共用）
             item(key = "sync_options") {
                 AppleCard {
                     Column(
@@ -501,7 +777,11 @@ fun WebDavSyncScreen(
                                 checked = autoSyncEnabled,
                                 onCheckedChange = { checked ->
                                     autoSyncEnabled = checked
-                                    scope.launch { controller.saveConfig(buildDraftConfig().copy(autoSyncEnabled = checked)) }
+                                    scope.launch {
+                                        controller.saveConfig(
+                                            buildDraftConfig(savedConfig.provider).copy(autoSyncEnabled = checked)
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -522,7 +802,11 @@ fun WebDavSyncScreen(
                                 checked = syncWifiOnly,
                                 onCheckedChange = { checked ->
                                     syncWifiOnly = checked
-                                    scope.launch { controller.saveConfig(buildDraftConfig().copy(syncWifiOnly = checked)) }
+                                    scope.launch {
+                                        controller.saveConfig(
+                                            buildDraftConfig(savedConfig.provider).copy(syncWifiOnly = checked)
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -543,7 +827,11 @@ fun WebDavSyncScreen(
                                 checked = encryptEnabled,
                                 onCheckedChange = { checked ->
                                     encryptEnabled = checked
-                                    scope.launch { controller.saveConfig(buildDraftConfig().copy(encryptEnabled = checked)) }
+                                    scope.launch {
+                                        controller.saveConfig(
+                                            buildDraftConfig(savedConfig.provider).copy(encryptEnabled = checked)
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -591,6 +879,31 @@ fun WebDavSyncScreen(
         }
     }
 
+    // 断开 Google 云盘二次确认弹窗
+    if (showDisconnectDialog) {
+        AlertDialog(
+            shape = RoundedCornerShape(22.dp),
+            onDismissRequest = { showDisconnectDialog = false },
+            title = { Text("断开 Google 云盘？", fontWeight = FontWeight.Bold) },
+            text = { Text("仅断开本机连接，不会删除你 Google 云盘中已同步的备份文件。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDisconnectDialog = false
+                        scope.launch { controller.disconnectGoogleDrive() }
+                    }
+                ) {
+                    Text("确认断开", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnectDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
     // 强制覆盖二次确认弹窗
     pendingForceAction?.let { direction ->
         val isUpload = direction == ForceSyncDirection.UPLOAD
@@ -634,7 +947,7 @@ fun WebDavSyncScreen(
 }
 
 /**
- * 全局 WebDAV 云同步宿主：统一承接 Toast 与双端冲突选择弹窗。
+ * 全局云同步宿主：统一承接 Toast 与双端冲突选择弹窗。
  */
 @Composable
 fun WebDavSyncHost(

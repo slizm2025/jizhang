@@ -341,22 +341,29 @@ fun SettingsScreen(
                             SettingIconBadge(
                                 resId = R.drawable.ic_setting_auto_update,
                                 bgTint = Color(0xFFEDF6F5),
-                                contentDescription = "WebDAV 云同步"
+                                contentDescription = "云同步"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("WebDAV 云同步", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("云同步", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val syncSub = when (webDavState.phase) {
                                     is WebDavSyncPhase.Syncing -> "正在同步…"
                                     is WebDavSyncPhase.Conflict -> "发现版本差异 · 待处理"
                                     else -> when {
-                                        !webDavState.config.isConfigured -> "独立云盘同步 · 未配置"
+                                        !webDavState.config.isConfigured -> "Google 云盘 / WebDAV · 未配置"
                                         webDavState.syncState.lastSyncedAt > 0L -> {
                                             val t = "${DateRange.formatDate(webDavState.syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(webDavState.syncState.lastSyncedAt)}"
                                             "${webDavState.config.providerDisplayName()} · 上次 $t"
                                         }
-                                        else -> "${webDavState.config.providerDisplayName()} · ${webDavState.config.displayRemotePath()}"
+                                        else -> {
+                                            val detail = if (webDavState.config.provider == com.example.jizhang.data.sync.CloudSyncProvider.GOOGLE_DRIVE && webDavState.config.googleAccountEmail.isNotBlank()) {
+                                                webDavState.config.googleAccountEmail
+                                            } else {
+                                                webDavState.config.displayRemotePath()
+                                            }
+                                            "${webDavState.config.providerDisplayName()} · $detail"
+                                        }
                                     }
                                 }
                                 Text(

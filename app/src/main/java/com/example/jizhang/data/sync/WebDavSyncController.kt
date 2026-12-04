@@ -34,7 +34,12 @@ class WebDavSyncController(
     private val appContext: Context,
     private val database: AppDatabase,
     private val userPreferences: UserPreferences,
-    private val transport: WebDavTransport = OkHttpWebDavClient(),
+    val googleAuthManager: GoogleDriveAuthManager = GoogleDriveAuthManager(appContext),
+    private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(googleAuthManager),
+    private val transport: WebDavTransport = RoutingCloudSyncTransport(
+        webDavTransport = OkHttpWebDavClient(),
+        googleDriveTransport = googleDriveClient
+    ),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     companion object {
@@ -94,14 +99,77 @@ class WebDavSyncController(
         )
         userPreferences.saveWebDavConfig(resolved)
 
-        // 若更换了服务器地址、账号或同步目录，重置本地同步游标，避免与旧目录版本错位
-        val locationChanged = oldConfig.normalizedServerUrl() != resolved.normalizedServerUrl() ||
-            oldConfig.username.trim() != resolved.username.trim() ||
-            oldConfig.displayRemotePath() != resolved.displayRemotePath()
+        // 若更换了云盘类型、服务器地址、账号或同步目录，重置本地同步游标，避免与旧目录版本错位
+        val locationChanged = oldConfig.locationFingerprint() != resolved.locationFingerprint()
         if (locationChanged) {
+            googleDriveClient.clearCache()
             userPreferences.saveWebDavSyncState(WebDavSyncState())
         }
         _uiState.update { it.copy(phase = WebDavSyncPhase.Idle, showConflictDialog = false) }
+    }
+
+    /**
+     * 完成 Google Play Services 授权后，查询账号信息并持久化为当前 Google 云盘配置。
+     */
+    suspend fun completeGoogleDriveAuthorization(
+        accessToken: String,
+        draftConfig: WebDavConfig
+    ): Result<GoogleDriveAccountInfo> {
+        _uiState.update { it.copy(phase = WebDavSyncPhase.Testing) }
+        val accountInfo = googleDriveClient.fetchAccountInfo(accessToken).getOrElse { err ->
+            // 如果 Drive API 尚未启用或网络异常，给出准确报错；仅在正常拿到空字段时兜底
+            if (err.message?.contains("Google Drive API", ignoreCase = true) == true) {
+                val msg = err.message ?: "请先在 Google Cloud 控制台启用 Google Drive API"
+                _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
+                _toastMessage.emit(msg)
+                return Result.failure(err)
+            }
+            GoogleDriveAccountInfo(email = "", displayName = "")
+        }
+
+        googleAuthManager.updateCachedToken(accessToken, accountInfo.email)
+        val updated = draftConfig.copy(
+            provider = CloudSyncProvider.GOOGLE_DRIVE,
+            googleAccountEmail = accountInfo.email,
+            googleAccountName = accountInfo.displayName,
+            googleAuthorized = true
+        )
+        saveConfig(updated)
+
+        // 顺带验证目标目录可建/可访问
+        val dirRes = transport.ensureDirectory(updated)
+        return dirRes.fold(
+            onSuccess = {
+                val label = updated.googleAccountDisplayLabel()
+                val msg = "已连接 Google 云盘 ($label)"
+                _uiState.update { it.copy(phase = WebDavSyncPhase.Success(msg)) }
+                _toastMessage.emit("$msg · 目录 ${updated.displayRemotePath()}")
+                Result.success(accountInfo)
+            },
+            onFailure = { err ->
+                val msg = err.message ?: "无法访问 Google 云盘目录"
+                _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
+                _toastMessage.emit(msg)
+                Result.failure(err)
+            }
+        )
+    }
+
+    /**
+     * 断开当前设备的 Google 云盘连接（仅清除本机状态，不影响其他设备授权）。
+     */
+    suspend fun disconnectGoogleDrive() {
+        googleAuthManager.invalidateCachedToken()
+        googleDriveClient.clearCache()
+        val old = userPreferences.webDavConfig.first()
+        saveConfig(
+            old.copy(
+                googleAccountEmail = "",
+                googleAccountName = "",
+                googleAuthorized = false
+            )
+        )
+        _toastMessage.emit("已断开 Google 云盘连接")
     }
 
     fun testConnection(config: WebDavConfig) {
@@ -187,7 +255,10 @@ class WebDavSyncController(
     ): Result<String> = syncMutex.withLock {
         val config = userPreferences.webDavConfig.first()
         if (!config.isConfigured) {
-            val msg = "请先配置 WebDAV 地址、账号与密码"
+            val msg = when (config.provider) {
+                CloudSyncProvider.GOOGLE_DRIVE -> "请先连接 Google 账号"
+                CloudSyncProvider.WEBDAV -> "请先配置 WebDAV 地址、账号与密码"
+            }
             if (!isSilentAuto) {
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
                 _toastMessage.emit(msg)

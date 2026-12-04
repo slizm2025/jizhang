@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.jizhang"
         minSdk = 31
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.4.0"
+        versionCode = 12
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -93,8 +93,11 @@ dependencies {
     // Serialization
     implementation(libs.kotlinx.serialization.json)
 
-    // HTTP / WebDAV (RFC 4918 MKCOL/PROPFIND/PUT/GET)
+    // HTTP / WebDAV (RFC 4918 MKCOL/PROPFIND/PUT/GET) & Google Drive REST v3
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Google Identity Services AuthorizationClient (Google Drive OAuth 2.0 一键授权)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation("junit:junit:4.13.2")

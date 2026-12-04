@@ -3,11 +3,21 @@ package com.example.jizhang.data.sync
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class CloudSyncProvider {
+    WEBDAV,
+    GOOGLE_DRIVE
+}
+
+@Serializable
 data class WebDavConfig(
+    val provider: CloudSyncProvider = CloudSyncProvider.WEBDAV,
     val serverUrl: String = "",
     val username: String = "",
     val password: String = "",
     val remoteDir: String = "jizhang",
+    val googleAccountEmail: String = "",
+    val googleAccountName: String = "",
+    val googleAuthorized: Boolean = false,
     val autoSyncEnabled: Boolean = false,
     val syncWifiOnly: Boolean = false,
     val encryptEnabled: Boolean = false,
@@ -15,7 +25,10 @@ data class WebDavConfig(
     val deviceName: String = ""
 ) {
     val isConfigured: Boolean
-        get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+        get() = when (provider) {
+            CloudSyncProvider.WEBDAV -> serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+            CloudSyncProvider.GOOGLE_DRIVE -> googleAuthorized
+        }
 
     fun normalizedServerUrl(): String {
         val trimmed = serverUrl.trim()
@@ -36,7 +49,15 @@ data class WebDavConfig(
         return if (segs.isEmpty()) "/" else "/${segs.joinToString("/")}"
     }
 
+    fun locationFingerprint(): String = when (provider) {
+        CloudSyncProvider.WEBDAV -> "webdav|${normalizedServerUrl()}|${username.trim()}|${displayRemotePath()}"
+        CloudSyncProvider.GOOGLE_DRIVE -> "gdrive|${googleAccountEmail.trim().lowercase()}|${displayRemotePath()}"
+    }
+
     fun providerDisplayName(): String {
+        if (provider == CloudSyncProvider.GOOGLE_DRIVE) {
+            return "Google 云盘"
+        }
         val lower = serverUrl.lowercase()
         return when {
             lower.contains("jianguoyun.com") -> "坚果云"
@@ -45,6 +66,15 @@ data class WebDavConfig(
             lower.contains("teracloud") || lower.contains("infini-cloud") -> "InfiniCLOUD"
             serverUrl.isBlank() -> "未配置"
             else -> runCatching { java.net.URI(normalizedServerUrl()).host ?: "WebDAV" }.getOrDefault("WebDAV")
+        }
+    }
+
+    fun googleAccountDisplayLabel(): String {
+        return when {
+            googleAccountEmail.isNotBlank() -> googleAccountEmail.trim()
+            googleAccountName.isNotBlank() -> googleAccountName.trim()
+            googleAuthorized -> "已授权 Google 账号"
+            else -> "未连接 Google 账号"
         }
     }
 }
