@@ -1,6 +1,8 @@
 package com.example.jizhang.data.backup
 
 import androidx.room.withTransaction
+import com.example.jizhang.BuildConfig
+import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.entity.BudgetEntity
 import kotlinx.coroutines.CancellationException
@@ -24,8 +26,13 @@ object JsonBackup {
         encodeDefaults = true
     }
 
-    suspend fun createBackupJson(database: AppDatabase): String {
-        val dto = database.withTransaction {
+    suspend fun createBackupDto(
+        database: AppDatabase,
+        userPreferences: UserPreferences? = null
+    ): BackupDto {
+        val profile = userPreferences?.userProfile?.first()
+        val recurring = userPreferences?.recurringBills?.first()
+        return database.withTransaction {
             val ledgers = database.ledgerDao().getAllLedgers().first()
             val categories = database.categoryDao().getAllCategories().first()
             val tags = database.tagDao().getAllTags().first()
@@ -36,21 +43,39 @@ object JsonBackup {
             BackupDto(
                 schemaVersion = 1,
                 exportedAt = System.currentTimeMillis(),
-                appVersion = "1.0.0",
+                appVersion = BuildConfig.VERSION_NAME,
                 ledgers = ledgers,
                 categories = categories,
                 tags = tags,
                 records = records,
                 recordTags = recordTags,
-                budgets = budgets
+                budgets = budgets,
+                userProfile = profile,
+                recurringBills = recurring
             )
         }
+    }
+
+    suspend fun createBackupJson(
+        database: AppDatabase,
+        userPreferences: UserPreferences? = null
+    ): String {
+        val dto = createBackupDto(database, userPreferences)
         return withContext(Dispatchers.Default) { json.encodeToString(dto) }
     }
 
-    suspend fun restoreFromJson(database: AppDatabase, jsonStr: String): Result<Unit> {
+    suspend fun encodeDto(dto: BackupDto): String = withContext(Dispatchers.Default) {
+        json.encodeToString(dto)
+    }
+
+    suspend fun restoreFromJson(
+        database: AppDatabase,
+        jsonStr: String,
+        userPreferences: UserPreferences? = null
+    ): Result<Unit> {
         return try {
-            restoreBackup(database, parseBackup(jsonStr))
+            val dto = parseBackup(jsonStr)
+            restoreBackup(database, dto, userPreferences)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -68,7 +93,11 @@ object JsonBackup {
         dto
     }
 
-    internal suspend fun restoreBackup(database: AppDatabase, dto: BackupDto) {
+    internal suspend fun restoreBackup(
+        database: AppDatabase,
+        dto: BackupDto,
+        userPreferences: UserPreferences? = null
+    ) {
         database.withTransaction {
             val recordTagDao = database.recordTagDao()
             val recordDao = database.recordDao()
@@ -90,6 +119,10 @@ object JsonBackup {
             budgetDao.insertAll(dto.budgets)
             recordDao.insertAll(dto.records)
             recordTagDao.insertAll(dto.recordTags)
+        }
+        if (userPreferences != null) {
+            dto.userProfile?.let { userPreferences.saveUserProfile(it) }
+            dto.recurringBills?.let { userPreferences.saveRecurringBills(it) }
         }
     }
 

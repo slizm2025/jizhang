@@ -1,0 +1,136 @@
+package com.example.jizhang.data.sync
+
+import com.example.jizhang.data.backup.BackupDto
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+@Serializable
+data class EncryptedEnvelope(
+    val format: String = "jizhang-aes-gcm-v1",
+    val iterations: Int = 65536,
+    val saltBase64: String,
+    val ivBase64: String,
+    val cipherBase64: String
+)
+
+object SyncCrypto {
+
+    private const val PBKDF2_ALGO = "PBKDF2WithHmacSHA256"
+    private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+    private const val KEY_BITS = 256
+    private const val SALT_BYTES = 16
+    private const val IV_BYTES = 12
+    private const val GCM_TAG_BITS = 128
+
+    private val canonicalJson = Json {
+        prettyPrint = false
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+
+    /**
+     * 计算逻辑内容的确定性 SHA-256（剥离 exportedAt / appVersion 等易变字段，并稳定排序），
+     * 保证数据未变化时多次导出哈希完全一致，杜绝误判冲突与无效上传。
+     */
+    fun canonicalBackupHash(dto: BackupDto): String {
+        val normalized = dto.copy(
+            exportedAt = 0L,
+            appVersion = "",
+            ledgers = dto.ledgers.sortedBy { it.id },
+            categories = dto.categories.sortedBy { it.id },
+            tags = dto.tags.sortedBy { it.id },
+            records = dto.records.sortedBy { it.id },
+            recordTags = dto.recordTags.sortedWith(compareBy({ it.recordId }, { it.tagId })),
+            budgets = dto.budgets.sortedBy { it.id },
+            recurringBills = dto.recurringBills?.sortedBy { it.id }
+        )
+        val encoded = canonicalJson.encodeToString(normalized).toByteArray(Charsets.UTF_8)
+        return sha256Hex(encoded)
+    }
+
+    fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun gzipCompress(plainUtf8: String): ByteArray {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { gzip ->
+            gzip.write(plainUtf8.toByteArray(Charsets.UTF_8))
+        }
+        return baos.toByteArray()
+    }
+
+    fun gzipDecompress(compressed: ByteArray): String {
+        GZIPInputStream(ByteArrayInputStream(compressed)).use { gzip ->
+            return gzip.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+
+    /**
+     * 先 GZIP 压缩，再使用用户口令通过 PBKDF2 + AES-256-GCM 加密。
+     */
+    fun encryptJson(plainJson: String, passphrase: String): ByteArray {
+        require(passphrase.isNotBlank()) { "加密口令不能为空" }
+        val compressed = gzipCompress(plainJson)
+        val random = SecureRandom()
+        val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
+        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+        val iterations = 65536
+        val secretKey = deriveKey(passphrase, salt, iterations)
+
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val cipherBytes = cipher.doFinal(compressed)
+
+        val envelope = EncryptedEnvelope(
+            iterations = iterations,
+            saltBase64 = Base64.getEncoder().encodeToString(salt),
+            ivBase64 = Base64.getEncoder().encodeToString(iv),
+            cipherBase64 = Base64.getEncoder().encodeToString(cipherBytes)
+        )
+        return canonicalJson.encodeToString(envelope).toByteArray(Charsets.UTF_8)
+    }
+
+    fun decryptJson(payload: ByteArray, passphrase: String): String {
+        require(passphrase.isNotBlank()) { "云端数据已加密，请先填写正确的加密口令" }
+        val envelope = runCatching {
+            canonicalJson.decodeFromString<EncryptedEnvelope>(payload.toString(Charsets.UTF_8))
+        }.getOrElse {
+            throw IllegalStateException("云端加密数据格式无效")
+        }
+        val salt = Base64.getDecoder().decode(envelope.saltBase64)
+        val iv = Base64.getDecoder().decode(envelope.ivBase64)
+        val cipherBytes = Base64.getDecoder().decode(envelope.cipherBase64)
+        val secretKey = deriveKey(passphrase, salt, envelope.iterations)
+
+        val decrypted = runCatching {
+            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            cipher.doFinal(cipherBytes)
+        }.getOrElse {
+            throw IllegalStateException("解密失败，请检查同步加密口令是否正确")
+        }
+        return gzipDecompress(decrypted)
+    }
+
+    private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val factory = SecretKeyFactory.getInstance(PBKDF2_ALGO)
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_BITS)
+        val encoded = factory.generateSecret(spec).encoded
+        return SecretKeySpec(encoded, "AES")
+    }
+}

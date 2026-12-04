@@ -265,6 +265,7 @@ class RecordViewModel(
                         tagIds = state.selectedTagIds.toList()
                     )
                 }
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
                 _uiState.update { it.copy(isSaved = true) }
             } catch (e: CancellationException) {
                 throw e

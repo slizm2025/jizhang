@@ -181,6 +181,7 @@ class ListViewModel(
     fun deleteRecord(id: Long) {
         viewModelScope.launch {
             recordRepo.deleteRecord(id)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.example.jizhang.data.backup
 
 import android.content.Context
+import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -17,24 +18,35 @@ data class RestoreOutcome(
 object BackupRestore {
     private val mutex = Mutex()
 
-    suspend fun fromJson(context: Context, database: AppDatabase, content: String): Result<RestoreOutcome> =
-        restore(context, database) { content }
+    suspend fun fromJson(
+        context: Context,
+        database: AppDatabase,
+        content: String,
+        userPreferences: UserPreferences? = null
+    ): Result<RestoreOutcome> =
+        restore(context, database, userPreferences) { content }
 
-    suspend fun fromSnapshot(context: Context, database: AppDatabase, file: File): Result<RestoreOutcome> =
-        restore(context, database) { BackupSnapshots.readSnapshot(context, file) }
+    suspend fun fromSnapshot(
+        context: Context,
+        database: AppDatabase,
+        file: File,
+        userPreferences: UserPreferences? = null
+    ): Result<RestoreOutcome> =
+        restore(context, database, userPreferences) { BackupSnapshots.readSnapshot(context, file) }
 
     private suspend fun restore(
         context: Context,
         database: AppDatabase,
+        userPreferences: UserPreferences?,
         readContent: suspend () -> String
     ): Result<RestoreOutcome> = mutex.withLock {
         try {
             val dto = JsonBackup.parseBackup(readContent())
-            val beforeRestore = JsonBackup.createBackupJson(database)
+            val beforeRestore = JsonBackup.createBackupJson(database, userPreferences)
             val snapshot = BackupSnapshots.saveSnapshot(context, beforeRestore)
 
             try {
-                JsonBackup.restoreBackup(database, dto)
+                JsonBackup.restoreBackup(database, dto, userPreferences)
             } catch (e: CancellationException) {
                 // Cancellation can race with a commit. Keep all snapshots in either case.
                 throw e

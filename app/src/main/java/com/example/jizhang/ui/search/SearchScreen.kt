@@ -120,9 +120,8 @@ fun SearchScreen(
     val filter = uiState.filter
     val context = LocalContext.current
 
-    // 若从统计页带入筛选条件进入，默认收起筛选面板，直接突出结果；否则默认展开且可随时一键折叠
-    val hasInitialDrilldown = initialCategoryId != null || initialFrom != null || initialType != null
-    var isFilterExpanded by rememberSaveable { mutableStateOf(!hasInitialDrilldown) }
+    // 默认折叠筛选面板，聚焦搜索框与结果列表，需要时随时一键展开
+    var isFilterExpanded by rememberSaveable { mutableStateOf(false) }
     var showSortDropdown by remember { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isFilterExpanded) 180f else 0f,

@@ -25,6 +25,8 @@ import com.example.jizhang.ui.search.SearchScreen
 import com.example.jizhang.ui.settings.SettingsScreen
 import com.example.jizhang.ui.splash.FluidSplashScreen
 import com.example.jizhang.ui.stats.StatsScreen
+import com.example.jizhang.ui.sync.WebDavSyncHost
+import com.example.jizhang.ui.sync.WebDavSyncScreen
 import com.example.jizhang.ui.update.AppUpdateHost
 
 @Composable
@@ -78,6 +80,7 @@ fun AppNav(
         ) {
             LaunchedEffect(Unit) {
                 ServiceLocator.recurringController.processDueAutoBills()
+                ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunch()
                 ServiceLocator.updateController.maybeAutoCheckOnLaunch()
             }
             RecordListScreen(
@@ -203,7 +206,8 @@ fun AppNav(
                 onNavigateToLedgerManage = { navController.navigate(Screen.LedgerManage.route) },
                 onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
-                onNavigateToRecurring = { navController.navigate(Screen.RecurringBills.route) }
+                onNavigateToRecurring = { navController.navigate(Screen.RecurringBills.route) },
+                onNavigateToWebDavSync = { navController.navigate(Screen.WebDavSync.route) }
             )
         }
 
@@ -218,8 +222,15 @@ fun AppNav(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+
+        composable(Screen.WebDavSync.route) {
+            WebDavSyncScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
     }
 
-    // 全局应用内自动更新弹窗宿主
+    // 全局应用内自动更新与 WebDAV 云同步冲突弹窗宿主
     AppUpdateHost()
+    WebDavSyncHost()
 }

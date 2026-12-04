@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.data.recurring.RecurringBill
+import com.example.jizhang.data.sync.WebDavConfig
+import com.example.jizhang.data.sync.WebDavSyncState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -28,6 +30,8 @@ class UserPreferences(private val context: Context) {
         val KEY_LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val KEY_UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
         val KEY_RECURRING_BILLS_JSON = stringPreferencesKey("recurring_bills_json")
+        val KEY_WEBDAV_CONFIG_JSON = stringPreferencesKey("webdav_config_json")
+        val KEY_WEBDAV_SYNC_STATE_JSON = stringPreferencesKey("webdav_sync_state_json")
 
         private val profileJson = Json {
             ignoreUnknownKeys = true
@@ -76,6 +80,26 @@ class UserPreferences(private val context: Context) {
         } else {
             runCatching { profileJson.decodeFromString<List<RecurringBill>>(raw) }
                 .getOrDefault(emptyList())
+        }
+    }
+
+    val webDavConfig: Flow<WebDavConfig> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_WEBDAV_CONFIG_JSON]
+        if (raw.isNullOrBlank()) {
+            WebDavConfig()
+        } else {
+            runCatching { profileJson.decodeFromString<WebDavConfig>(raw) }
+                .getOrDefault(WebDavConfig())
+        }
+    }
+
+    val webDavSyncState: Flow<WebDavSyncState> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_WEBDAV_SYNC_STATE_JSON]
+        if (raw.isNullOrBlank()) {
+            WebDavSyncState()
+        } else {
+            runCatching { profileJson.decodeFromString<WebDavSyncState>(raw) }
+                .getOrDefault(WebDavSyncState())
         }
     }
 
@@ -130,6 +154,20 @@ class UserPreferences(private val context: Context) {
         val serialized = profileJson.encodeToString(bills)
         context.dataStore.edit { prefs ->
             prefs[KEY_RECURRING_BILLS_JSON] = serialized
+        }
+    }
+
+    suspend fun saveWebDavConfig(config: WebDavConfig) {
+        val serialized = profileJson.encodeToString(config)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WEBDAV_CONFIG_JSON] = serialized
+        }
+    }
+
+    suspend fun saveWebDavSyncState(state: WebDavSyncState) {
+        val serialized = profileJson.encodeToString(state)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WEBDAV_SYNC_STATE_JSON] = serialized
         }
     }
 }

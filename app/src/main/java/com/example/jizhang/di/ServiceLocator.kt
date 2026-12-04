@@ -9,6 +9,7 @@ import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.data.sync.WebDavSyncController
 import com.example.jizhang.data.update.UpdateController
 
 object ServiceLocator {
@@ -64,8 +65,22 @@ object ServiceLocator {
         )
     }
 
+    val webDavSyncController: WebDavSyncController by lazy {
+        WebDavSyncController(
+            appContext = requireContext(),
+            database = database,
+            userPreferences = userPreferences
+        )
+    }
+
     fun init(context: Context) {
         appContext = context.applicationContext
+    }
+
+    fun notifyCloudDataChangedIfInitialized() {
+        if (appContext != null) {
+            webDavSyncController.notifyLocalDataChanged()
+        }
     }
 
     private fun requireContext(): Context {

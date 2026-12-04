@@ -65,6 +65,7 @@ import com.example.jizhang.R
 import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.recurring.RecurringScheduleCalculator
+import com.example.jizhang.data.sync.WebDavSyncPhase
 import com.example.jizhang.data.update.UpdatePhase
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AppleCard
@@ -85,11 +86,13 @@ fun SettingsScreen(
     onNavigateToCategoryManage: () -> Unit,
     onNavigateToProfile: () -> Unit = {},
     onNavigateToRecurring: () -> Unit = {},
+    onNavigateToWebDavSync: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val updateController = remember { ServiceLocator.updateController }
     val updateState by updateController.uiState.collectAsState()
+    val webDavState by remember { ServiceLocator.webDavSyncController.uiState }.collectAsState()
     val recurringBills by remember { ServiceLocator.recurringController.bills }.collectAsState(initial = emptyList())
     val recurringSummary = remember(recurringBills) {
         RecurringScheduleCalculator.calculateSummary(recurringBills, LocalDate.now(DateRange.zoneId))
@@ -328,6 +331,47 @@ fun SettingsScreen(
             item {
                 AppleCard {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .appleClickable(pressedScale = 0.98f) { onNavigateToWebDavSync() }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_auto_update,
+                                bgTint = Color(0xFFEDF6F5),
+                                contentDescription = "WebDAV 云同步"
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("WebDAV 云同步", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val syncSub = when (webDavState.phase) {
+                                    is WebDavSyncPhase.Syncing -> "正在同步…"
+                                    is WebDavSyncPhase.Conflict -> "发现版本差异 · 待处理"
+                                    else -> when {
+                                        !webDavState.config.isConfigured -> "独立云盘同步 · 未配置"
+                                        webDavState.syncState.lastSyncedAt > 0L -> {
+                                            val t = "${DateRange.formatDate(webDavState.syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(webDavState.syncState.lastSyncedAt)}"
+                                            "${webDavState.config.providerDisplayName()} · 上次 $t"
+                                        }
+                                        else -> "${webDavState.config.providerDisplayName()} · ${webDavState.config.displayRemotePath()}"
+                                    }
+                                }
+                                Text(
+                                    syncSub,
+                                    fontSize = 12.sp,
+                                    color = if (webDavState.phase is WebDavSyncPhase.Conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        }
+
+                        AppleListDivider(startIndent = 70.dp)
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

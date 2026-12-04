@@ -111,7 +111,7 @@ class SettingsViewModel(
             }
             try {
                 _uiState.update { it.copy(isExporting = true) }
-                val jsonString = JsonBackup.createBackupJson(database)
+                val jsonString = JsonBackup.createBackupJson(database, userPreferences)
                 writeTextToUri(context, uri, jsonString)
                 userPreferences.setLastBackupTime(System.currentTimeMillis())
 
@@ -211,13 +211,13 @@ class SettingsViewModel(
 
     fun importJsonBackup(context: Context, jsonContent: String) {
         runRestore(context, "导入恢复成功", "导入失败") {
-            BackupRestore.fromJson(context, database, jsonContent)
+            BackupRestore.fromJson(context, database, jsonContent, userPreferences)
         }
     }
 
     fun restoreFromSnapshot(context: Context, snapshot: SnapshotItem) {
         runRestore(context, "快照恢复成功", "快照恢复失败") {
-            BackupRestore.fromSnapshot(context, database, snapshot.file)
+            BackupRestore.fromSnapshot(context, database, snapshot.file, userPreferences)
         }
     }
 

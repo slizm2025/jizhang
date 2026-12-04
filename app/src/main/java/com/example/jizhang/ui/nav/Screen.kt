@@ -24,4 +24,5 @@ sealed class Screen(val route: String) {
     data object Settings : Screen("settings")
     data object Profile : Screen("profile")
     data object RecurringBills : Screen("recurring_bills")
+    data object WebDavSync : Screen("webdav_sync")
 }
