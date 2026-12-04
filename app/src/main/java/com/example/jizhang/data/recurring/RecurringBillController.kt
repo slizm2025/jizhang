@@ -73,6 +73,7 @@ class RecurringBillController(
                     var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
                     var catchUp = 0
                     var lastTriggered = bill.lastTriggeredEpochDay
+                    var addedCount = 0
 
                     while (!cursor.isAfter(today) && catchUp < MAX_CATCH_UP_PER_BILL) {
                         val occurredAt = computeOccurredAtMillis(cursor, today)
@@ -88,6 +89,7 @@ class RecurringBillController(
                             tagIds = emptyList()
                         )
                         insertedCount++
+                        addedCount++
                         lastTriggered = cursor.toEpochDay()
                         cursor = RecurringScheduleCalculator.advanceDate(
                             current = cursor,
@@ -113,7 +115,9 @@ class RecurringBillController(
                         ledgerId = targetLedgerId,
                         categoryId = targetCategoryId,
                         nextDueEpochDay = cursor.toEpochDay(),
-                        lastTriggeredEpochDay = lastTriggered
+                        lastTriggeredEpochDay = lastTriggered,
+                        recordedCount = bill.recordedCount + addedCount,
+                        recordedTotalCents = bill.recordedTotalCents + bill.amountCents * addedCount
                     )
                 }
             }
@@ -171,7 +175,9 @@ class RecurringBillController(
                     ledgerId = targetLedgerId,
                     categoryId = targetCategoryId,
                     nextDueEpochDay = nextDate.toEpochDay(),
-                    lastTriggeredEpochDay = recordDate.toEpochDay()
+                    lastTriggeredEpochDay = recordDate.toEpochDay(),
+                    recordedCount = it.recordedCount + 1,
+                    recordedTotalCents = it.recordedTotalCents + it.amountCents
                 )
             } else {
                 it

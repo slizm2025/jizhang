@@ -2,6 +2,8 @@ package com.example.jizhang.ui.recurring
 
 import android.app.DatePickerDialog
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -27,11 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PauseCircleOutline
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
@@ -46,7 +48,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.R
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
@@ -101,50 +105,65 @@ import java.util.UUID
 
 private data class QuickTemplate(
     val label: String,
+    val subLabel: String,
     val title: String,
     val type: Int,
     val defaultAmountYuan: String,
     val frequency: RecurrenceFrequency,
     val categoryKeywords: List<String>,
-    val autoRecord: Boolean
+    val autoRecord: Boolean,
+    @DrawableRes val iconRes: Int,
+    val tintColor: Color
 )
 
 private val QUICK_TEMPLATES = listOf(
     QuickTemplate(
         label = "AI 会员",
-        title = "Claude / Gemini 订阅",
+        subLabel = "月付订阅",
+        title = "Claude / Gemini",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "145",
         frequency = RecurrenceFrequency.MONTHLY,
         categoryKeywords = listOf("Claude", "Gemini", "GPT", "AI"),
-        autoRecord = false
+        autoRecord = false,
+        iconRes = R.drawable.ic_art_ai,
+        tintColor = Color(0xFFEAF3EE)
     ),
     QuickTemplate(
         label = "VPS 年付",
-        title = "云主机年付续费",
+        subLabel = "年付主机",
+        title = "云主机年付",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "120",
         frequency = RecurrenceFrequency.YEARLY,
         categoryKeywords = listOf("云主机", "VPS", "域名", "NAT"),
-        autoRecord = false
+        autoRecord = false,
+        iconRes = R.drawable.ic_art_vps,
+        tintColor = Color(0xFFEDF4F7)
     ),
     QuickTemplate(
         label = "房租水电",
+        subLabel = "固定月支",
         title = "月度房租",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "1500",
         frequency = RecurrenceFrequency.MONTHLY,
         categoryKeywords = listOf("房租", "居住", "住房"),
-        autoRecord = false
+        autoRecord = false,
+        iconRes = R.drawable.ic_art_housing,
+        tintColor = Color(0xFFFAF3E6)
     ),
     QuickTemplate(
-        label = "月度生活费",
-        title = "月度生活费入账",
+        label = "生活费",
+        subLabel = "定期入账",
+        title = "月度生活费",
         type = RecordType.INCOME,
         defaultAmountYuan = "2000",
         frequency = RecurrenceFrequency.MONTHLY,
         categoryKeywords = listOf("生活费", "工资", "薪资"),
-        autoRecord = true
+        autoRecord = true,
+        iconRes = R.drawable.ic_sub_allowance,
+        tintColor = Color(0xFFEBF6EE)
     )
 )
 
@@ -203,7 +222,7 @@ fun RecurringBillsScreen(
                 ),
                 title = {
                     Text(
-                        "周期账单与订阅",
+                        "周期与订阅",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -231,7 +250,7 @@ fun RecurringBillsScreen(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                 },
                 text = {
-                    Text("新增周期", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("新增", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             )
         }
@@ -244,12 +263,12 @@ fun RecurringBillsScreen(
             contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. 顶部汇总卡片：月均固定成本 & 未来30天预计续费
+            // 1. 顶部视觉汇总卡（含 Copilot 风格本月扣款进度条）
             item(key = "summary_hero") {
                 RecurringSummaryHeroCard(uiState = uiState)
             }
 
-            // 2. 筛选切换（全部 / 固定支出 / 固定收入）
+            // 2. 筛选切换
             if (uiState.items.isNotEmpty()) {
                 item(key = "filter_bar") {
                     AppleSegmentedControl(
@@ -262,7 +281,7 @@ fun RecurringBillsScreen(
                 }
             }
 
-            // 3. 空状态 + 快捷模板
+            // 3. 空状态主插画 + 2x2 图文快捷瓷片
             if (uiState.items.isEmpty()) {
                 item(key = "empty_guide") {
                     RecurringEmptyGuideCard(onSelectTemplate = { openNewBill(it) })
@@ -273,7 +292,7 @@ fun RecurringBillsScreen(
                 if (pending.isNotEmpty()) {
                     item(key = "section_pending") {
                         SectionHeaderRow(
-                            title = "到期 · 待确认入账",
+                            title = "待确认",
                             count = pending.size,
                             accentColor = ClayCoral
                         )
@@ -287,7 +306,7 @@ fun RecurringBillsScreen(
                             },
                             onConfirm = { viewModel.confirmBill(item.bill) },
                             onSkip = { viewModel.skipCycle(item.bill) },
-                            onToggleEnabled = { viewModel.toggleEnabled(item.bill, it) }
+                            onResume = { viewModel.toggleEnabled(item.bill, true) }
                         )
                     }
                 }
@@ -311,7 +330,7 @@ fun RecurringBillsScreen(
                             },
                             onConfirm = { viewModel.confirmBill(item.bill) },
                             onSkip = { viewModel.skipCycle(item.bill) },
-                            onToggleEnabled = { viewModel.toggleEnabled(item.bill, it) }
+                            onResume = { viewModel.toggleEnabled(item.bill, true) }
                         )
                     }
                 }
@@ -335,7 +354,7 @@ fun RecurringBillsScreen(
                             },
                             onConfirm = { viewModel.confirmBill(item.bill) },
                             onSkip = { viewModel.skipCycle(item.bill) },
-                            onToggleEnabled = { viewModel.toggleEnabled(item.bill, it) }
+                            onResume = { viewModel.toggleEnabled(item.bill, true) }
                         )
                     }
                 }
@@ -346,11 +365,11 @@ fun RecurringBillsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
+                                    .padding(vertical = 28.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "当前筛选下暂无周期账单",
+                                    text = "暂无匹配项目",
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -359,9 +378,9 @@ fun RecurringBillsScreen(
                     }
                 }
 
-                // 底部快捷模板行，方便随时快速添加 AI / VPS 等订阅
+                // 底部紧凑快捷添加行
                 item(key = "quick_templates_footer") {
-                    QuickTemplateStrip(onSelectTemplate = { openNewBill(it) })
+                    QuickTemplateHorizontalRow(onSelectTemplate = { openNewBill(it) })
                 }
             }
         }
@@ -390,6 +409,12 @@ fun RecurringBillsScreen(
                     viewModel.confirmBill(draft)
                     editingBill = null
                 }
+            } else null,
+            onTogglePause = if (!isCreatingNew) {
+                {
+                    viewModel.toggleEnabled(draft, !draft.enabled)
+                    editingBill = null
+                }
             } else null
         )
     }
@@ -400,7 +425,7 @@ fun RecurringBillsScreen(
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { billToDelete = null },
             title = { Text("删除周期账单", fontWeight = FontWeight.Bold) },
-            text = { Text("确定要删除「${target.title}」吗？已生成的历史流水不会受影响。") },
+            text = { Text("删除「${target.title}」？历史已入账流水不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -429,33 +454,74 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
+            // 顶部：专属 3D 图标 + 标题 + 生效数/待确认微标
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "折合月均固定支出",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text(
-                        text = "${summary.activeCount} 项生效中",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_setting_recurring),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        contentScale = ContentScale.Fit
                     )
+                    Text(
+                        text = "月均固定支出",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (summary.duePendingCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ClayCoral.copy(alpha = 0.13f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_recurring_remind),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${summary.duePendingCount} 待确认",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ClayCoral
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${summary.activeCount} 项",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
@@ -482,28 +548,43 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                 )
             }
 
-            if (summary.duePendingCount > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
+            // Copilot 风格：本月固定支出已扣 vs 待扣可视化进度条
+            val monthTotal = summary.monthCompletedExpenseCents + summary.monthRemainingExpenseCents
+            if (monthTotal > 0L) {
+                val paidRatio = (summary.monthCompletedExpenseCents.toFloat() / monthTotal.toFloat()).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ClayCoral.copy(alpha = 0.10f))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Icon(
-                        Icons.Default.NotificationsActive,
-                        contentDescription = null,
-                        tint = ClayCoral,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    if (paidRatio > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(paidRatio.coerceAtLeast(0.04f))
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(TeaLeaf)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = "有 ${summary.duePendingCount} 笔到期账单等待你确认入账",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ClayCoral
+                        text = "本月已扣 ¥${Money.formatCents(summary.monthCompletedExpenseCents)}",
+                        fontSize = 11.sp,
+                        color = TeaLeaf,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "本月待扣 ¥${Money.formatCents(summary.monthRemainingExpenseCents)}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -523,7 +604,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "未来 30 天预计支出",
+                        text = "近 30 天待支",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -544,7 +625,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "折合月均固定收入",
+                        text = "月均固定收入",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -587,9 +668,9 @@ private fun SectionHeaderRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
-            text = "($count)",
+            text = "$count",
             fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
         )
     }
 }
@@ -600,13 +681,13 @@ private fun RecurringBillCard(
     onEdit: () -> Unit,
     onConfirm: () -> Unit,
     onSkip: () -> Unit,
-    onToggleEnabled: (Boolean) -> Unit
+    onResume: () -> Unit
 ) {
     val bill = item.bill
     val badgeBg = when (item.countdown.urgency) {
         CountdownUrgency.OVERDUE_PENDING -> ClayCoral.copy(alpha = 0.14f)
-        CountdownUrgency.DUE_TODAY -> HoneyAmber.copy(alpha = 0.18f)
-        CountdownUrgency.SOON -> HoneyAmber.copy(alpha = 0.12f)
+        CountdownUrgency.DUE_TODAY -> HoneyAmber.copy(alpha = 0.20f)
+        CountdownUrgency.SOON -> HoneyAmber.copy(alpha = 0.14f)
         CountdownUrgency.NORMAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
     }
     val badgeText = when (item.countdown.urgency) {
@@ -614,6 +695,12 @@ private fun RecurringBillCard(
         CountdownUrgency.DUE_TODAY -> Color(0xFF9A6518)
         CountdownUrgency.SOON -> Color(0xFF9A6518)
         CountdownUrgency.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val progressColor = when (item.countdown.urgency) {
+        CountdownUrgency.OVERDUE_PENDING -> ClayCoral
+        CountdownUrgency.DUE_TODAY -> HoneyAmber
+        CountdownUrgency.SOON -> HoneyAmber
+        CountdownUrgency.NORMAL -> TeaLeaf
     }
 
     AppleCard(
@@ -625,171 +712,198 @@ private fun RecurringBillCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .appleClickable(pressedScale = 0.985f) { onEdit() }
-                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                CategoryAvatar(
-                    categoryName = item.categoryName,
-                    parentCategoryName = item.parentCategoryName,
-                    fallbackEmoji = item.categoryIcon,
-                    colorArgb = item.categoryColor,
-                    size = 42.dp
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = bill.title.ifBlank { item.categoryName },
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = item.frequencyLabel,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    val catDisplay = if (item.parentCategoryName != null) {
-                        "${item.parentCategoryName} · ${item.categoryName}"
-                    } else {
-                        item.categoryName
-                    }
-                    Text(
-                        text = "$catDisplay · ${item.ledgerName}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Column(horizontalAlignment = Alignment.End) {
-                    val sign = if (bill.type == RecordType.INCOME) "+" else "-"
-                    val amountColor = if (bill.type == RecordType.INCOME) TeaLeaf else MaterialTheme.colorScheme.onSurface
-                    Text(
-                        text = "${sign}¥${Money.formatCents(bill.amountCents)}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = amountColor
-                    )
-                    if (bill.frequency != RecurrenceFrequency.MONTHLY || bill.interval != 1) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "约 ¥${Money.formatCents(item.monthlyNormalizedCents)}/月",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (bill.enabled) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(badgeBg)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = item.countdown.text,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = badgeText
-                            )
-                        }
-                    }
-                    Text(
-                        text = "下次 ${item.nextDueDateText}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (bill.autoRecord) Icons.Default.Autorenew else Icons.Default.NotificationsActive,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (bill.autoRecord) "自动" else "提醒",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Switch(
-                        checked = bill.enabled,
-                        onCheckedChange = onToggleEnabled,
-                        modifier = Modifier.height(24.dp)
-                    )
-                }
-            }
-
-            if (item.isPendingConfirm) {
-                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = onConfirm,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
+                    CategoryAvatar(
+                        categoryName = item.categoryName,
+                        parentCategoryName = item.parentCategoryName,
+                        fallbackEmoji = item.categoryIcon,
+                        colorArgb = item.categoryColor,
+                        size = 42.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = bill.title.ifBlank { item.categoryName },
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            // 以图表意：自动入账绿环 / 到期提醒暖铃（省略文字）
+                            Image(
+                                painter = painterResource(
+                                    id = if (bill.autoRecord) R.drawable.ic_recurring_auto else R.drawable.ic_recurring_remind
+                                ),
+                                contentDescription = if (bill.autoRecord) "自动入账" else "到期提醒",
+                                modifier = Modifier.size(17.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                            ) {
+                                Text(
+                                    text = item.frequencyLabel,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (bill.enabled) {
+                                Text(
+                                    text = item.shortDueDateText,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(badgeBg)
+                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                ) {
+                                    Text(
+                                        text = item.countdown.text,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = badgeText
+                                    )
+                                }
+                            } else if (item.recordedSummaryText != null) {
+                                Text(
+                                    text = item.recordedSummaryText,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        val sign = if (bill.type == RecordType.INCOME) "+" else "-"
+                        val amountColor = if (bill.type == RecordType.INCOME) TeaLeaf else MaterialTheme.colorScheme.onSurface
+                        Text(
+                            text = "${sign}¥${Money.formatCents(bill.amountCents)}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = amountColor
                         )
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("确认入账", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (!bill.enabled) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .appleClickable(role = Role.Button, pressedScale = 0.94f) { onResume() }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "恢复",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "恢复",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        } else if (bill.frequency != RecurrenceFrequency.MONTHLY || bill.interval != 1) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "¥${Money.formatCents(item.monthlyNormalizedCents)}/月",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (item.recordedSummaryText != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${bill.recordedCount} 期",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    OutlinedButton(
-                        onClick = onSkip,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                }
+
+                // 待确认卡片精简操作条
+                if (item.isPendingConfirm) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("跳过本期", fontSize = 13.sp)
+                        Button(
+                            onClick = onConfirm,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(vertical = 7.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("入账", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = onSkip,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("跳过", fontSize = 13.sp)
+                        }
                     }
+                }
+            }
+
+            // Moze / Bobby 风格底部 2.5dp 周期倒计时进度细条
+            if (bill.enabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(item.cycleProgress)
+                            .height(2.5.dp)
+                            .background(progressColor.copy(alpha = 0.78f))
+                    )
                 }
             }
         }
@@ -804,65 +918,132 @@ private fun RecurringEmptyGuideCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(horizontal = 18.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 3D 泥塑主视觉插画
+            Box(
+                modifier = Modifier
+                    .size(144.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.illus_recurring_empty),
+                    contentDescription = "周期与订阅",
+                    modifier = Modifier.size(132.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "把固定订阅交给周期管家",
+                text = "订阅周期 · 轻松托管",
                 fontFamily = FontFamily.Serif,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "支持按日 / 周 / 月 / 年自动入账或到期提醒，\n一键换算 AI 会员、VPS 年付的月均固定成本。",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 19.sp
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            QuickTemplateStrip(onSelectTemplate = onSelectTemplate)
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 2x2 图文快捷瓷片（直接复用现有 3D 泥塑图标）
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QUICK_TEMPLATES.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { tpl ->
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .border(
+                                        0.75.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .appleClickable(role = Role.Button, pressedScale = 0.96f) {
+                                        onSelectTemplate(tpl)
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tpl.tintColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = tpl.iconRes),
+                                        contentDescription = tpl.label,
+                                        modifier = Modifier.size(26.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(9.dp))
+                                Column {
+                                    Text(
+                                        text = tpl.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = tpl.subLabel,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun QuickTemplateStrip(
+private fun QuickTemplateHorizontalRow(
     onSelectTemplate: (QuickTemplate) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "常用订阅模板 · 点按快速创建",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            QUICK_TEMPLATES.forEach { tpl ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .appleClickable(role = Role.Button, pressedScale = 0.96f) {
-                            onSelectTemplate(tpl)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "+ ${tpl.label}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        QUICK_TEMPLATES.forEach { tpl ->
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .appleClickable(role = Role.Button, pressedScale = 0.96f) {
+                        onSelectTemplate(tpl)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = tpl.iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Text(
+                    text = tpl.label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -877,7 +1058,8 @@ private fun RecurringBillEditorDialog(
     onDismiss: () -> Unit,
     onSave: (RecurringBill) -> Unit,
     onDelete: (() -> Unit)?,
-    onTriggerNow: (() -> Unit)?
+    onTriggerNow: (() -> Unit)?,
+    onTogglePause: (() -> Unit)?
 ) {
     val context = LocalContext.current
     val dateFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
@@ -955,20 +1137,58 @@ private fun RecurringBillEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isNew) "新增周期账单" else "编辑周期账单",
+                        text = if (isNew) "新增周期" else "编辑周期",
                         fontFamily = FontFamily.Serif,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    if (onDelete != null) {
-                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                Icons.Default.DeleteOutline,
-                                contentDescription = "删除",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onTogglePause != null) {
+                            IconButton(onClick = onTogglePause, modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    imageVector = if (initialBill.enabled) Icons.Default.PauseCircleOutline else Icons.Default.PlayArrow,
+                                    contentDescription = if (initialBill.enabled) "暂停" else "恢复",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
+                        if (onDelete != null) {
+                            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "删除",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 已有历史入账时展示累计徽章
+                if (!isNew && initialBill.recordedCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "累计已记 ${initialBill.recordedCount} 期",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "共 ¥${Money.formatCents(initialBill.recordedTotalCents)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 
@@ -990,17 +1210,18 @@ private fun RecurringBillEditorDialog(
                     }
                 )
 
-                // 账单名称
+                // 名称
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("账单名称（如 Claude Pro / RackNerd VPS）") },
+                    label = { Text("名称") },
+                    placeholder = { Text("Claude Pro / VPS / 房租") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 金额 + 折合月均实时预览
+                // 金额 + 月均预览
                 Column {
                     OutlinedTextField(
                         value = amountText,
@@ -1009,16 +1230,16 @@ private fun RecurringBillEditorDialog(
                                 amountText = raw
                             }
                         },
-                        label = { Text("每期金额（元）") },
+                        label = { Text("每期金额") },
                         prefix = { Text("¥ ", fontWeight = FontWeight.SemiBold) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (parsedAmountCents > 0L) {
+                    if (parsedAmountCents > 0L && (frequency != RecurrenceFrequency.MONTHLY || interval != 1)) {
                         Text(
-                            text = "折合月均约 ¥${Money.formatCents(previewMonthlyCents)} / 月",
+                            text = "折合 ¥${Money.formatCents(previewMonthlyCents)} / 月",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary,
@@ -1027,14 +1248,8 @@ private fun RecurringBillEditorDialog(
                     }
                 }
 
-                // 分类选择（一级 + 二级）
+                // 分类选择
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "所属分类",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1130,60 +1345,46 @@ private fun RecurringBillEditorDialog(
 
                 // 账本选择
                 if (ledgers.size > 1) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "入账账本",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ledgers.forEach { ledger ->
-                                val isSelected = ledger.id == selectedLedgerId
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                        )
-                                        .appleClickable(pressedScale = 0.96f) {
-                                            selectedLedgerId = ledger.id
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    LedgerInlineIcon(
-                                        ledgerName = ledger.name,
-                                        fallbackEmoji = ledger.icon,
-                                        size = 16.dp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ledgers.forEach { ledger ->
+                            val isSelected = ledger.id == selectedLedgerId
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = ledger.name,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                                    .appleClickable(pressedScale = 0.96f) {
+                                        selectedLedgerId = ledger.id
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LedgerInlineIcon(
+                                    ledgerName = ledger.name,
+                                    fallbackEmoji = ledger.icon,
+                                    size = 16.dp
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = ledger.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
                 }
 
-                // 周期频率与步长
+                // 周期频率与间隔
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "重复周期",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1218,8 +1419,9 @@ private fun RecurringBillEditorDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "间隔频次（${frequency.describe(interval)}）",
+                            text = frequency.describe(interval),
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
@@ -1289,7 +1491,7 @@ private fun RecurringBillEditorDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "下次续费 / 入账日期",
+                            text = "下次日期",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1302,57 +1504,51 @@ private fun RecurringBillEditorDialog(
                     )
                 }
 
-                // 到期自动入账开关
+                // 以图表意：双态图文胶囊替代长解释开关
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "到期自动入账",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (autoRecord) "到期打开应用时自动写入账本" else "到期后标记为待确认，手动一键入账",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(checked = autoRecord, onCheckedChange = { autoRecord = it })
+                    ModeOptionPill(
+                        iconRes = R.drawable.ic_recurring_auto,
+                        label = "自动入账",
+                        selected = autoRecord,
+                        modifier = Modifier.weight(1f),
+                        onClick = { autoRecord = true }
+                    )
+                    ModeOptionPill(
+                        iconRes = R.drawable.ic_recurring_remind,
+                        label = "到期提醒",
+                        selected = !autoRecord,
+                        modifier = Modifier.weight(1f),
+                        onClick = { autoRecord = false }
+                    )
                 }
 
                 // 备注
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("备注（选填，如账号/节点说明）") },
+                    label = { Text("备注（选填）") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 编辑态提供提前入账快捷按钮
+                // 编辑态：立即记一笔
                 if (onTriggerNow != null) {
                     OutlinedButton(
                         onClick = onTriggerNow,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("立即记一笔并推进下个周期", fontSize = 13.sp)
+                        Text("立即入账并推进下期", fontSize = 13.sp)
                     }
                 }
 
-                // 底部取消 / 保存
+                // 底部按钮
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -1399,5 +1595,46 @@ private fun RecurringBillEditorDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModeOptionPill(
+    @DrawableRes iconRes: Int,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            )
+            .border(
+                width = if (selected) 1.2.dp else 0.75.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .appleClickable(role = Role.RadioButton, pressedScale = 0.96f) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Image(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            contentScale = ContentScale.Fit
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
     }
 }

@@ -123,11 +123,11 @@ class RecurringScheduleCalculatorTest {
         val today = LocalDate.of(2026, 12, 4).toEpochDay()
         val overdueManual = RecurringScheduleCalculator.formatCountdown(today - 2, today, autoRecord = false)
         assertEquals(CountdownUrgency.OVERDUE_PENDING, overdueManual.urgency)
-        assertEquals("已到期 2 天 · 待确认", overdueManual.text)
+        assertEquals("逾期 2 天", overdueManual.text)
 
         val todayAuto = RecurringScheduleCalculator.formatCountdown(today, today, autoRecord = true)
         assertEquals(CountdownUrgency.DUE_TODAY, todayAuto.urgency)
-        assertEquals("今天自动入账", todayAuto.text)
+        assertEquals("今天", todayAuto.text)
 
         val in5Days = RecurringScheduleCalculator.formatCountdown(today + 5, today, autoRecord = true)
         assertEquals(CountdownUrgency.SOON, in5Days.urgency)
@@ -136,5 +136,26 @@ class RecurringScheduleCalculatorTest {
         val in20Days = RecurringScheduleCalculator.formatCountdown(today + 20, today, autoRecord = true)
         assertEquals(CountdownUrgency.NORMAL, in20Days.urgency)
         assertEquals("20 天后", in20Days.text)
+    }
+
+    @Test
+    fun cycleProgressRatio_scalesFromStartToDueDate() {
+        val due = LocalDate.of(2026, 12, 31)
+        val mid = LocalDate.of(2026, 12, 16)
+        val progress = RecurringScheduleCalculator.cycleProgressRatio(
+            nextDueEpochDay = due.toEpochDay(),
+            todayEpochDay = mid.toEpochDay(),
+            frequency = RecurrenceFrequency.MONTHLY,
+            interval = 1,
+            anchorDayOfMonth = 31
+        )
+        assertEquals(0.516f, progress, 0.05f)
+
+        val overdueProgress = RecurringScheduleCalculator.cycleProgressRatio(
+            nextDueEpochDay = due.toEpochDay(),
+            todayEpochDay = due.plusDays(2).toEpochDay(),
+            frequency = RecurrenceFrequency.MONTHLY
+        )
+        assertEquals(1f, overdueProgress, 0.001f)
     }
 }

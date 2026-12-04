@@ -4,6 +4,7 @@ import com.example.jizhang.data.db.entity.RecordType
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.math.roundToLong
 
@@ -43,6 +44,8 @@ data class RecurringBill(
     val note: String = "",
     val enabled: Boolean = true,
     val lastTriggeredEpochDay: Long? = null,
+    val recordedCount: Int = 0,
+    val recordedTotalCents: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -66,6 +69,8 @@ data class RecurringSummary(
     val monthlyNormalizedIncomeCents: Long = 0L,
     val upcoming30DaysExpenseCents: Long = 0L,
     val upcoming30DaysIncomeCents: Long = 0L,
+    val monthCompletedExpenseCents: Long = 0L,
+    val monthRemainingExpenseCents: Long = 0L,
     val duePendingCount: Int = 0,
     val dueSoonCount: Int = 0
 )
@@ -99,6 +104,50 @@ object RecurringScheduleCalculator {
                 targetYm.atDay(safeAnchor.coerceAtMost(targetYm.lengthOfMonth()))
             }
         }
+    }
+
+    /**
+     * 反向推算上一个周期起点日期，用于计算周期进度条与本月已发生周期。
+     */
+    fun retreatDate(
+        current: LocalDate,
+        frequency: RecurrenceFrequency,
+        interval: Int = 1,
+        anchorDayOfMonth: Int = current.dayOfMonth
+    ): LocalDate {
+        val safeInterval = interval.coerceAtLeast(1).toLong()
+        val safeAnchor = anchorDayOfMonth.coerceIn(1, 31)
+        return when (frequency) {
+            RecurrenceFrequency.DAILY -> current.minusDays(safeInterval)
+            RecurrenceFrequency.WEEKLY -> current.minusWeeks(safeInterval)
+            RecurrenceFrequency.MONTHLY -> {
+                val targetYm = YearMonth.from(current).minusMonths(safeInterval)
+                targetYm.atDay(safeAnchor.coerceAtMost(targetYm.lengthOfMonth()))
+            }
+            RecurrenceFrequency.YEARLY -> {
+                val targetYear = current.year - safeInterval.toInt()
+                val targetYm = YearMonth.of(targetYear, current.month)
+                targetYm.atDay(safeAnchor.coerceAtMost(targetYm.lengthOfMonth()))
+            }
+        }
+    }
+
+    /**
+     * 计算当前周期已经走过的进度比例 [0f, 1f]，用于卡片底部的续费倒计时进度细条。
+     */
+    fun cycleProgressRatio(
+        nextDueEpochDay: Long,
+        todayEpochDay: Long,
+        frequency: RecurrenceFrequency,
+        interval: Int = 1,
+        anchorDayOfMonth: Int = LocalDate.ofEpochDay(nextDueEpochDay).dayOfMonth
+    ): Float {
+        if (todayEpochDay >= nextDueEpochDay) return 1f
+        val nextDue = LocalDate.ofEpochDay(nextDueEpochDay)
+        val prevStart = retreatDate(nextDue, frequency, interval, anchorDayOfMonth)
+        val totalDays = ChronoUnit.DAYS.between(prevStart, nextDue).coerceAtLeast(1L)
+        val elapsedDays = (todayEpochDay - prevStart.toEpochDay()).coerceIn(0L, totalDays)
+        return (elapsedDays.toFloat() / totalDays.toFloat()).coerceIn(0.06f, 1f)
     }
 
     /**
@@ -136,11 +185,11 @@ object RecurringScheduleCalculator {
         val diff = daysUntilDue(nextDueEpochDay, todayEpochDay)
         return when {
             diff < 0L -> CountdownBadge(
-                text = if (autoRecord) "已逾期 ${-diff} 天" else "已到期 ${-diff} 天 · 待确认",
+                text = "逾期 ${-diff} 天",
                 urgency = CountdownUrgency.OVERDUE_PENDING
             )
             diff == 0L -> CountdownBadge(
-                text = if (autoRecord) "今天自动入账" else "今天到期 · 待确认",
+                text = "今天",
                 urgency = CountdownUrgency.DUE_TODAY
             )
             diff <= 7L -> CountdownBadge(
@@ -183,6 +232,9 @@ object RecurringScheduleCalculator {
     ): RecurringSummary {
         val todayEpoch = today.toEpochDay()
         val windowEnd = today.plusDays(30)
+        val currentYm = YearMonth.from(today)
+        val monthStart = currentYm.atDay(1)
+        val monthEnd = currentYm.atEndOfMonth()
 
         var activeCount = 0
         var enabledExpenseCount = 0
@@ -191,6 +243,8 @@ object RecurringScheduleCalculator {
         var monthlyIncome = 0L
         var upcoming30Expense = 0L
         var upcoming30Income = 0L
+        var monthCompletedExpense = 0L
+        var monthRemainingExpense = 0L
         var duePendingCount = 0
         var dueSoonCount = 0
 
@@ -198,14 +252,37 @@ object RecurringScheduleCalculator {
             if (!bill.enabled) continue
             activeCount++
             val monthly = monthlyNormalizedCents(bill.amountCents, bill.frequency, bill.interval)
-            val occurrences = occurrencesInWindow(bill, today, windowEnd).size
-            val upcomingAmount = bill.amountCents * occurrences
+            val occurrences30 = occurrencesInWindow(bill, today, windowEnd).size
+            val upcomingAmount = bill.amountCents * occurrences30
 
             when (bill.type) {
                 RecordType.EXPENSE -> {
                     enabledExpenseCount++
                     monthlyExpense += monthly
                     upcoming30Expense += upcomingAmount
+
+                    // 本月待扣：从 today 到月末的到期次数（含今天未扣）
+                    val remainingThisMonth = occurrencesInWindow(bill, today, monthEnd).size
+                    monthRemainingExpense += bill.amountCents * remainingThisMonth
+
+                    // 本月已走/已扣：若最近触发日在本月，从 nextDue 往回推算本月内已过的周期
+                    val lastTriggered = bill.lastTriggeredEpochDay?.let { LocalDate.ofEpochDay(it) }
+                    if (lastTriggered != null && !lastTriggered.isBefore(monthStart) && !lastTriggered.isAfter(monthEnd)) {
+                        var back = retreatDate(
+                            LocalDate.ofEpochDay(bill.nextDueEpochDay),
+                            bill.frequency,
+                            bill.interval,
+                            bill.anchorDayOfMonth
+                        )
+                        var guard = 0
+                        while (!back.isBefore(monthStart) && guard < 31) {
+                            if (!back.isAfter(lastTriggered)) {
+                                monthCompletedExpense += bill.amountCents
+                            }
+                            back = retreatDate(back, bill.frequency, bill.interval, bill.anchorDayOfMonth)
+                            guard++
+                        }
+                    }
                 }
                 RecordType.INCOME -> {
                     enabledIncomeCount++
@@ -231,6 +308,8 @@ object RecurringScheduleCalculator {
             monthlyNormalizedIncomeCents = monthlyIncome,
             upcoming30DaysExpenseCents = upcoming30Expense,
             upcoming30DaysIncomeCents = upcoming30Income,
+            monthCompletedExpenseCents = monthCompletedExpense,
+            monthRemainingExpenseCents = monthRemainingExpense,
             duePendingCount = duePendingCount,
             dueSoonCount = dueSoonCount
         )

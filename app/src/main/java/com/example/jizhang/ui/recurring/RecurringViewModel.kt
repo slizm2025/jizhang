@@ -17,6 +17,7 @@ import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
+import com.example.jizhang.util.Money
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -40,6 +41,9 @@ data class RecurringBillDisplayItem(
     val monthlyNormalizedCents: Long,
     val countdown: CountdownBadge,
     val nextDueDateText: String,
+    val shortDueDateText: String,
+    val cycleProgress: Float,
+    val recordedSummaryText: String?,
     val isPendingConfirm: Boolean,
     val frequencyLabel: String
 )
@@ -90,6 +94,7 @@ class RecurringViewModel(
     val message: SharedFlow<String> = _message.asSharedFlow()
 
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val shortDateFormatter = DateTimeFormatter.ofPattern("MM/dd")
 
     init {
         observeData()
@@ -127,6 +132,16 @@ class RecurringViewModel(
                     val dow = dueDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
                     val days = RecurringScheduleCalculator.daysUntilDue(bill.nextDueEpochDay, todayEpoch)
                     val isPending = bill.enabled && !bill.autoRecord && days <= 0L
+                    val cycleProgress = RecurringScheduleCalculator.cycleProgressRatio(
+                        nextDueEpochDay = bill.nextDueEpochDay,
+                        todayEpochDay = todayEpoch,
+                        frequency = bill.frequency,
+                        interval = bill.interval,
+                        anchorDayOfMonth = bill.anchorDayOfMonth
+                    )
+                    val recordedText = if (bill.recordedCount > 0) {
+                        "累计 ${bill.recordedCount} 期 · ¥${Money.formatCents(bill.recordedTotalCents)}"
+                    } else null
 
                     RecurringBillDisplayItem(
                         bill = bill,
@@ -146,6 +161,9 @@ class RecurringViewModel(
                             autoRecord = bill.autoRecord
                         ),
                         nextDueDateText = "${dueDate.format(dateFormatter)} $dow",
+                        shortDueDateText = dueDate.format(shortDateFormatter),
+                        cycleProgress = cycleProgress,
+                        recordedSummaryText = recordedText,
                         isPendingConfirm = isPending,
                         frequencyLabel = bill.frequency.describe(bill.interval)
                     )

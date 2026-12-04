@@ -1,7 +1,9 @@
 package com.example.jizhang.ui.list
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,13 +22,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -41,12 +48,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.ClayCoral
 import com.example.jizhang.ui.theme.Moonleaf
 import com.example.jizhang.ui.theme.TeaLeaf
 import com.example.jizhang.util.DateRange
@@ -60,11 +67,13 @@ private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "�
 fun CalendarBillView(
     yearMonth: YearMonth,
     records: List<RecordWithCategoryAndTags>,
+    onSelectYearMonth: (YearMonth) -> Unit,
     onEditRecord: (Long) -> Unit,
     onLongClickRecord: (RecordWithCategoryAndTags) -> Unit,
     onAddRecordForDate: (LocalDate) -> Unit
 ) {
     val today = remember { LocalDate.now(DateRange.zoneId) }
+    val currentYm = remember(today) { YearMonth.from(today) }
     val grid = remember(yearMonth, records, today) {
         CalendarHeatmapHelper.buildMonthGrid(yearMonth, records, today)
     }
@@ -90,6 +99,8 @@ fun CalendarBillView(
         selectedRecords.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
     val isDark = isSystemInDarkTheme()
+    val showTodayJump = yearMonth != currentYm || selectedDate != today
+    var dragAccumulated by remember(yearMonth) { mutableFloatStateOf(0f) }
 
     LazyColumn(
         modifier = Modifier
@@ -98,50 +109,140 @@ fun CalendarBillView(
         contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. 月历热力图卡片
+        // 1. 月历热力图卡片（支持左右按钮 & 手势滑动切月）
         item(key = "calendar_grid_card") {
-            AppleCard {
+            AppleCard(
+                modifier = Modifier.pointerInput(yearMonth) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccumulated = 0f },
+                        onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },
+                        onDragEnd = {
+                            if (dragAccumulated > 90f) {
+                                onSelectYearMonth(yearMonth.minusMonths(1))
+                            } else if (dragAccumulated < -90f && yearMonth.isBefore(currentYm.plusMonths(1))) {
+                                onSelectYearMonth(yearMonth.plusMonths(1))
+                            }
+                            dragAccumulated = 0f
+                        }
+                    )
+                }
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
-                    // 顶部：零消费打卡统计 & 热力色阶图例
+                    // 顶部一行：左（< 月份 > + 今），右（茶芽零消费天数 + 连签）
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .appleClickable(role = Role.Button, pressedScale = 0.9f) {
+                                        onSelectYearMonth(yearMonth.minusMonths(1))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.ChevronLeft,
+                                    contentDescription = "上个月",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = "${yearMonth.year}.${yearMonth.monthValue}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val canGoNext = yearMonth.isBefore(currentYm.plusMonths(1))
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (canGoNext) {
+                                            Modifier.appleClickable(role = Role.Button, pressedScale = 0.9f) {
+                                                onSelectYearMonth(yearMonth.plusMonths(1))
+                                            }
+                                        } else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = "下个月",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (canGoNext) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                                )
+                            }
+                            if (showTodayJump) {
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer)
+                                        .appleClickable(role = Role.Button, pressedScale = 0.9f) {
+                                            onSelectYearMonth(currentYm)
+                                            selectedDate = today
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "今",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        // 右侧：茶芽徽章 + 天数（有连签时附带连签微标）
+                        Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isDark) Color(0xFF1A3526) else Color(0xFFE4F2EA)
+                                    if (isDark) Color(0xFF1A3526) else Color(0xFFE6F3EC)
                                 )
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                Icons.Default.Eco,
-                                contentDescription = null,
-                                tint = if (isDark) Moonleaf else TeaLeaf,
-                                modifier = Modifier.size(13.dp)
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_cal_zero_leaf),
+                                contentDescription = "零消费",
+                                modifier = Modifier.size(14.dp),
+                                contentScale = ContentScale.Fit
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "零消费打卡 ${grid.zeroSpendDaysCount} 天",
+                                text = buildString {
+                                    append("${grid.zeroSpendDaysCount}天")
+                                    if (grid.zeroSpendStreakDays >= 2) {
+                                        append(" · 连${grid.zeroSpendStreakDays}天")
+                                    }
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isDark) Moonleaf else TeaLeaf
                             )
                         }
-
-                        HeatmapLegendRow(isDark = isDark)
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // 星期栏
                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -181,6 +282,19 @@ fun CalendarBillView(
                                 }
                             }
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 底部纯图形热力图例（零文字负担）
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HeatmapLegendRow(isDark = isDark)
                     }
                 }
             }
@@ -250,7 +364,7 @@ fun CalendarBillView(
             }
         }
 
-        // 3. 选中日期流水明细或零消费打卡提示
+        // 3. 选中日期流水明细或 3D 茶盏零消费勋章
         item(key = "selected_day_records_${selectedDate}") {
             if (selectedRecords.isEmpty()) {
                 val isFuture = selectedDate.isAfter(today)
@@ -258,47 +372,25 @@ fun CalendarBillView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isFuture) MaterialTheme.colorScheme.surfaceVariant
-                                    else if (isDark) Color(0xFF1A3526) else Color(0xFFE4F2EA)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.Eco,
-                                contentDescription = null,
-                                tint = if (isFuture) MaterialTheme.colorScheme.onSurfaceVariant
-                                else if (isDark) Moonleaf else TeaLeaf,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isFuture) "这一天还未到来" else "当日零消费，静享清欢",
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (isFuture) {
-                                    "可点击右上角「记这天」提前记录计划收支"
-                                } else {
-                                    "无任何支出记录，已计入本月零消费打卡"
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Image(
+                            painter = painterResource(
+                                id = if (isFuture) R.drawable.ic_setting_recurring else R.drawable.ic_cal_zero_badge
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(46.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Text(
+                            text = if (isFuture) "静候此日到来" else "今日零消费 · 静享清欢",
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             } else {
@@ -343,7 +435,7 @@ private fun CalendarDayTile(
     }
 
     val dayTextColor = when {
-        cell.isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        cell.isFuture -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
         cell.isToday || isSelected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -393,30 +485,31 @@ private fun CalendarDayTile(
                     val amountColor = when (cell.heatLevel) {
                         SpendHeatLevel.PEAK -> if (isDark) Color(0xFFFFCFC8) else Color(0xFF8C2A20)
                         SpendHeatLevel.HIGH -> if (isDark) Color(0xFFFADBB8) else Color(0xFF7B4414)
-                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                     }
+                    // 去掉负号，热力暖色本身表达支出语义，数字更从容清晰
                     Text(
-                        text = "-${CalendarHeatmapHelper.formatCompactExpense(cell.expenseCents)}",
-                        fontSize = 9.sp,
+                        text = CalendarHeatmapHelper.formatCompactExpense(cell.expenseCents),
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = amountColor,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Clip,
-                        lineHeight = 11.sp
+                        lineHeight = 12.sp
                     )
                 }
                 cell.heatLevel == SpendHeatLevel.ZERO_SPEND -> {
-                    Text(
-                        text = "零",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = (if (isDark) Moonleaf else TeaLeaf).copy(alpha = 0.78f),
-                        lineHeight = 11.sp
+                    // 以图表意：迷你 3D 双叶茶芽替代生硬汉字「零」
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_cal_zero_leaf),
+                        contentDescription = "零消费日",
+                        modifier = Modifier.size(14.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
                 else -> {
-                    Spacer(modifier = Modifier.height(11.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                 }
             }
         }
@@ -427,12 +520,13 @@ private fun CalendarDayTile(
 private fun HeatmapLegendRow(isDark: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "零",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Image(
+            painter = painterResource(id = R.drawable.ic_cal_zero_leaf),
+            contentDescription = "零消费",
+            modifier = Modifier.size(13.dp),
+            contentScale = ContentScale.Fit
         )
         listOf(
             SpendHeatLevel.ZERO_SPEND,
@@ -448,10 +542,11 @@ private fun HeatmapLegendRow(isDark: Boolean) {
                     .background(heatTileColor(level, isDark))
             )
         }
-        Text(
-            text = "高",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Image(
+            painter = painterResource(id = R.drawable.ic_cal_heat_spark),
+            contentDescription = "高消费",
+            modifier = Modifier.size(13.dp),
+            contentScale = ContentScale.Fit
         )
     }
 }

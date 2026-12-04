@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
@@ -68,6 +67,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.update.UpdatePhase
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AppleCard
@@ -78,6 +78,7 @@ import com.example.jizhang.ui.update.MirrorPrefixConfigDialog
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.SalaryCalculator
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +93,10 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsState()
     val updateController = remember { ServiceLocator.updateController }
     val updateState by updateController.uiState.collectAsState()
+    val recurringBills by remember { ServiceLocator.recurringController.bills }.collectAsState(initial = emptyList())
+    val recurringSummary = remember(recurringBills) {
+        RecurringScheduleCalculator.calculateSummary(recurringBills, LocalDate.now(DateRange.zoneId))
+    }
     var showMirrorDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -287,31 +292,24 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFECF6F0)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Autorenew,
-                                    contentDescription = "周期账单与订阅管家",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_recurring,
+                                bgTint = Color(0xFFECF6F0),
+                                contentDescription = "周期与订阅"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("周期账单与订阅管家", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    "AI / VPS 续费倒计时、自动入账与月均固定成本",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text("周期与订阅", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                if (recurringSummary.activeCount > 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        "${recurringSummary.activeCount} 项 · 月均 ¥${Money.formatCents(recurringSummary.monthlyNormalizedExpenseCents)}",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         }

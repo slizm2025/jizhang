@@ -35,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
@@ -338,18 +337,24 @@ fun RecordListScreen(
                                     .padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    Icons.Default.Autorenew,
-                                    contentDescription = null,
-                                    tint = if (uiState.pendingRecurringCount > 0) ClayCoral else MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(13.dp)
+                                Image(
+                                    painter = painterResource(
+                                        id = if (uiState.pendingRecurringCount > 0) {
+                                            R.drawable.ic_recurring_remind
+                                        } else {
+                                            R.drawable.ic_setting_recurring
+                                        }
+                                    ),
+                                    contentDescription = "周期",
+                                    modifier = Modifier.size(15.dp),
+                                    contentScale = ContentScale.Fit
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (uiState.pendingRecurringCount > 0) {
-                                        "周期(${uiState.pendingRecurringCount})"
+                                        "周期 ${uiState.pendingRecurringCount}"
                                     } else {
-                                        "周期订阅"
+                                        "周期"
                                     },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -362,11 +367,11 @@ fun RecordListScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
                                     .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToBudget() }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "分类预算",
+                                    text = "预算",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
@@ -492,7 +497,7 @@ fun RecordListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 列表 / 月历紧凑切换胶囊
+                    // iCost 风格纯图标双态开关（列表 / 月历）
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -506,60 +511,46 @@ fun RecordListScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val listSelected = uiState.viewMode == ListViewMode.LIST
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (listSelected) MaterialTheme.colorScheme.primaryContainer
                                     else Color.Transparent
                                 )
-                                .appleClickable(role = Role.Tab, pressedScale = 0.95f) {
+                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
                                     viewModel.selectViewMode(ListViewMode.LIST)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.FormatListBulleted,
                                 contentDescription = "列表视图",
-                                modifier = Modifier.size(13.dp),
+                                modifier = Modifier.size(15.dp),
                                 tint = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "列表",
-                                fontSize = 11.sp,
-                                fontWeight = if (listSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         val calSelected = uiState.viewMode == ListViewMode.CALENDAR
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (calSelected) MaterialTheme.colorScheme.primaryContainer
                                     else Color.Transparent
                                 )
-                                .appleClickable(role = Role.Tab, pressedScale = 0.95f) {
+                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
                                     viewModel.selectViewMode(ListViewMode.CALENDAR)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Default.CalendarMonth,
                                 contentDescription = "月历视图",
-                                modifier = Modifier.size(13.dp),
+                                modifier = Modifier.size(15.dp),
                                 tint = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "月历",
-                                fontSize = 11.sp,
-                                fontWeight = if (calSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -663,6 +654,7 @@ fun RecordListScreen(
                     CalendarBillView(
                         yearMonth = uiState.currentYearMonth,
                         records = sortedRecords,
+                        onSelectYearMonth = { ym -> viewModel.selectYearMonth(ym) },
                         onEditRecord = { recordId -> onNavigateToAddRecord(recordId) },
                         onLongClickRecord = { record -> selectedRecordForAction = record },
                         onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }

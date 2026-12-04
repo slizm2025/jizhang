@@ -54,8 +54,9 @@ class CalendarHeatmapHelperTest {
         assertEquals(1, grid.weeks[0][1]?.dayOfMonth)
         assertEquals(SpendHeatLevel.LOW, grid.weeks[0][1]?.heatLevel)
 
-        // 12/2, 12/4, 12/5 三天支出为 0 且 <= today，应计为 3 天零消费打卡
+        // 12/2, 12/4, 12/5 三天支出为 0 且 <= today，应计为 3 天零消费打卡，且 12/4-12/5 连签 2 天
         assertEquals(3, grid.zeroSpendDaysCount)
+        assertEquals(2, grid.zeroSpendStreakDays)
         assertEquals(2, grid.spendDaysCount)
         assertEquals(200_00L, grid.maxDailyExpenseCents)
 
