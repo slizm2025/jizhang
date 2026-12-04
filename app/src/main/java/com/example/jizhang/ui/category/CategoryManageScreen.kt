@@ -116,6 +116,7 @@ import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.ColorPickerDialog
+import com.example.jizhang.ui.common.CuteIconCatalog
 import com.example.jizhang.ui.common.EmojiPickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import kotlinx.coroutines.delay
@@ -427,8 +428,10 @@ fun CategoryManageScreen(
     // 新增/编辑分类 Dialog
     if (isAddingPrimary || addingParentId != null || editingCategory != null) {
         val target = editingCategory
+        val isCreating = target == null
         val defaultArtIcon = if (addingParentId != null) "art:breakfast" else "art:food"
         var name by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf(target?.name ?: "") }
+        var autoFilledName by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf<String?>(null) }
         var icon by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf(target?.icon ?: defaultArtIcon) }
         var colorArgb by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf(target?.colorArgb ?: 0xFF4F9A66.toInt()) }
         var showEmojiPicker by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf(false) }
@@ -455,7 +458,12 @@ fun CategoryManageScreen(
                 Column {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it },
+                        onValueChange = { updated ->
+                            name = updated
+                            if (updated != autoFilledName) {
+                                autoFilledName = null
+                            }
+                        },
                         label = { Text("分类名称") },
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
@@ -535,7 +543,16 @@ fun CategoryManageScreen(
         if (showEmojiPicker) {
             EmojiPickerDialog(
                 onDismissRequest = { showEmojiPicker = false },
-                onEmojiSelected = { icon = it },
+                onEmojiSelected = { selectedIcon ->
+                    icon = selectedIcon
+                    if (isCreating) {
+                        val iconLabel = CuteIconCatalog.findByKey(selectedIcon)?.label
+                        if (!iconLabel.isNullOrBlank() && (name.isBlank() || name == autoFilledName)) {
+                            name = iconLabel
+                            autoFilledName = iconLabel
+                        }
+                    }
+                },
                 selectedIcon = icon
             )
         }
