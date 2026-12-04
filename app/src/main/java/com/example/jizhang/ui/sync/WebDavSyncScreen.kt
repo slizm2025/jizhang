@@ -1,5 +1,6 @@
 package com.example.jizhang.ui.sync
 
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -142,6 +143,7 @@ fun WebDavSyncScreen(
     var pendingForceAction by remember { mutableStateOf<ForceSyncDirection?>(null) }
     var showDisconnectDialog by remember { mutableStateOf(false) }
     var isAuthorizingGoogle by remember { mutableStateOf(false) }
+    var pendingSelectedGoogleEmail by remember { mutableStateOf<String?>(null) }
 
     val isBusy = isAuthorizingGoogle ||
         uiState.phase is WebDavSyncPhase.Testing ||
@@ -172,43 +174,49 @@ fun WebDavSyncScreen(
             Toast.makeText(context, "无法获取页面上下文，请重试", Toast.LENGTH_SHORT).show()
             return@rememberLauncherForActivityResult
         }
-        val step = controller.googleAuthManager.handleAuthorizationIntentResult(activity, activityResult.data)
+        val chosenEmail = pendingSelectedGoogleEmail
+        val step = controller.googleAuthManager.handleAuthorizationIntentResult(
+            activity = activity,
+            data = activityResult.data,
+            accountEmail = chosenEmail
+        )
         when (step) {
             is GoogleAuthStepResult.Authorized -> {
                 scope.launch {
                     try {
                         controller.completeGoogleDriveAuthorization(
                             accessToken = step.accessToken,
-                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE)
+                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE),
+                            selectedAccountEmail = chosenEmail.orEmpty()
                         )
                     } finally {
+                        pendingSelectedGoogleEmail = null
                         isAuthorizingGoogle = false
                     }
                 }
             }
             is GoogleAuthStepResult.Error -> {
+                pendingSelectedGoogleEmail = null
                 isAuthorizingGoogle = false
                 Toast.makeText(context, step.message, Toast.LENGTH_LONG).show()
             }
             is GoogleAuthStepResult.NeedsConsent -> {
+                pendingSelectedGoogleEmail = null
                 isAuthorizingGoogle = false
             }
         }
     }
 
-    fun startGoogleConnect() {
-        val activity = context.findActivity()
-        if (activity == null) {
-            Toast.makeText(context, "当前页面无法调起 Google 授权", Toast.LENGTH_SHORT).show()
-            return
-        }
+    fun authorizeGoogleAccount(activity: Activity, accountEmail: String?) {
         isAuthorizingGoogle = true
+        pendingSelectedGoogleEmail = accountEmail
         scope.launch {
-            when (val step = controller.googleAuthManager.requestInteractiveAuthorization(activity)) {
+            when (val step = controller.googleAuthManager.requestInteractiveAuthorization(activity, accountEmail)) {
                 is GoogleAuthStepResult.NeedsConsent -> {
                     runCatching {
                         googleAuthLauncher.launch(IntentSenderRequest.Builder(step.pendingIntent).build())
                     }.onFailure { err ->
+                        pendingSelectedGoogleEmail = null
                         isAuthorizingGoogle = false
                         Toast.makeText(context, "无法打开 Google 授权页：${err.message}", Toast.LENGTH_LONG).show()
                     }
@@ -217,17 +225,59 @@ fun WebDavSyncScreen(
                     try {
                         controller.completeGoogleDriveAuthorization(
                             accessToken = step.accessToken,
-                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE)
+                            draftConfig = buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE),
+                            selectedAccountEmail = accountEmail.orEmpty()
                         )
                     } finally {
+                        pendingSelectedGoogleEmail = null
                         isAuthorizingGoogle = false
                     }
                 }
                 is GoogleAuthStepResult.Error -> {
+                    pendingSelectedGoogleEmail = null
                     isAuthorizingGoogle = false
                     Toast.makeText(context, step.message, Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    val googleAccountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        val activity = context.findActivity()
+        if (activityResult.resultCode != Activity.RESULT_OK || activity == null) {
+            isAuthorizingGoogle = false
+            return@rememberLauncherForActivityResult
+        }
+        val chosenEmail = activityResult.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim()
+        if (chosenEmail.isNullOrBlank()) {
+            isAuthorizingGoogle = false
+            Toast.makeText(context, "未选择 Google 账号", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        authorizeGoogleAccount(activity, chosenEmail)
+    }
+
+    fun startGoogleConnect() {
+        val activity = context.findActivity()
+        if (activity == null) {
+            Toast.makeText(context, "当前页面无法调起 Google 授权", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!controller.googleAuthManager.isPlayServicesAvailable()) {
+            Toast.makeText(context, "当前设备未启用 Google Play 服务，请先在系统设置中开启 Google 服务框架", Toast.LENGTH_LONG).show()
+            return
+        }
+        isAuthorizingGoogle = true
+        val pickerIntent = controller.googleAuthManager.buildChooseAccountIntent(
+            currentAccountEmail = savedConfig.googleAccountEmail.ifBlank { null }
+        )
+        runCatching {
+            googleAccountPickerLauncher.launch(pickerIntent)
+        }.onFailure {
+            // 极少数 ROM 若不支持 AccountPicker，自动降级为直接授权
+            authorizeGoogleAccount(activity, null)
         }
     }
 
@@ -552,7 +602,7 @@ fun WebDavSyncScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Text("切换 / 重新授权", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("切换账号", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     }
                                     OutlinedButton(
                                         onClick = { showDisconnectDialog = true },

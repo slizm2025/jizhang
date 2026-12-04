@@ -8,6 +8,7 @@ import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.AccountPicker
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
@@ -74,15 +75,34 @@ class GoogleDriveAuthManager(
     }
 
     /**
-     * 交互式发起 Google Drive 授权（在云同步设置页点击「连接 Google 账号」时调用）。
+     * 构造 Google 系统账号选择器 Intent（始终弹出账号列表并支持添加新 Google 账号，无需 GET_ACCOUNTS 权限）。
      */
-    suspend fun requestInteractiveAuthorization(activity: Activity): GoogleAuthStepResult {
+    fun buildChooseAccountIntent(currentAccountEmail: String? = null): Intent {
+        val builder = AccountPicker.AccountChooserOptions.Builder()
+            .setAllowableAccountsTypes(listOf("com.google"))
+            .setAlwaysShowAccountPicker(true)
+            .setTitleOverrideText("选择 Google 云盘账号")
+        if (!currentAccountEmail.isNullOrBlank()) {
+            builder.setSelectedAccount(Account(currentAccountEmail.trim(), "com.google"))
+        }
+        return AccountPicker.newChooseAccountIntent(builder.build())
+    }
+
+    /**
+     * 交互式发起指定 Google 账号的 Drive 授权（支持首次连接与多账号切换）。
+     */
+    suspend fun requestInteractiveAuthorization(
+        activity: Activity,
+        accountEmail: String? = null
+    ): GoogleAuthStepResult {
         if (!isPlayServicesAvailable()) {
             return GoogleAuthStepResult.Error("当前设备未启用 Google Play 服务，请先在系统设置中开启 Google 服务框架")
         }
+        invalidateCachedToken()
+        val normalizedEmail = accountEmail?.trim().orEmpty()
         return try {
             val result = Identity.getAuthorizationClient(activity)
-                .authorize(buildRequest(accountEmail = null))
+                .authorize(buildRequest(accountEmail = normalizedEmail.ifBlank { null }))
                 .awaitResult()
             when {
                 result.hasResolution() && result.pendingIntent != null -> {
@@ -90,7 +110,7 @@ class GoogleDriveAuthManager(
                 }
                 !result.accessToken.isNullOrBlank() -> {
                     val token = result.accessToken!!
-                    updateCachedToken(token)
+                    updateCachedToken(token, normalizedEmail)
                     GoogleAuthStepResult.Authorized(token)
                 }
                 else -> GoogleAuthStepResult.Error("未能获取 Google 授权令牌，请重试")
@@ -103,7 +123,11 @@ class GoogleDriveAuthManager(
     /**
      * 处理系统授权弹窗返回结果。
      */
-    fun handleAuthorizationIntentResult(activity: Activity, data: Intent?): GoogleAuthStepResult {
+    fun handleAuthorizationIntentResult(
+        activity: Activity,
+        data: Intent?,
+        accountEmail: String? = null
+    ): GoogleAuthStepResult {
         if (data == null) {
             return GoogleAuthStepResult.Error("已取消 Google 账号授权")
         }
@@ -112,7 +136,7 @@ class GoogleDriveAuthManager(
                 .getAuthorizationResultFromIntent(data)
             val token = result.accessToken
             if (!token.isNullOrBlank()) {
-                updateCachedToken(token)
+                updateCachedToken(token, accountEmail?.trim().orEmpty())
                 GoogleAuthStepResult.Authorized(token)
             } else {
                 GoogleAuthStepResult.Error("Google 授权未返回有效令牌，请重试")
@@ -133,7 +157,11 @@ class GoogleDriveAuthManager(
         val now = System.currentTimeMillis()
         val existing = cachedToken
         val targetEmail = config.googleAccountEmail.trim().lowercase()
-        val emailMatches = cachedEmail.isEmpty() || targetEmail.isEmpty() || cachedEmail == targetEmail
+        val emailMatches = if (targetEmail.isNotEmpty()) {
+            cachedEmail == targetEmail
+        } else {
+            cachedEmail.isEmpty()
+        }
         if (!existing.isNullOrBlank() && emailMatches && (now - cachedAtMs) < CACHE_TTL_MS) {
             return Result.success(existing)
         }

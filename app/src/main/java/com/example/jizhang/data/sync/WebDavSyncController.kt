@@ -113,9 +113,11 @@ class WebDavSyncController(
      */
     suspend fun completeGoogleDriveAuthorization(
         accessToken: String,
-        draftConfig: WebDavConfig
+        draftConfig: WebDavConfig,
+        selectedAccountEmail: String = ""
     ): Result<GoogleDriveAccountInfo> {
         _uiState.update { it.copy(phase = WebDavSyncPhase.Testing) }
+        googleDriveClient.clearCache()
         val accountInfo = googleDriveClient.fetchAccountInfo(accessToken).getOrElse { err ->
             // 如果 Drive API 尚未启用或网络异常，给出准确报错；仅在正常拿到空字段时兜底
             if (err.message?.contains("Google Drive API", ignoreCase = true) == true) {
@@ -124,14 +126,17 @@ class WebDavSyncController(
                 _toastMessage.emit(msg)
                 return Result.failure(err)
             }
-            GoogleDriveAccountInfo(email = "", displayName = "")
+            GoogleDriveAccountInfo(email = selectedAccountEmail.trim(), displayName = "")
         }
 
-        googleAuthManager.updateCachedToken(accessToken, accountInfo.email)
+        val resolvedEmail = accountInfo.email.ifBlank { selectedAccountEmail.trim() }
+        val resolvedInfo = accountInfo.copy(email = resolvedEmail)
+
+        googleAuthManager.updateCachedToken(accessToken, resolvedEmail)
         val updated = draftConfig.copy(
             provider = CloudSyncProvider.GOOGLE_DRIVE,
-            googleAccountEmail = accountInfo.email,
-            googleAccountName = accountInfo.displayName,
+            googleAccountEmail = resolvedEmail,
+            googleAccountName = resolvedInfo.displayName,
             googleAuthorized = true
         )
         saveConfig(updated)
@@ -144,7 +149,7 @@ class WebDavSyncController(
                 val msg = "已连接 Google 云盘 ($label)"
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Success(msg)) }
                 _toastMessage.emit("$msg · 目录 ${updated.displayRemotePath()}")
-                Result.success(accountInfo)
+                Result.success(resolvedInfo)
             },
             onFailure = { err ->
                 val msg = err.message ?: "无法访问 Google 云盘目录"

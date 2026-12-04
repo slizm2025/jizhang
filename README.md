@@ -4,12 +4,12 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-34875B?style=flat-square)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-266A46?style=flat-square)
-![Version](https://img.shields.io/badge/Latest-v1.5.0%20(Build%2012)-C98A32?style=flat-square)
+![Version](https://img.shields.io/badge/Latest-v1.5.1%20(Build%2013)-C98A32?style=flat-square)
 ![License](https://img.shields.io/badge/Data-100%25%20Local%20First-3C7A72?style=flat-square)
 
 ---
 
-## ✨ 当前版本（v1.5.0）核心功能
+## ✨ 当前版本（v1.5.1）核心功能
 
 ### 1. 液态流体启动画境
 - 启动页采用「茶绿 × 暖蜜」双色液态流体动态水波效果，液面高度随当月支出占比实时起伏；
@@ -93,6 +93,7 @@
 
 ## 📝 近期版本记录
 
+- **`v1.5.1` (Build 13)**：优化 Google 云盘多账号切换体验——点击「连接 / 切换账号」固定唤起 Google 系统账号选择器并按选定账号精确授权，严格隔离多账号令牌与目录缓存。
 - **`v1.5.0` (Build 12)**：云同步新增 **Google 云盘原生支持**（Play Services 一键账号授权、`drive.file` 最小权限可见目录同步、401 令牌静默刷新、与 WebDAV 一键切换，共用防抖自动同步、AES-256 端到端加密与冲突快照保护）。
 - **`v1.4.0` (Build 11)**：新增 **WebDAV 独立云同步**（支持坚果云 / Alist / Nextcloud / 自建 VPS、多目录用户隔离、自动/防抖同步、仅 Wi-Fi 同步、AES-256 端到端加密与版本冲突保护，完整涵盖账本/流水/身份模式/周期订阅）；搜索页进入时默认折叠筛选条件。
 - **`v1.3.2` (Build 10)**：全站「以图表意」精简与 9 枚全新 3D 泥塑图标/空状态插画换装；优化首页列表/月历切换胶囊锚定防位移；预算页移除裸露删除按钮改为点击编辑。

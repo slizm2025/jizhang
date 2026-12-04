@@ -280,4 +280,46 @@ class GoogleDriveClientTest {
         assertEquals("webdav", router.testConnection(webdavCfg).getOrNull())
         assertTrue(webdavHit)
     }
+
+    @Test
+    fun switchingGoogleAccounts_isolatesFolderCachePerAccount() = runTest {
+        val tokenProvider = object : GoogleDriveTokenProvider {
+            override suspend fun getAccessToken(config: WebDavConfig): Result<String> {
+                return Result.success("token-${config.googleAccountEmail}")
+            }
+            override fun updateCachedToken(accessToken: String?, accountEmail: String) {}
+            override fun invalidateCachedToken() {}
+        }
+
+        val queriedTokens = mutableListOf<String>()
+        val client = buildClient(tokenProvider) { req, _ ->
+            val auth = req.header("Authorization").orEmpty()
+            val path = req.url.encodedPath
+            when {
+                req.method == "GET" && path == "/drive/v3/files" -> {
+                    queriedTokens.add(auth)
+                    val folderId = if (auth.contains("alice")) "folder-alice" else "folder-bob"
+                    jsonResponse(req, 200, """{"files":[{"id":"$folderId","name":"jizhang"}]}""")
+                }
+                req.method == "GET" && path.startsWith("/drive/v3/files/folder-") -> {
+                    jsonResponse(req, 200, """{"id":"${path.substringAfterLast('/')}","trashed":false}""")
+                }
+                else -> error("Unexpected request: ${req.method} ${req.url}")
+            }
+        }
+
+        val aliceCfg = WebDavConfig(
+            provider = CloudSyncProvider.GOOGLE_DRIVE,
+            remoteDir = "jizhang",
+            googleAccountEmail = "alice@gmail.com",
+            googleAuthorized = true
+        )
+        val bobCfg = aliceCfg.copy(googleAccountEmail = "bob@gmail.com")
+
+        client.ensureDirectory(aliceCfg).getOrThrow()
+        client.ensureDirectory(bobCfg).getOrThrow()
+
+        assertTrue(queriedTokens.contains("Bearer token-alice@gmail.com"))
+        assertTrue(queriedTokens.contains("Bearer token-bob@gmail.com"))
+    }
 }
