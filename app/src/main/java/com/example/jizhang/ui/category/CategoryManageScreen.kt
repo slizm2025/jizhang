@@ -241,20 +241,35 @@ fun CategoryManageScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
-            Text(
-                text = when {
-                    isGlobalSortMode -> "按住任意一级分类上下拖动即可自由排序，也可点箭头微调"
-                    sortingParentId != null -> "长按二级分类项或拖动右侧把手即可自由换位，也可点箭头微调"
-                    else -> "长按任意二级分类可拖动调整顺序，轻点可编辑"
-                },
-                fontSize = 12.sp,
-                color = if (isGlobalSortMode || sortingParentId != null) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DragIndicator,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (isGlobalSortMode || sortingParentId != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Text(
+                    text = when {
+                        isGlobalSortMode -> "按住上下拖动排序"
+                        sortingParentId != null -> "拖动把手调整顺序"
+                        else -> "长按排序 · 轻点编辑"
+                    },
+                    fontSize = 12.sp,
+                    color = if (isGlobalSortMode || sortingParentId != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
 
             // 用 Box 叠放顶部浮动提示胶囊，长按起手时列表不会发生纵向跳动
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

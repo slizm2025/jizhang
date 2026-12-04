@@ -24,10 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -185,22 +182,22 @@ fun SettingsScreen(
                 val profile = uiState.userProfile
                 val (profileIconRes, profileBgTint, profileSubtitle) = when (profile.mode) {
                     UserIdentityMode.STUDENT -> Triple(
-                        R.drawable.ic_setting_profile_student,
+                        R.drawable.ic_art_mode_student,
                         Color(0xFFECF6F0),
-                        "学生模式 · 每月生活费 ¥${Money.formatCents(profile.monthlyAllowanceCents)}"
+                        "学生模式 · 生活费 ¥${Money.formatCents(profile.monthlyAllowanceCents)}"
                     )
                     UserIdentityMode.CAREER -> {
                         val breakdown = SalaryCalculator.calculate(profile)
                         Triple(
-                            R.drawable.ic_setting_profile_career,
+                            R.drawable.ic_art_mode_career,
                             Color(0xFFFAF3E8),
-                            "职场模式 · 预计到手 ¥${Money.formatCents(breakdown.netSalaryCents)}（含五险一金与个税）"
+                            "职场模式 · 实发 ¥${Money.formatCents(breakdown.netSalaryCents)}"
                         )
                     }
                     UserIdentityMode.UNSET -> Triple(
                         R.drawable.ic_setting_profile_unset,
                         Color(0xFFEDF6F5),
-                        "选择学生（固定生活费）或职场（工资与五险一金扣除）"
+                        "学生生活费 / 职场薪资"
                     )
                 }
                 AppleCard {
@@ -352,12 +349,12 @@ fun SettingsScreen(
                                 Text("导出 JSON 完整备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val lastBackupStr = if (uiState.lastBackupTime > 0) {
-                                    "${DateRange.formatDate(uiState.lastBackupTime)} ${DateRange.formatTime(uiState.lastBackupTime)}"
+                                    "上次 ${DateRange.formatDate(uiState.lastBackupTime).drop(5)} ${DateRange.formatTime(uiState.lastBackupTime)}"
                                 } else {
-                                    "从未备份"
+                                    "未备份"
                                 }
                                 Text(
-                                    "上次备份：$lastBackupStr（可存入网盘多端同步）",
+                                    lastBackupStr,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -386,7 +383,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("导出 CSV 表格", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text("单向导出，供 Excel 查看与二次分析", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Excel 表格", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
@@ -412,7 +409,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("导入恢复 JSON 备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text("全量覆盖恢复（覆盖前会自动在本地生成安全快照）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("恢复前自动留存快照", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -428,12 +425,25 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "本地安全快照（最近 3 份）",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "本地安全快照",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (uiState.snapshots.isNotEmpty()) {
+                            Text(
+                                "${uiState.snapshots.size}/3",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     if (uiState.isImporting || uiState.isExporting) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
@@ -480,7 +490,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Text(
-                                "暂无本地快照（导出、导入或恢复时将自动保存）",
+                                "暂无本地快照",
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -507,7 +517,7 @@ fun SettingsScreen(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "应用更新（GitHub Releases）",
+                    "应用更新",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -537,30 +547,20 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFECF6F0))
-                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SystemUpdate,
-                                    contentDescription = "检查更新",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_update,
+                                bgTint = Color(0xFFECF6F0),
+                                contentDescription = "检查更新"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("检查新版本", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val subtitle = when (val phase = updateState.phase) {
-                                    is UpdatePhase.Checking -> "正在从 GitHub Releases 检查更新…"
-                                    is UpdatePhase.Downloading -> "正在下载 v${phase.release.versionName}，点此查看进度"
-                                    is UpdatePhase.ReadyToInstall -> "v${phase.release.versionName} 已下载就绪，点此安装"
-                                    else -> "当前版本 v${updateState.currentVersionName} (Build ${updateState.currentVersionCode})"
+                                    is UpdatePhase.Checking -> "正在检查…"
+                                    is UpdatePhase.Downloading -> "正在下载 v${phase.release.versionName}"
+                                    is UpdatePhase.ReadyToInstall -> "v${phase.release.versionName} 已就绪，点此安装"
+                                    else -> "当前 v${updateState.currentVersionName}"
                                 }
                                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -603,26 +603,16 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFEDF5FB))
-                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudSync,
-                                    contentDescription = "自动检查更新",
-                                    tint = Color(0xFF3C7A72),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_auto_update,
+                                bgTint = Color(0xFFEDF6F5),
+                                contentDescription = "自动检查更新"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("启动时自动检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("自动检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
-                                Text("每 6 小时静默检查一次，发现新版本自动提醒", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("静默检测新版本", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = updateState.autoCheckEnabled,
@@ -639,27 +629,17 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFFAF3E8))
-                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Speed,
-                                    contentDescription = "下载加速镜像",
-                                    tint = Color(0xFFC98A32),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_mirror,
+                                bgTint = Color(0xFFFAF3E8),
+                                contentDescription = "下载加速镜像"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("下载加速镜像（可选）", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("下载加速镜像", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = updateState.mirrorPrefix.ifBlank { "未配置（直连 GitHub，可填反代前缀提速）" },
+                                    text = updateState.mirrorPrefix.ifBlank { "直连 GitHub" },
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

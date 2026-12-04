@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.R
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
@@ -591,16 +592,17 @@ fun StatsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (hideEmptyMonthsInYear) "显示全部12月" else "隐藏无记录",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    text = if (hideEmptyMonthsInYear) "全部 12 月" else "仅看有记录",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
                                         .appleClickable(pressedScale = 0.95f) {
                                             hideEmptyMonthsInYear = !hideEmptyMonthsInYear
                                         }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
 
@@ -883,18 +885,14 @@ fun StatsScreen(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             letterSpacing = (-0.5).sp
                                         )
-                                        Text(
-                                            text = "点击环段可聚焦",
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                        )
                                     }
                                 }
                             }
                         } else {
                             EmptyLedgerIllustration(
-                                title = "当前时间段暂无记录",
-                                imageSize = 104.dp,
+                                title = "暂无统计数据",
+                                imageSize = 124.dp,
+                                imageRes = R.drawable.illus_stats_empty,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -915,7 +913,7 @@ fun StatsScreen(
                         ) {
                             Column {
                                 Text(
-                                    "${uiState.comparison.previousPeriodLabel}支出对比",
+                                    "较${uiState.comparison.previousPeriodLabel}",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -951,14 +949,14 @@ fun StatsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "${uiState.comparison.previousPeriodLabel} ${if (isIncreased) "+" else ""}${String.format(Locale.getDefault(), "%.1f", growth)}%",
+                                        text = "${if (isIncreased) "+" else ""}${String.format(Locale.getDefault(), "%.1f", growth)}%",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isIncreased) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                     )
                                 }
                             } else {
-                                Text("无对比数据", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("—", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1193,26 +1191,15 @@ fun StatsScreen(
                 }
             }
 
-            // 5. 分类排行榜（Apple 胶囊渐变条与金银铜质感徽标）
+            // 5. 分类排行榜（极简标题，右侧箭头以图表意可钻取）
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "分类金额排行",
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    )
-                    Text(
-                        "点击条目搜明细",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    "分类金额排行",
+                    fontSize = 16.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp
+                )
             }
 
             item {
@@ -1300,6 +1287,13 @@ fun StatsScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        )
                                     }
 
                                     Spacer(modifier = Modifier.height(8.dp))

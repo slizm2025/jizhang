@@ -652,7 +652,8 @@ fun EmptyLedgerIllustration(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
-    imageSize: Dp = 136.dp
+    imageSize: Dp = 136.dp,
+    @DrawableRes imageRes: Int = R.drawable.illus_empty_ledger
 ) {
     Column(
         modifier = modifier.padding(horizontal = 28.dp, vertical = 20.dp),
@@ -660,7 +661,7 @@ fun EmptyLedgerIllustration(
         verticalArrangement = Arrangement.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.illus_empty_ledger),
+            painter = painterResource(id = imageRes),
             contentDescription = title,
             contentScale = ContentScale.Fit,
             modifier = Modifier.size(imageSize)

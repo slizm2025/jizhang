@@ -497,64 +497,7 @@ fun RecordListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // iCost 风格纯图标双态开关（列表 / 月历）
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(
-                                0.75.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val listSelected = uiState.viewMode == ListViewMode.LIST
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (listSelected) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent
-                                )
-                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
-                                    viewModel.selectViewMode(ListViewMode.LIST)
-                                }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.FormatListBulleted,
-                                contentDescription = "列表视图",
-                                modifier = Modifier.size(15.dp),
-                                tint = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        val calSelected = uiState.viewMode == ListViewMode.CALENDAR
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (calSelected) MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Transparent
-                                )
-                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
-                                    viewModel.selectViewMode(ListViewMode.CALENDAR)
-                                }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = "月历视图",
-                                modifier = Modifier.size(15.dp),
-                                tint = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
+                    // 排序按钮放在左侧，保证最右侧的「列表 / 月历」切换图标在切换视图时位置固定不偏移
                     if (uiState.viewMode == ListViewMode.LIST) {
                         Box {
                             Row(
@@ -623,6 +566,64 @@ fun RecordListScreen(
                             }
                         }
                     }
+
+                    // iCost 风格纯图标双态开关（始终锚定最右端，切换时位置零偏移）
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                0.75.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val listSelected = uiState.viewMode == ListViewMode.LIST
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (listSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
+                                    viewModel.selectViewMode(ListViewMode.LIST)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "列表视图",
+                                modifier = Modifier.size(15.dp),
+                                tint = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        val calSelected = uiState.viewMode == ListViewMode.CALENDAR
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (calSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
+                                    viewModel.selectViewMode(ListViewMode.CALENDAR)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "月历视图",
+                                modifier = Modifier.size(15.dp),
+                                tint = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -667,8 +668,7 @@ fun RecordListScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         EmptyLedgerIllustration(
-                            title = "本月茶笺尚空",
-                            subtitle = "轻点右下角「记一笔」，记录第一笔收支"
+                            title = "本月茶笺尚空"
                         )
                     }
                 } else if (sortOrder == RecordSortOrder.TIME_DESC) {
@@ -764,13 +764,52 @@ fun RecordListScreen(
         }
     }
 
-    // 长按操作弹窗
+    // 长按操作弹窗（直接展示该笔流水摘要，省去引导废话）
     selectedRecordForAction?.let { record ->
         AlertDialog(
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { selectedRecordForAction = null },
-            title = { Text("流水操作", fontWeight = FontWeight.Bold) },
-            text = { Text("请选择需要对该笔流水进行的操作：") },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CategoryAvatar(
+                        categoryName = record.categoryName,
+                        parentCategoryName = record.parentCategoryName,
+                        fallbackEmoji = record.categoryIcon,
+                        colorArgb = record.categoryColor,
+                        size = 36.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (record.parentCategoryName != null) {
+                                "${record.parentCategoryName} · ${record.categoryName}"
+                            } else {
+                                record.categoryName
+                            },
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = DateRange.formatDate(record.occurredAt) +
+                                if (record.note.isNotEmpty()) " · ${record.note}" else "",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            text = {
+                MoneyText(
+                    amountCents = record.amountCents,
+                    type = record.type,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -819,14 +858,25 @@ private fun IdentityProfileStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "选择身份模式：学生（生活费）或职场（五险一金）",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_setting_profile_unset),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "配置身份 · 生活费 / 薪资",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Icon(
                     Icons.Default.ChevronRight,
                     contentDescription = "配置身份模式",
@@ -862,16 +912,25 @@ private fun IdentityProfileStrip(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (status.remainingCents >= 0L) {
-                            "🎓 生活费余 ¥${Money.formatCents(status.remainingCents)}"
-                        } else {
-                            "🎓 超生活费 ¥${Money.formatCents(-status.remainingCents)}"
-                        },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (status.remainingCents >= 0L) MaterialTheme.colorScheme.onSurface else BudgetRed
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_art_mode_student),
+                            contentDescription = "学生模式",
+                            modifier = Modifier.size(18.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (status.remainingCents >= 0L) {
+                                "余 ¥${Money.formatCents(status.remainingCents)}"
+                            } else {
+                                "超 ¥${Money.formatCents(-status.remainingCents)}"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (status.remainingCents >= 0L) MaterialTheme.colorScheme.onSurface else BudgetRed
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "日均 ¥${Money.formatCents(status.dailyAvailableCents)}",
@@ -917,15 +976,24 @@ private fun IdentityProfileStrip(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "💼 预计实发 ¥${Money.formatCents(breakdown.netSalaryCents)}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_art_mode_career),
+                        contentDescription = "职场模式",
+                        modifier = Modifier.size(18.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "实发 ¥${Money.formatCents(breakdown.netSalaryCents)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "五险一金/税 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents)}",
+                        text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents)}",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AppleCard
@@ -264,10 +265,7 @@ fun SearchScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = buildString {
-                            append(if (isFilterExpanded) "收起筛选" else "展开筛选")
-                            if (activeCount > 0) append(" ($activeCount)")
-                        },
+                        text = if (activeCount > 0) "筛选 · $activeCount" else "筛选",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (activeCount > 0 || isFilterExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -622,7 +620,8 @@ fun SearchScreen(
                 ) {
                     EmptyLedgerIllustration(
                         title = "未找到匹配流水",
-                        subtitle = "可尝试放宽日期、金额或分类筛选条件"
+                        imageSize = 126.dp,
+                        imageRes = R.drawable.illus_search_empty
                     )
                 }
             } else if (filter.sortOrder == RecordSortOrder.TIME_DESC) {

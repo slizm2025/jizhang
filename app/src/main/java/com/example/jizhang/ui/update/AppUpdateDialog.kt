@@ -1,6 +1,7 @@
 package com.example.jizhang.ui.update
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,9 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,11 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.jizhang.R
 import com.example.jizhang.data.update.AppReleaseInfo
 import com.example.jizhang.data.update.UpdateController
 import com.example.jizhang.data.update.UpdatePhase
@@ -130,16 +132,16 @@ private fun UpdateAvailableDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SystemUpdate,
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_setting_update),
                         contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(30.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
@@ -222,11 +224,11 @@ private fun UpdateDownloadingDialog(
         onDismissRequest = onHideInBackground,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CloudDownload,
+                Image(
+                    painter = painterResource(id = R.drawable.ic_setting_auto_update),
                     contentDescription = null,
-                    tint = primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Fit
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -309,15 +311,15 @@ private fun UpdateReadyDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                Image(
+                    painter = painterResource(id = R.drawable.ic_setting_update),
                     contentDescription = null,
-                    tint = primary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Fit
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "安装包已就绪",
+                    text = "v${release.versionName} 已就绪",
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
@@ -325,15 +327,38 @@ private fun UpdateReadyDialog(
             }
         },
         text = {
-            Text(
-                text = if (needsPermission) {
-                    "茶园记账 v${release.versionName} 已下载并校验通过。首次通过应用内更新需要授予「允许安装未知应用」权限，点击下方按钮前往开启后再安装即可保留全部记账数据。"
-                } else {
-                    "茶园记账 v${release.versionName} 已下载并完成 SHA-256 完整性校验，点击「立即安装」即可无损覆盖升级。"
-                },
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "SHA-256 校验通过",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primary
+                    )
+                }
+                Text(
+                    text = if (needsPermission) {
+                        "首次内更新需开启「允许安装未知应用」权限，授权后即可无损升级。"
+                    } else {
+                        "点击安装即可无损覆盖升级，全部记账数据完整保留。"
+                    },
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp
+                )
+            }
         },
         confirmButton = {
             TextButton(onClick = onInstall) {
@@ -382,7 +407,7 @@ private fun UpdateErrorDialog(
         },
         text = {
             Text(
-                text = "$message\n\n提示：若国内直连 GitHub 较慢，可在「设置 → 应用更新 → 下载加速镜像」中填入你的反代前缀。",
+                text = "$message\n\n可在「设置 → 下载加速镜像」配置反代提速。",
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp
             )
@@ -413,17 +438,26 @@ fun MirrorPrefixConfigDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                text = "GitHub 下载加速镜像",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_setting_mirror),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "下载加速镜像",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            }
         },
         text = {
             Column {
                 Text(
-                    text = "可选配置。填入你的 Cloudflare Worker 或反代前缀（如 https://gh.example.com/）后，检查更新与下载 APK 将优先走加速地址，失败时自动回退直连 GitHub；留空即直连。",
+                    text = "填入反代前缀提速，失败自动回退直连，留空即直连。",
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -432,7 +466,7 @@ fun MirrorPrefixConfigDialog(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text("加速前缀（可留空）") },
+                    label = { Text("加速前缀") },
                     placeholder = { Text("https://gh.example.com/") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),

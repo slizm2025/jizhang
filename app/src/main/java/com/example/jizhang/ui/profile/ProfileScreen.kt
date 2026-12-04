@@ -116,19 +116,9 @@ fun ProfileScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 身份模式二选一卡片（3D 泥塑主图已直观表意，省去冗长导语）
             item {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "选择符合当前阶段的记账方式，账本将为您自动换算生活费余量或实发工资与五险一金扣除。",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            // 身份模式二选一卡片
-            item {
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -340,7 +330,7 @@ private fun StudentModeContent(
         // 操作按钮组
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryActionButton(
-                text = "保存学生模式配置",
+                text = "保存配置",
                 onClick = onSave
             )
             Row(
@@ -348,12 +338,12 @@ private fun StudentModeContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SecondaryActionButton(
-                    text = if (uiState.hasRecordedThisMonth) "本月已入账 · 再次记入" else "一键入账本月生活费",
+                    text = if (uiState.hasRecordedThisMonth) "再次入账" else "一键入账",
                     onClick = onRecordAllowance,
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryActionButton(
-                    text = "同步为本月预算",
+                    text = "同步预算",
                     onClick = onSyncBudget,
                     modifier = Modifier.weight(1f)
                 )
@@ -483,7 +473,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.socialBaseInput,
                     onValueChange = viewModel::updateSocialBase,
-                    label = "社保/公积金缴费基数 (选填，留空默认同税前)",
+                    label = "缴费基数 (元)",
+                    placeholder = "留空默认同税前",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -568,7 +559,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.medicalExtraInput,
                     onValueChange = viewModel::updateMedicalExtra,
-                    label = "大病/补充医疗固定扣除 (元，可填 0)",
+                    label = "补充医疗 (元)",
+                    placeholder = "0",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -594,7 +586,7 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.specialDeductionInput,
                     onValueChange = viewModel::updateSpecialDeduction,
-                    label = "专项附加扣除 (元/月，如租房/房贷/赡养老人)",
+                    label = "专项附加扣除 (元/月)",
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -615,7 +607,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.otherDeductionInput,
                     onValueChange = viewModel::updateOtherDeduction,
-                    label = "其他固定扣除 (元/月，如工会/餐费/商业险)",
+                    label = "其他扣除 (元/月)",
+                    placeholder = "工会 / 餐费 / 商险",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -624,14 +617,14 @@ private fun CareerModeContent(
         // 操作按钮
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryActionButton(
-                text = "保存职场模式配置",
+                text = "保存配置",
                 onClick = viewModel::saveProfile
             )
             SecondaryActionButton(
                 text = if (uiState.hasRecordedThisMonth) {
-                    "本月实发工资已入账 · 再次入账"
+                    "再次入账 (¥${Money.formatCents(breakdown.netSalaryCents)})"
                 } else {
-                    "一键入账本月实发工资 (¥${Money.formatCents(breakdown.netSalaryCents)})"
+                    "入账本月实发 (¥${Money.formatCents(breakdown.netSalaryCents)})"
                 },
                 onClick = viewModel::recordCurrentMonthIncome,
                 modifier = Modifier.fillMaxWidth()
@@ -673,6 +666,7 @@ private fun ProfileNumberField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    placeholder: String? = null,
     helperText: String? = null
 ) {
     Column(modifier = modifier) {
@@ -685,6 +679,7 @@ private fun ProfileNumberField(
                 }
             },
             label = { Text(label, fontSize = 12.sp) },
+            placeholder = placeholder?.let { p -> { Text(p, fontSize = 12.sp) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             shape = RoundedCornerShape(12.dp),

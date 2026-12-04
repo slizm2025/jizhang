@@ -79,6 +79,7 @@ import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.NumericKeyboard
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.util.DateRange
+import java.time.LocalDate
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -270,8 +271,10 @@ fun AddRecordScreen(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(3.dp))
+                    val fullDate = DateRange.formatDate(uiState.occurredAt)
+                    val currentYearPrefix = "${LocalDate.now(DateRange.zoneId).year}-"
                     Text(
-                        text = DateRange.formatDate(uiState.occurredAt),
+                        text = fullDate.removePrefix(currentYearPrefix),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface

@@ -3,6 +3,7 @@ package com.example.jizhang.ui.budget
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -52,12 +52,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.R
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
@@ -86,6 +89,7 @@ fun BudgetScreen(
     var showMonthDropdown by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
+    var editingCategoryBudget by remember { mutableStateOf<BudgetCategoryItem?>(null) }
     val isReducedMotion = LocalReducedMotion.current
 
     val animProgress = remember { Animatable(0f) }
@@ -237,20 +241,13 @@ fun BudgetScreen(
                 }
             }
 
-            // 「全部账本」视图只显示全局预算，明确说明，避免以为账本预算丢了
-            if (uiState.currentLedgerId == null) {
-                item {
-                    Text(
-                        text = "当前显示「跨全部账本」的预算。各账本单独设置的预算，请切换到对应账本查看与修改。",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
-            }
-
-            // Apple 风格总预算卡片
+            // 月度总预算卡片（带 3D 预算守护盾与范围徽标，省去冗长全账本说明）
             item {
+                val scopeLabel = if (uiState.currentLedgerId == null) {
+                    "全局"
+                } else {
+                    uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本"
+                }
                 AppleCard {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
@@ -258,23 +255,84 @@ fun BudgetScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("月度总预算", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                if (uiState.totalBudgetCents > 0) "¥${Money.formatCents(uiState.totalBudgetCents)}" else "未设置",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_budget_shield),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                                Text(
+                                    "月度总预算",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = scopeLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         if (uiState.totalBudgetCents > 0) {
-                            Spacer(modifier = Modifier.height(14.dp))
                             val ratio = uiState.totalUsedCents.toFloat() / uiState.totalBudgetCents
+                            val remain = uiState.totalBudgetCents - uiState.totalUsedCents
                             val color = when {
                                 ratio < 0.8f -> BudgetGreen
                                 ratio <= 1.0f -> BudgetYellow
                                 else -> BudgetRed
                             }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (remain >= 0) "可用余额" else "已超支",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "¥${Money.formatCents(kotlin.math.abs(remain))}",
+                                        fontSize = 28.sp,
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (remain >= 0) MaterialTheme.colorScheme.onSurface else BudgetRed
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(color.copy(alpha = 0.14f))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${String.format(Locale.getDefault(), "%.0f", ratio * 100)}%",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = color
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             LinearProgressIndicator(
                                 progress = { (ratio.coerceAtMost(1.0f) * animProgress.value) },
@@ -283,28 +341,35 @@ fun BudgetScreen(
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
                                 color = color,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                             )
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "已用: ¥${Money.formatCents(uiState.totalUsedCents)} (${String.format(Locale.getDefault(), "%.1f", ratio * 100)}%)",
+                                    text = "¥${Money.formatCents(uiState.totalUsedCents)} / ¥${Money.formatCents(uiState.totalBudgetCents)}",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                val remain = uiState.totalBudgetCents - uiState.totalUsedCents
                                 Text(
-                                    text = if (remain >= 0) "剩余: ¥${Money.formatCents(remain)}" else "超支: ¥${Money.formatCents(-remain)}",
+                                    text = if (remain >= 0) "余 ¥${Money.formatCents(remain)}" else "超 ¥${Money.formatCents(-remain)}",
                                     fontSize = 12.sp,
-                                    color = if (remain >= 0) MaterialTheme.colorScheme.onSurface else BudgetRed,
+                                    color = if (remain >= 0) MaterialTheme.colorScheme.primary else BudgetRed,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        } else {
+                            Text(
+                                text = "未设置",
+                                fontSize = 22.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
                         }
                     }
                 }
@@ -313,8 +378,9 @@ fun BudgetScreen(
             // 分类预算列表 Header
             item {
                 Text(
-                    "分类预算列表",
-                    fontSize = 16.sp,
+                    "分类预算",
+                    fontSize = 15.sp,
+                    fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.2).sp
                 )
@@ -323,9 +389,9 @@ fun BudgetScreen(
             if (uiState.categoryBudgets.isEmpty()) {
                 item {
                     EmptyLedgerIllustration(
-                        title = "暂未设置分类预算",
-                        subtitle = "点击右下角「+」为各分类规划本月额度",
-                        imageSize = 112.dp,
+                        title = "本月尚未设预算",
+                        imageSize = 126.dp,
+                        imageRes = R.drawable.illus_budget_empty,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -334,7 +400,22 @@ fun BudgetScreen(
                     AppleCard {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             uiState.categoryBudgets.forEachIndexed { index, b ->
-                                Column(modifier = Modifier.padding(16.dp)) {
+                                val ratio = if (b.budgetCents > 0) b.usedCents.toFloat() / b.budgetCents else 0f
+                                val remain = b.budgetCents - b.usedCents
+                                val progressColor = when {
+                                    ratio < 0.8f -> BudgetGreen
+                                    ratio <= 1.0f -> BudgetYellow
+                                    else -> BudgetRed
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .appleClickable(pressedScale = 0.985f) {
+                                            editingCategoryBudget = b
+                                        }
+                                        .padding(16.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
@@ -351,26 +432,30 @@ fun BudgetScreen(
 
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(b.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                "预算 ¥${Money.formatCents(b.budgetCents)}",
+                                                "¥${Money.formatCents(b.usedCents)} / ¥${Money.formatCents(b.budgetCents)}",
                                                 fontSize = 12.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
 
-                                        IconButton(onClick = { viewModel.deleteBudget(b.budgetId) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = "删除预算", tint = MaterialTheme.colorScheme.error)
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(progressColor.copy(alpha = 0.13f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = if (remain >= 0) "余 ¥${Money.formatCents(remain)}" else "超 ¥${Money.formatCents(-remain)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = progressColor
+                                            )
                                         }
                                     }
 
                                     Spacer(modifier = Modifier.height(10.dp))
-
-                                    val ratio = if (b.budgetCents > 0) b.usedCents.toFloat() / b.budgetCents else 0f
-                                    val progressColor = when {
-                                        ratio < 0.8f -> BudgetGreen
-                                        ratio <= 1.0f -> BudgetYellow
-                                        else -> BudgetRed
-                                    }
 
                                     LinearProgressIndicator(
                                         progress = { (ratio.coerceAtMost(1.0f) * animProgress.value) },
@@ -381,26 +466,6 @@ fun BudgetScreen(
                                         color = progressColor,
                                         trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                     )
-
-                                    Spacer(modifier = Modifier.height(6.dp))
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "已用: ¥${Money.formatCents(b.usedCents)} (${String.format(Locale.getDefault(), "%.1f", ratio * 100)}%)",
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        val remain = b.budgetCents - b.usedCents
-                                        Text(
-                                            text = if (remain >= 0) "剩余: ¥${Money.formatCents(remain)}" else "超支: ¥${Money.formatCents(-remain)}",
-                                            fontSize = 12.sp,
-                                            color = if (remain >= 0) MaterialTheme.colorScheme.onSurface else BudgetRed,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
                                 }
                                 if (index < uiState.categoryBudgets.size - 1) {
                                     AppleListDivider(startIndent = 66.dp)
@@ -415,6 +480,68 @@ fun BudgetScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    // 点击分类预算条目：快捷修改额度或删除（避免列表上裸露删除按钮误触）
+    editingCategoryBudget?.let { target ->
+        var editAmount by remember(target.budgetId) { mutableStateOf(Money.formatCentsPlain(target.budgetCents)) }
+        AlertDialog(
+            shape = RoundedCornerShape(22.dp),
+            onDismissRequest = { editingCategoryBudget = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CategoryInlineIcon(
+                        categoryName = target.name,
+                        fallbackEmoji = target.icon,
+                        size = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("${target.name}预算", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                OutlinedTextField(
+                    value = editAmount,
+                    onValueChange = { input ->
+                        val clean = input.filter { it.isDigit() || it == '.' }
+                        if (clean.count { it == '.' } <= 1) editAmount = clean
+                    },
+                    label = { Text("预算金额 (元)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cents = Money.parseToCents(editAmount)
+                        if (cents > 0L) {
+                            viewModel.setBudget(categoryId = target.categoryId, amountCents = cents)
+                            editingCategoryBudget = null
+                        }
+                    }
+                ) {
+                    Text("保存", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteBudget(target.budgetId)
+                            editingCategoryBudget = null
+                        }
+                    ) {
+                        Text("删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = { editingCategoryBudget = null }) {
+                        Text("取消")
+                    }
+                }
+            }
+        )
     }
 
     // 设置预算弹窗
