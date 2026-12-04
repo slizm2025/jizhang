@@ -10,6 +10,8 @@ import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.data.stats.BehaviorInsights
+import com.example.jizhang.data.stats.BehaviorInsightsCalculator
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
@@ -74,7 +76,8 @@ data class StatsUiState(
     val yearMonthlyBreakdown: List<YearMonthSummaryItem> = emptyList(),
     val trendWeekDays: List<DayTrendItem> = emptyList(),
     val comparison: ComparisonData = ComparisonData(0, 0, "上期", null),
-    val topExpenses: List<RecordWithCategoryAndTags> = emptyList()
+    val topExpenses: List<RecordWithCategoryAndTags> = emptyList(),
+    val behaviorInsights: BehaviorInsights? = null
 )
 
 class StatsViewModel(
@@ -89,6 +92,7 @@ class StatsViewModel(
     private val _selectedYear = MutableStateFlow(LocalDate.now(DateRange.zoneId).year)
     private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
+    private val _latteThresholdCents = MutableStateFlow(3000L)
 
     private val _uiState = MutableStateFlow(StatsUiState())
     val uiState: StateFlow<StatsUiState> = _uiState.asStateFlow()
@@ -116,7 +120,8 @@ class StatsViewModel(
     private data class PeriodSummaries(
         val curExpense: Long,
         val curIncome: Long,
-        val prevExpense: Long
+        val prevExpense: Long,
+        val lastYearExpense: Long
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -136,15 +141,18 @@ class StatsViewModel(
                 Params(effectiveLedgerId, time.gran, time.date, time.ym, time.year, type, ledgers)
             }.flatMapLatest { p ->
                 val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.ym, p.year)
+                val (yoyFrom, yoyTo, yoyLabel) = calculateYoYRange(p.gran, p.date, p.ym, p.year)
 
                 val summariesFlow = combine(
                     statsRepo.getSummaryByRange(from, to, p.ledgerId),
-                    statsRepo.getSummaryByRange(prevFrom, prevTo, p.ledgerId)
-                ) { curSummary, prevSummary ->
+                    statsRepo.getSummaryByRange(prevFrom, prevTo, p.ledgerId),
+                    statsRepo.getSummaryByRange(yoyFrom, yoyTo, p.ledgerId)
+                ) { curSummary, prevSummary, yoySummary ->
                     PeriodSummaries(
                         curExpense = curSummary?.expenseCents ?: 0L,
                         curIncome = curSummary?.incomeCents ?: 0L,
-                        prevExpense = prevSummary?.expenseCents ?: 0L
+                        prevExpense = prevSummary?.expenseCents ?: 0L,
+                        lastYearExpense = yoySummary?.expenseCents ?: 0L
                     )
                 }
 
@@ -213,7 +221,7 @@ class StatsViewModel(
                     MutableStateFlow(emptyList())
                 }
 
-                combine(
+                val coreStatsFlow = combine(
                     statsRepo.sumByPrimaryCategory(p.type, from, to, p.ledgerId),
                     trendAndYearFlow,
                     trendWeekDaysFlow,
@@ -251,6 +259,31 @@ class StatsViewModel(
                         ),
                         topExpenses = tops
                     )
+                }
+
+                combine(
+                    coreStatsFlow,
+                    statsRepo.getRecordsByRange(from, to, p.ledgerId),
+                    summariesFlow,
+                    _latteThresholdCents
+                ) { baseState, periodRecords, summaries, latteThreshold ->
+                    val recent3Avg = if (p.gran == TimeGranularity.MONTH && baseState.trendMonths.size >= 2) {
+                        // trendMonths 最后一项是当月，取前面最多 3 个有数据的月份求均值作为新账号兜底基线
+                        val prevMonths = baseState.trendMonths.dropLast(1).takeLast(3).filter { it.expenseCents > 0L }
+                        if (prevMonths.isNotEmpty()) prevMonths.sumOf { it.expenseCents } / prevMonths.size else 0L
+                    } else {
+                        0L
+                    }
+                    val insights = BehaviorInsightsCalculator.analyze(
+                        records = periodRecords,
+                        periodFromMillis = from,
+                        periodToMillis = to,
+                        latteThresholdCents = latteThreshold,
+                        samePeriodLastYearExpenseCents = summaries.lastYearExpense,
+                        yoyLabel = yoyLabel,
+                        recent3MonthAvgExpenseCents = recent3Avg
+                    )
+                    baseState.copy(behaviorInsights = insights)
                 }
             }.collect { state ->
                 _uiState.value = state
@@ -398,5 +431,33 @@ class StatsViewModel(
 
     fun selectType(type: Int) {
         _selectedType.value = type
+    }
+
+    fun selectLatteThreshold(thresholdCents: Long) {
+        _latteThresholdCents.value = thresholdCents
+    }
+
+    private fun calculateYoYRange(
+        gran: TimeGranularity,
+        date: LocalDate,
+        ym: YearMonth,
+        year: Int
+    ): Triple<Long, Long, String> = when (gran) {
+        TimeGranularity.DAY -> {
+            val (f, t) = DateRange.getDayRange(date.minusYears(1))
+            Triple(f, t, "去年同日")
+        }
+        TimeGranularity.WEEK -> {
+            val (f, t) = DateRange.getWeekRange(date.minusYears(1))
+            Triple(f, t, "去年同周")
+        }
+        TimeGranularity.MONTH -> {
+            val (f, t) = DateRange.getMonthRange(ym.minusYears(1))
+            Triple(f, t, "去年同月")
+        }
+        TimeGranularity.YEAR -> {
+            val (f, t) = DateRange.getYearRange(year - 1)
+            Triple(f, t, "去年全年")
+        }
     }
 }

@@ -16,6 +16,7 @@ import com.example.jizhang.ui.budget.BudgetScreen
 import com.example.jizhang.ui.category.CategoryManageScreen
 import com.example.jizhang.ui.common.ApplePageTransitions
 import com.example.jizhang.ui.common.LocalReducedMotion
+import com.example.jizhang.ui.durable.DurableItemsScreen
 import com.example.jizhang.ui.ledger.LedgerManageScreen
 import com.example.jizhang.ui.list.RecordListScreen
 import com.example.jizhang.ui.profile.ProfileScreen
@@ -157,6 +158,18 @@ fun AppNav(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToSearch = { categoryId, type, from, to, ledgerId ->
                     navController.navigate(Screen.Search.createRoute(categoryId, type, from, to, ledgerId))
+                },
+                onNavigateToKeywordSearch = { keyword, type, from, to, ledgerId ->
+                    navController.navigate(
+                        Screen.Search.createRoute(
+                            categoryId = -1L,
+                            type = type,
+                            from = from,
+                            to = to,
+                            ledgerId = ledgerId,
+                            keyword = keyword
+                        )
+                    )
                 }
             )
         }
@@ -186,9 +199,14 @@ fun AppNav(
                 navArgument("type") { type = NavType.IntType; defaultValue = -1 },
                 navArgument("from") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("to") { type = NavType.LongType; defaultValue = -1L },
-                navArgument("ledgerId") { type = NavType.LongType; defaultValue = -1L }
+                navArgument("ledgerId") { type = NavType.LongType; defaultValue = -1L },
+                navArgument("keyword") { type = NavType.StringType; defaultValue = "" }
             )
         ) { entry ->
+            val rawKeyword = entry.arguments?.getString("keyword").orEmpty()
+            val decodedKeyword = if (rawKeyword.isNotBlank()) {
+                runCatching { java.net.URLDecoder.decode(rawKeyword, "UTF-8") }.getOrDefault(rawKeyword)
+            } else null
             SearchScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToEditRecord = { recordId -> navController.navigate(Screen.AddRecord.createRoute(recordId)) },
@@ -196,7 +214,8 @@ fun AppNav(
                 initialType = entry.arguments?.getInt("type")?.takeIf { it >= 0 },
                 initialFrom = entry.arguments?.getLong("from")?.takeIf { it >= 0 },
                 initialTo = entry.arguments?.getLong("to")?.takeIf { it >= 0 },
-                initialLedgerId = entry.arguments?.getLong("ledgerId")?.takeIf { it >= 0 }
+                initialLedgerId = entry.arguments?.getLong("ledgerId")?.takeIf { it >= 0 },
+                initialKeyword = decodedKeyword
             )
         }
 
@@ -207,6 +226,7 @@ fun AppNav(
                 onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                 onNavigateToRecurring = { navController.navigate(Screen.RecurringBills.route) },
+                onNavigateToDurable = { navController.navigate(Screen.DurableItems.route) },
                 onNavigateToWebDavSync = { navController.navigate(Screen.WebDavSync.route) }
             )
         }
@@ -219,6 +239,12 @@ fun AppNav(
 
         composable(Screen.RecurringBills.route) {
             RecurringBillsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.DurableItems.route) {
+            DurableItemsScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

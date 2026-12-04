@@ -55,7 +55,8 @@ object SyncCrypto {
             records = dto.records.sortedBy { it.id },
             recordTags = dto.recordTags.sortedWith(compareBy({ it.recordId }, { it.tagId })),
             budgets = dto.budgets.sortedBy { it.id },
-            recurringBills = dto.recurringBills?.sortedBy { it.id }
+            recurringBills = dto.recurringBills?.sortedBy { it.id },
+            durableItems = dto.durableItems?.sortedBy { it.id }
         )
         val encoded = canonicalJson.encodeToString(normalized).toByteArray(Charsets.UTF_8)
         return sha256Hex(encoded)

@@ -32,6 +32,7 @@ object JsonBackup {
     ): BackupDto {
         val profile = userPreferences?.userProfile?.first()
         val recurring = userPreferences?.recurringBills?.first()
+        val durables = userPreferences?.durableItems?.first()
         return database.withTransaction {
             val ledgers = database.ledgerDao().getAllLedgers().first()
             val categories = database.categoryDao().getAllCategories().first()
@@ -51,7 +52,8 @@ object JsonBackup {
                 recordTags = recordTags,
                 budgets = budgets,
                 userProfile = profile,
-                recurringBills = recurring
+                recurringBills = recurring,
+                durableItems = durables
             )
         }
     }
@@ -123,6 +125,7 @@ object JsonBackup {
         if (userPreferences != null) {
             dto.userProfile?.let { userPreferences.saveUserProfile(it) }
             dto.recurringBills?.let { userPreferences.saveRecurringBills(it) }
+            dto.durableItems?.let { userPreferences.saveDurableItems(it) }
         }
     }
 

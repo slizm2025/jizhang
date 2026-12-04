@@ -89,11 +89,13 @@ class SearchViewModel(
     initialType: Int? = null,
     initialFrom: Long? = null,
     initialTo: Long? = null,
-    initialLedgerId: Long? = null
+    initialLedgerId: Long? = null,
+    initialKeyword: String? = null
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(
         SearchFilter(
+            keyword = initialKeyword?.trim().orEmpty(),
             categoryId = initialCategoryId,
             type = initialType,
             from = initialFrom,

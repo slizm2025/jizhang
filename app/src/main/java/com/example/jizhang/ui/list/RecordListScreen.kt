@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,8 +78,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.di.ServiceLocator
+import kotlinx.coroutines.launch
 import com.example.jizhang.ui.common.AnimatedAmountDisplay
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
@@ -803,12 +806,45 @@ fun RecordListScreen(
                 }
             },
             text = {
-                MoneyText(
-                    amountCents = record.amountCents,
-                    type = record.type,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MoneyText(
+                        amountCents = record.amountCents,
+                        type = record.type,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (record.type == RecordType.EXPENSE) {
+                        val copyContext = LocalContext.current
+                        val copyScope = rememberCoroutineScope()
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                                .appleClickable(role = Role.Button, pressedScale = 0.96f) {
+                                    val title = record.note.trim().ifEmpty { record.categoryName }
+                                    selectedRecordForAction = null
+                                    copyScope.launch {
+                                        ServiceLocator.durableController.addCopyFromRecord(
+                                            suggestedName = title,
+                                            amountCents = record.amountCents,
+                                            occurredAtMillis = record.occurredAt,
+                                            note = record.note
+                                        )
+                                        Toast.makeText(copyContext, "已复制「$title」到耐用品库（独立台账）", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "＋ 顺手加入耐用品库",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(

@@ -6,6 +6,7 @@ import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.durable.DurableItem
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.data.recurring.RecurringBill
 import kotlinx.serialization.Serializable
@@ -22,5 +23,6 @@ data class BackupDto(
     val recordTags: List<RecordTagEntity>,
     val budgets: List<BudgetEntity>,
     val userProfile: UserProfile? = null,
-    val recurringBills: List<RecurringBill>? = null
+    val recurringBills: List<RecurringBill>? = null,
+    val durableItems: List<DurableItem>? = null
 )

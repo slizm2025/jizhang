@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.jizhang.data.durable.DurableItem
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.sync.WebDavConfig
@@ -30,6 +31,7 @@ class UserPreferences(private val context: Context) {
         val KEY_LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val KEY_UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
         val KEY_RECURRING_BILLS_JSON = stringPreferencesKey("recurring_bills_json")
+        val KEY_DURABLE_ITEMS_JSON = stringPreferencesKey("durable_items_json")
         val KEY_WEBDAV_CONFIG_JSON = stringPreferencesKey("webdav_config_json")
         val KEY_WEBDAV_SYNC_STATE_JSON = stringPreferencesKey("webdav_sync_state_json")
 
@@ -79,6 +81,16 @@ class UserPreferences(private val context: Context) {
             emptyList()
         } else {
             runCatching { profileJson.decodeFromString<List<RecurringBill>>(raw) }
+                .getOrDefault(emptyList())
+        }
+    }
+
+    val durableItems: Flow<List<DurableItem>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_DURABLE_ITEMS_JSON]
+        if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            runCatching { profileJson.decodeFromString<List<DurableItem>>(raw) }
                 .getOrDefault(emptyList())
         }
     }
@@ -154,6 +166,13 @@ class UserPreferences(private val context: Context) {
         val serialized = profileJson.encodeToString(bills)
         context.dataStore.edit { prefs ->
             prefs[KEY_RECURRING_BILLS_JSON] = serialized
+        }
+    }
+
+    suspend fun saveDurableItems(items: List<DurableItem>) {
+        val serialized = profileJson.encodeToString(items)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DURABLE_ITEMS_JSON] = serialized
         }
     }
 

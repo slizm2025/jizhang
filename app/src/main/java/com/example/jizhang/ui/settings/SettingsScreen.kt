@@ -63,6 +63,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.backup.SnapshotItem
+import com.example.jizhang.data.durable.DurableCostCalculator
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.sync.WebDavSyncPhase
@@ -86,6 +87,7 @@ fun SettingsScreen(
     onNavigateToCategoryManage: () -> Unit,
     onNavigateToProfile: () -> Unit = {},
     onNavigateToRecurring: () -> Unit = {},
+    onNavigateToDurable: () -> Unit = {},
     onNavigateToWebDavSync: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
@@ -96,6 +98,10 @@ fun SettingsScreen(
     val recurringBills by remember { ServiceLocator.recurringController.bills }.collectAsState(initial = emptyList())
     val recurringSummary = remember(recurringBills) {
         RecurringScheduleCalculator.calculateSummary(recurringBills, LocalDate.now(DateRange.zoneId))
+    }
+    val durableItems by remember { ServiceLocator.durableController.items }.collectAsState(initial = emptyList())
+    val durableSummary = remember(durableItems) {
+        DurableCostCalculator.summarize(durableItems, LocalDate.now(DateRange.zoneId))
     }
     var showMirrorDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -310,6 +316,40 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        }
+
+                        AppleListDivider(startIndent = 70.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .appleClickable(pressedScale = 0.98f) { onNavigateToDurable() }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingIconBadge(
+                                resId = R.drawable.ic_budget_shield,
+                                bgTint = Color(0xFFFAF3E8),
+                                contentDescription = "耐用品库"
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("耐用品库", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val durableSub = if (durableSummary.activeCount > 0) {
+                                    "${durableSummary.activeCount} 件服役 · 日均 ¥${Money.formatCents(durableSummary.activeTotalDailyCostCents)}/天"
+                                } else {
+                                    "大件日均成本 · 保修与二手回血"
+                                }
+                                Text(
+                                    durableSub,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         }

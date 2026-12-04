@@ -100,7 +100,8 @@ fun SearchScreen(
     initialType: Int? = null,
     initialFrom: Long? = null,
     initialTo: Long? = null,
-    initialLedgerId: Long? = null
+    initialLedgerId: Long? = null,
+    initialKeyword: String? = null
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = object : androidx.lifecycle.ViewModelProvider.Factory {
@@ -111,7 +112,8 @@ fun SearchScreen(
                     initialType = initialType,
                     initialFrom = initialFrom,
                     initialTo = initialTo,
-                    initialLedgerId = initialLedgerId
+                    initialLedgerId = initialLedgerId,
+                    initialKeyword = initialKeyword
                 ) as T
             }
         }

@@ -3,6 +3,7 @@ package com.example.jizhang.di
 import android.content.Context
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.durable.DurableItemController
 import com.example.jizhang.data.recurring.RecurringBillController
 import com.example.jizhang.data.repo.BudgetRepo
 import com.example.jizhang.data.repo.CategoryRepo
@@ -63,6 +64,10 @@ object ServiceLocator {
             ledgerRepo = ledgerRepo,
             categoryRepo = categoryRepo
         )
+    }
+
+    val durableController: DurableItemController by lazy {
+        DurableItemController(userPreferences = userPreferences)
     }
 
     val webDavSyncController: WebDavSyncController by lazy {

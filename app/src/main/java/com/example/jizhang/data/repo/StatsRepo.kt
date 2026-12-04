@@ -21,4 +21,7 @@ class StatsRepo(private val recordDao: RecordDao) {
 
     fun getTopExpenses(from: Long, to: Long, ledgerId: Long?, limit: Int = 10): Flow<List<RecordWithCategoryAndTags>> =
         recordDao.getTopExpenses(from, to, ledgerId, limit)
+
+    fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?): Flow<List<RecordWithCategoryAndTags>> =
+        recordDao.getRecordsByRange(from, to, ledgerId)
 }

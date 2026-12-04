@@ -95,6 +95,7 @@ import java.util.Locale
 fun StatsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSearch: (Long, Int, Long, Long, Long?) -> Unit,
+    onNavigateToKeywordSearch: (String, Int, Long, Long, Long?) -> Unit = { _, _, _, _, _ -> },
     viewModel: StatsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -1394,6 +1395,26 @@ fun StatsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // 4.5 纯本地消费行为洞察（拿铁因子 / 时段画像 / 去年同比 / 高频备注）
+            val insights = uiState.behaviorInsights
+            if (uiState.selectedType == RecordType.EXPENSE && insights != null && insights.totalExpenseCount > 0) {
+                item(key = "behavior_insights") {
+                    BehaviorInsightsBlock(
+                        insights = insights,
+                        onSelectLatteThreshold = { viewModel.selectLatteThreshold(it) },
+                        onClickNoteKeyword = { kw ->
+                            onNavigateToKeywordSearch(
+                                kw,
+                                RecordType.EXPENSE,
+                                uiState.dateRangeFrom,
+                                uiState.dateRangeTo,
+                                uiState.currentLedgerId
+                            )
+                        }
+                    )
                 }
             }
 
