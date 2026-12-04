@@ -3,7 +3,9 @@ package com.example.jizhang.data.datastore
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,6 +22,10 @@ class UserPreferences(private val context: Context) {
         val KEY_CURRENT_LEDGER_ID = longPreferencesKey("current_ledger_id")
         val KEY_LAST_BACKUP_TIME = longPreferencesKey("last_backup_time")
         val KEY_USER_PROFILE_JSON = stringPreferencesKey("user_profile_json")
+        val KEY_AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
+        val KEY_IGNORED_UPDATE_VERSION_CODE = intPreferencesKey("ignored_update_version_code")
+        val KEY_LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
+        val KEY_UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
 
         private val profileJson = Json {
             ignoreUnknownKeys = true
@@ -45,6 +51,22 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    val autoCheckUpdate: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AUTO_CHECK_UPDATE] ?: true
+    }
+
+    val ignoredUpdateVersionCode: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[KEY_IGNORED_UPDATE_VERSION_CODE] ?: 0
+    }
+
+    val lastUpdateCheckTime: Flow<Long> = context.dataStore.data.map { prefs ->
+        prefs[KEY_LAST_UPDATE_CHECK_TIME] ?: 0L
+    }
+
+    val updateMirrorPrefix: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_UPDATE_MIRROR_PREFIX] ?: ""
+    }
+
     suspend fun setCurrentLedgerId(id: Long?) {
         context.dataStore.edit { prefs ->
             if (id == null) {
@@ -65,6 +87,30 @@ class UserPreferences(private val context: Context) {
         val serialized = profileJson.encodeToString(profile)
         context.dataStore.edit { prefs ->
             prefs[KEY_USER_PROFILE_JSON] = serialized
+        }
+    }
+
+    suspend fun setAutoCheckUpdate(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_CHECK_UPDATE] = enabled
+        }
+    }
+
+    suspend fun setIgnoredUpdateVersionCode(versionCode: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_IGNORED_UPDATE_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun setLastUpdateCheckTime(timeMs: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_UPDATE_CHECK_TIME] = timeMs
+        }
+    }
+
+    suspend fun setUpdateMirrorPrefix(prefix: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_UPDATE_MIRROR_PREFIX] = prefix.trim()
         }
     }
 }

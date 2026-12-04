@@ -8,6 +8,7 @@ import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.data.update.UpdateController
 
 object ServiceLocator {
     private var appContext: Context? = null
@@ -47,6 +48,10 @@ object ServiceLocator {
 
     val budgetRepo: BudgetRepo by lazy {
         BudgetRepo(database.budgetDao())
+    }
+
+    val updateController: UpdateController by lazy {
+        UpdateController(userPreferences)
     }
 
     fun init(context: Context) {

@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,6 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,10 +62,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.data.update.UpdatePhase
+import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.AppleBlue
+import com.example.jizhang.ui.update.MirrorPrefixConfigDialog
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.SalaryCalculator
@@ -73,6 +83,9 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val updateController = remember { ServiceLocator.updateController }
+    val updateState by updateController.uiState.collectAsState()
+    var showMirrorDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -411,6 +424,178 @@ fun SettingsScreen(
             }
 
             item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "应用更新（GitHub Releases）",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+
+            item {
+                AppleCard {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val isChecking = updateState.phase is UpdatePhase.Checking
+                        val isDownloading = updateState.phase is UpdatePhase.Downloading
+                        val knownRelease = updateState.latestKnownRelease
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .appleClickable(pressedScale = 0.98f) {
+                                    when (updateState.phase) {
+                                        is UpdatePhase.Downloading, is UpdatePhase.ReadyToInstall -> {
+                                            updateController.reopenDialogIfUpdateKnown()
+                                        }
+                                        is UpdatePhase.Checking -> Unit
+                                        else -> updateController.checkManually()
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFECF6F0))
+                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "检查更新",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("检查新版本", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val subtitle = when (val phase = updateState.phase) {
+                                    is UpdatePhase.Checking -> "正在从 GitHub Releases 检查更新…"
+                                    is UpdatePhase.Downloading -> "正在下载 v${phase.release.versionName}，点此查看进度"
+                                    is UpdatePhase.ReadyToInstall -> "v${phase.release.versionName} 已下载就绪，点此安装"
+                                    else -> "当前版本 v${updateState.currentVersionName} (Build ${updateState.currentVersionCode})"
+                                }
+                                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            when {
+                                isChecking || isDownloading -> {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+                                knownRelease != null -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "v${knownRelease.versionName}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = "检查",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AppleBlue
+                                    )
+                                }
+                            }
+                        }
+
+                        AppleListDivider(startIndent = 70.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFEDF5FB))
+                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudSync,
+                                    contentDescription = "自动检查更新",
+                                    tint = Color(0xFF3C7A72),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("启动时自动检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("每 6 小时静默检查一次，发现新版本自动提醒", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = updateState.autoCheckEnabled,
+                                onCheckedChange = { updateController.setAutoCheckEnabled(it) }
+                            )
+                        }
+
+                        AppleListDivider(startIndent = 70.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .appleClickable(pressedScale = 0.98f) { showMirrorDialog = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFFAF3E8))
+                                    .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Speed,
+                                    contentDescription = "下载加速镜像",
+                                    tint = Color(0xFFC98A32),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("下载加速镜像（可选）", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = updateState.mirrorPrefix.ifBlank { "未配置（直连 GitHub，可填反代前缀提速）" },
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
@@ -463,6 +648,14 @@ fun SettingsScreen(
                     Text("取消")
                 }
             }
+        )
+    }
+
+    if (showMirrorDialog) {
+        MirrorPrefixConfigDialog(
+            currentPrefix = updateState.mirrorPrefix,
+            onDismiss = { showMirrorDialog = false },
+            onSave = { updateController.setMirrorPrefix(it) }
         )
     }
 }

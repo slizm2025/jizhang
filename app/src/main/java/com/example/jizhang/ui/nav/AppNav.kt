@@ -4,12 +4,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.budget.BudgetScreen
 import com.example.jizhang.ui.category.CategoryManageScreen
 import com.example.jizhang.ui.common.ApplePageTransitions
@@ -22,6 +24,7 @@ import com.example.jizhang.ui.search.SearchScreen
 import com.example.jizhang.ui.settings.SettingsScreen
 import com.example.jizhang.ui.splash.FluidSplashScreen
 import com.example.jizhang.ui.stats.StatsScreen
+import com.example.jizhang.ui.update.AppUpdateHost
 
 @Composable
 fun AppNav(
@@ -72,6 +75,9 @@ fun AppNav(
                 fadeIn(animationSpec = tween(durationMillis = 350))
             }
         ) {
+            LaunchedEffect(Unit) {
+                ServiceLocator.updateController.maybeAutoCheckOnLaunch()
+            }
             RecordListScreen(
                 onNavigateToAddRecord = { recordId ->
                     navController.navigate(Screen.AddRecord.createRoute(recordId))
@@ -192,4 +198,7 @@ fun AppNav(
             )
         }
     }
+
+    // 全局应用内自动更新弹窗宿主
+    AppUpdateHost()
 }

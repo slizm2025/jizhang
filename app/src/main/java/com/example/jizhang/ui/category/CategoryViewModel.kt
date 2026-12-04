@@ -116,6 +116,15 @@ class CategoryViewModel(
         }
     }
 
+    fun reorderPrimaryCategories(orderedPrimaries: List<CategoryEntity>) {
+        if (orderedPrimaries.size < 2) return
+        val valid = orderedPrimaries.filter { it.parentId == null }
+        if (valid.size != orderedPrimaries.size) return
+        viewModelScope.launch {
+            categoryRepo.updateCategoryOrders(valid)
+        }
+    }
+
     suspend fun countRecordsForCategory(categoryId: Long): Int {
         return categoryRepo.countRecordsForCategory(categoryId)
     }

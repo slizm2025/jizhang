@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -75,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -91,6 +94,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -183,8 +187,13 @@ fun CategoryManageScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            isGlobalSortMode = !isGlobalSortMode
-                            if (!isGlobalSortMode) sortingParentId = null
+                            if (sortingParentId != null && !isGlobalSortMode) {
+                                sortingParentId = null
+                            } else {
+                                isGlobalSortMode = !isGlobalSortMode
+                                sortingParentId = null
+                            }
+                            dragPrompt = null
                         }
                     ) {
                         Text(
@@ -232,10 +241,10 @@ fun CategoryManageScreen(
             )
 
             Text(
-                text = if (isGlobalSortMode || sortingParentId != null) {
-                    "长按二级分类项或拖动右侧把手即可自由换位，也可点箭头微调"
-                } else {
-                    "长按任意二级分类可拖动调整顺序，轻点可编辑"
+                text = when {
+                    isGlobalSortMode -> "按住任意一级分类上下拖动即可自由排序，也可点箭头微调"
+                    sortingParentId != null -> "长按二级分类项或拖动右侧把手即可自由换位，也可点箭头微调"
+                    else -> "长按任意二级分类可拖动调整顺序，轻点可编辑"
                 },
                 fontSize = 12.sp,
                 color = if (isGlobalSortMode || sortingParentId != null) {
@@ -248,81 +257,66 @@ fun CategoryManageScreen(
 
             // 用 Box 叠放顶部浮动提示胶囊，长按起手时列表不会发生纵向跳动
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(
-                    userScrollEnabled = !isActivelyDragging,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(
-                        items = uiState.categoryTree,
-                        key = { _, group -> group.primary.id }
-                    ) { primaryIndex, group ->
-                        val isSubSorting = isGlobalSortMode || sortingParentId == group.primary.id
+                if (isGlobalSortMode) {
+                    // 点击「排序」后仅显示紧凑的一级分类列表，扩大单屏可视与拖动范围，支持直接按住拖动
+                    PrimaryCategoryReorderList(
+                        selectedType = uiState.selectedType,
+                        groups = uiState.categoryTree,
+                        onMove = { from, to -> viewModel.movePrimaryCategory(from, to) },
+                        onCommitOrder = { ordered -> viewModel.reorderPrimaryCategories(ordered) },
+                        onDragPromptChange = { dragPrompt = it },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    LazyColumn(
+                        userScrollEnabled = !isActivelyDragging,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(
+                            items = uiState.categoryTree,
+                            key = { _, group -> group.primary.id }
+                        ) { _, group ->
+                            val isSubSorting = sortingParentId == group.primary.id
 
-                        AppleCard {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                // 一级分类行
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CategoryAvatar(
-                                        categoryName = group.primary.name,
-                                        parentCategoryName = null,
-                                        fallbackEmoji = group.primary.icon,
-                                        colorArgb = group.primary.colorArgb,
-                                        size = 42.dp
-                                    )
-
-                                    Spacer(modifier = Modifier.width(12.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = group.primary.name,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = (-0.1).sp
+                            AppleCard {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    // 一级分类行
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CategoryAvatar(
+                                            categoryName = group.primary.name,
+                                            parentCategoryName = null,
+                                            fallbackEmoji = group.primary.icon,
+                                            colorArgb = group.primary.colorArgb,
+                                            size = 42.dp
                                         )
-                                        if (group.children.isNotEmpty()) {
-                                            Text(
-                                                text = "${group.children.size} 个二级分类",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
 
-                                    if (isGlobalSortMode) {
-                                        IconButton(
-                                            onClick = { viewModel.movePrimaryCategory(primaryIndex, primaryIndex - 1) },
-                                            enabled = primaryIndex > 0,
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.ArrowUpward,
-                                                contentDescription = "上移一级分类",
-                                                modifier = Modifier.size(18.dp),
-                                                tint = if (primaryIndex > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        Spacer(modifier = Modifier.width(12.dp))
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = group.primary.name,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = (-0.1).sp
                                             )
+                                            if (group.children.isNotEmpty()) {
+                                                Text(
+                                                    text = "${group.children.size} 个二级分类",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
-                                        IconButton(
-                                            onClick = { viewModel.movePrimaryCategory(primaryIndex, primaryIndex + 1) },
-                                            enabled = primaryIndex < uiState.categoryTree.lastIndex,
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.ArrowDownward,
-                                                contentDescription = "下移一级分类",
-                                                modifier = Modifier.size(18.dp),
-                                                tint = if (primaryIndex < uiState.categoryTree.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                            )
-                                        }
-                                    } else {
+
                                         if (group.children.size >= 2) {
                                             IconButton(
                                                 onClick = {
@@ -375,36 +369,36 @@ fun CategoryManageScreen(
                                             )
                                         }
                                     }
-                                }
 
-                                // 二级分类区域：普通模式支持直接长按拖动放置；排序模式为列表拖动+微调
-                                if (group.children.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    if (isSubSorting) {
-                                        SubCategoryReorderList(
-                                            parentId = group.primary.id,
-                                            parentName = group.primary.name,
-                                            children = group.children,
-                                            onMove = { from, to ->
-                                                viewModel.moveSubCategory(group.primary.id, from, to)
-                                            },
-                                            onCommitOrder = { ordered ->
-                                                viewModel.reorderSubCategories(group.primary.id, ordered)
-                                            },
-                                            onDragPromptChange = { dragPrompt = it }
-                                        )
-                                    } else {
-                                        DraggableSubCategoryFlow(
-                                            parentId = group.primary.id,
-                                            parentName = group.primary.name,
-                                            children = group.children,
-                                            onEdit = { editingCategory = it },
-                                            onRequestHide = { categoryPendingHide = it },
-                                            onCommitOrder = { ordered ->
-                                                viewModel.reorderSubCategories(group.primary.id, ordered)
-                                            },
-                                            onDragPromptChange = { dragPrompt = it }
-                                        )
+                                    // 二级分类区域：普通模式支持直接长按拖动放置；单组排序模式为列表拖动+微调
+                                    if (group.children.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        if (isSubSorting) {
+                                            SubCategoryReorderList(
+                                                parentId = group.primary.id,
+                                                parentName = group.primary.name,
+                                                children = group.children,
+                                                onMove = { from, to ->
+                                                    viewModel.moveSubCategory(group.primary.id, from, to)
+                                                },
+                                                onCommitOrder = { ordered ->
+                                                    viewModel.reorderSubCategories(group.primary.id, ordered)
+                                                },
+                                                onDragPromptChange = { dragPrompt = it }
+                                            )
+                                        } else {
+                                            DraggableSubCategoryFlow(
+                                                parentId = group.primary.id,
+                                                parentName = group.primary.name,
+                                                children = group.children,
+                                                onEdit = { editingCategory = it },
+                                                onRequestHide = { categoryPendingHide = it },
+                                                onCommitOrder = { ordered ->
+                                                    viewModel.reorderSubCategories(group.primary.id, ordered)
+                                                },
+                                                onDragPromptChange = { dragPrompt = it }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1712,6 +1706,490 @@ private fun SubCategoryReorderList(
                         modifier = Modifier.size(18.dp),
                         tint = primaryColor
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 一级分类专注排序列表（点击右上角「排序」后仅展示一级分类）：
+ * 1. 隐藏所有二级分类，单屏可同时展示十余个一级分类，大幅扩大拖动范围与视野；
+ * 2. 支持「按住任意一级分类直接上下拖动」（一屏内全行即时直拖；超出一屏时右侧把手即时直拖、整行长按直拖，且拖至上下边缘自动平滑滚动）；
+ * 3. 松手后一次性原子提交顺序至 Room，并带防抖回流守卫杜绝闪烁。
+ */
+@Composable
+private fun PrimaryCategoryReorderList(
+    selectedType: Int,
+    groups: List<PrimaryCategoryWithChildren>,
+    onMove: (fromIndex: Int, toIndex: Int) -> Unit,
+    onCommitOrder: (List<CategoryEntity>) -> Unit,
+    onDragPromptChange: (SubDragPrompt?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+
+    val workingOrder = remember(selectedType) { mutableStateListOf<PrimaryCategoryWithChildren>() }
+    val itemRects = remember(selectedType) { mutableStateMapOf<Long, DragItemRect>() }
+    var containerCoords by remember(selectedType) { mutableStateOf<LayoutCoordinates?>(null) }
+    var viewportHeightPx by remember(selectedType) { mutableFloatStateOf(0f) }
+
+    var draggingId by remember(selectedType) { mutableStateOf<Long?>(null) }
+    var pendingCommittedIds by remember(selectedType) { mutableStateOf<List<Long>?>(null) }
+    var pointerY by remember(selectedType) { mutableFloatStateOf(0f) }
+    var grabOffsetY by remember(selectedType) { mutableFloatStateOf(0f) }
+
+    val latestGroups by rememberUpdatedState(groups)
+    val latestOnCommitOrder by rememberUpdatedState(onCommitOrder)
+    val latestOnDragPromptChange by rememberUpdatedState(onDragPromptChange)
+    val latestOnMove by rememberUpdatedState(onMove)
+
+    LaunchedEffect(pendingCommittedIds) {
+        if (pendingCommittedIds != null) {
+            delay(1500L)
+            pendingCommittedIds = null
+        }
+    }
+
+    LaunchedEffect(groups, draggingId, pendingCommittedIds) {
+        if (draggingId == null) {
+            val expected = pendingCommittedIds
+            val incomingIds = groups.map { it.primary.id }
+            if (expected != null && incomingIds != expected) {
+                return@LaunchedEffect
+            }
+            if (expected != null && incomingIds == expected) {
+                pendingCommittedIds = null
+            }
+            workingOrder.clear()
+            workingOrder.addAll(groups)
+            val validIds = incomingIds.toSet()
+            itemRects.keys.retainAll(validIds)
+        }
+    }
+
+    fun startDragForId(hitId: Long, localY: Float) {
+        if (workingOrder.size < 2) return
+        val hitIndex = workingOrder.indexOfFirst { it.primary.id == hitId }
+        val hitRect = itemRects[hitId]
+        if (hitIndex == -1 || hitRect == null) return
+
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        draggingId = hitId
+        pointerY = localY
+        grabOffsetY = (localY - hitRect.top).coerceIn(0f, hitRect.height)
+        latestOnDragPromptChange(
+            SubDragPrompt(
+                categoryName = workingOrder[hitIndex].primary.name,
+                targetPosition = hitIndex + 1,
+                isDragging = true,
+                hasMoved = false
+            )
+        )
+    }
+
+    fun applyDragDelta(deltaY: Float) {
+        val activeId = draggingId ?: return
+        val maxY = containerCoords?.size?.height?.toFloat()?.coerceAtLeast(1f) ?: Float.MAX_VALUE
+        pointerY = (pointerY + deltaY).coerceIn(0f, maxY)
+
+        val curIndex = workingOrder.indexOfFirst { it.primary.id == activeId }
+        if (curIndex == -1) return
+
+        val targetIndex = SubCategoryDragHelper.findVerticalDropTargetIndex(
+            pointerY = pointerY,
+            orderedIds = workingOrder.map { it.primary.id },
+            draggingId = activeId,
+            rectMap = itemRects
+        )
+        if (targetIndex != curIndex && targetIndex in workingOrder.indices) {
+            val moved = workingOrder.removeAt(curIndex)
+            workingOrder.add(targetIndex, moved)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            latestOnDragPromptChange(
+                SubDragPrompt(
+                    categoryName = moved.primary.name,
+                    targetPosition = targetIndex + 1,
+                    isDragging = true,
+                    hasMoved = true
+                )
+            )
+        }
+    }
+
+    fun finishDrag() {
+        val activeId = draggingId ?: return
+        val finalOrder = workingOrder.toList()
+        val finalIndex = finalOrder.indexOfFirst { it.primary.id == activeId }
+        val movedName = finalOrder.getOrNull(finalIndex)?.primary?.name.orEmpty()
+        val orderChanged = finalOrder.map { it.primary.id } != latestGroups.map { it.primary.id }
+
+        if (orderChanged) {
+            pendingCommittedIds = finalOrder.map { it.primary.id }
+            draggingId = null
+            latestOnCommitOrder(finalOrder.map { it.primary })
+            latestOnDragPromptChange(
+                SubDragPrompt(
+                    categoryName = movedName,
+                    targetPosition = finalIndex + 1,
+                    isDragging = false,
+                    hasMoved = true
+                )
+            )
+        } else {
+            draggingId = null
+            latestOnDragPromptChange(null)
+        }
+    }
+
+    fun cancelDrag() {
+        draggingId = null
+        workingOrder.clear()
+        workingOrder.addAll(latestGroups)
+        latestOnDragPromptChange(null)
+    }
+
+    // 拖动靠近视口顶部或底部边缘时自动平滑滚动，确保超出一屏也能一次拖到位
+    LaunchedEffect(draggingId) {
+        if (draggingId == null) return@LaunchedEffect
+        val edgeZonePx = with(density) { 64.dp.toPx() }
+        val maxStepPerFrame = with(density) { 12.dp.toPx() }
+        while (draggingId != null) {
+            withFrameNanos {
+                // 等待下一帧同步滚动
+            }
+            if (viewportHeightPx <= 0f || scrollState.maxValue <= 0) continue
+            val viewportY = pointerY - scrollState.value
+            val scrollDelta = when {
+                viewportY < edgeZonePx && scrollState.value > 0 -> {
+                    val ratio = ((edgeZonePx - viewportY) / edgeZonePx).coerceIn(0f, 1f)
+                    -maxStepPerFrame * ratio
+                }
+                viewportY > viewportHeightPx - edgeZonePx && scrollState.value < scrollState.maxValue -> {
+                    val ratio = ((viewportY - (viewportHeightPx - edgeZonePx)) / edgeZonePx).coerceIn(0f, 1f)
+                    maxStepPerFrame * ratio
+                }
+                else -> 0f
+            }
+            if (scrollDelta != 0f) {
+                val consumed = scrollState.scrollBy(scrollDelta)
+                if (consumed != 0f) {
+                    applyDragDelta(consumed)
+                }
+            }
+        }
+    }
+
+    val liftedScale by animateFloatAsState(
+        targetValue = if (draggingId != null) 1.03f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "primaryRowLiftScale"
+    )
+
+    // 当全部一级分类可在一屏内完整显示时，整行任意位置按住即可直接拖动；
+    // 若超过一屏，整行支持长按直拖、右侧把手随时免长按直拖，兼顾列表滚动与自由拖拽。
+    val canDirectDragWholeList = scrollState.maxValue == 0
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { viewportHeightPx = it.height.toFloat() }
+            .verticalScroll(scrollState, enabled = draggingId == null)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 48.dp)
+                .onGloballyPositioned { containerCoords = it }
+                .pointerInput(selectedType, canDirectDragWholeList) {
+                    if (canDirectDragWholeList) {
+                        detectVerticalDragGestures(
+                            onDragStart = { downOffset ->
+                                val hitId = SubCategoryDragHelper.hitTestItemId(
+                                    x = downOffset.x,
+                                    y = downOffset.y,
+                                    rects = itemRects.values
+                                ) ?: return@detectVerticalDragGestures
+                                startDragForId(hitId, downOffset.y)
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (draggingId == null) return@detectVerticalDragGestures
+                                change.consume()
+                                applyDragDelta(dragAmount)
+                            },
+                            onDragEnd = { finishDrag() },
+                            onDragCancel = { cancelDrag() }
+                        )
+                    } else {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { downOffset ->
+                                val hitId = SubCategoryDragHelper.hitTestItemId(
+                                    x = downOffset.x,
+                                    y = downOffset.y,
+                                    rects = itemRects.values
+                                ) ?: return@detectDragGesturesAfterLongPress
+                                startDragForId(hitId, downOffset.y)
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (draggingId == null) return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                applyDragDelta(dragAmount.y)
+                            },
+                            onDragEnd = { finishDrag() },
+                            onDragCancel = { cancelDrag() }
+                        )
+                    }
+                }
+        ) {
+            AppleCard {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    workingOrder.forEachIndexed { index, group ->
+                        key(group.primary.id) {
+                            val isBeingDragged = draggingId == group.primary.id
+                            val dashStrokePx = with(density) { 1.3.dp.toPx() }
+                            val cornerPx = with(density) { 12.dp.toPx() }
+                            var handleCoords by remember(group.primary.id) { mutableStateOf<LayoutCoordinates?>(null) }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        val parent = containerCoords
+                                        if (parent != null && parent.isAttached && coords.isAttached) {
+                                            val box = parent.localBoundingBoxOf(coords, clipBounds = false)
+                                            itemRects[group.primary.id] = DragItemRect(
+                                                id = group.primary.id,
+                                                left = box.left,
+                                                top = box.top,
+                                                right = box.right,
+                                                bottom = box.bottom
+                                            )
+                                        }
+                                    }
+                                    .background(
+                                        if (isBeingDragged) primaryColor.copy(alpha = 0.08f) else Color.Transparent
+                                    )
+                                    .drawBehind {
+                                        if (isBeingDragged) {
+                                            drawRoundRect(
+                                                color = primaryColor.copy(alpha = 0.55f),
+                                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                                style = Stroke(
+                                                    width = dashStrokePx,
+                                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                                                )
+                                            )
+                                        }
+                                    }
+                                    .alpha(if (isBeingDragged) 0.22f else 1f)
+                                    .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // 序号圆标
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${index + 1}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                CategoryAvatar(
+                                    categoryName = group.primary.name,
+                                    parentCategoryName = null,
+                                    fallbackEmoji = group.primary.icon,
+                                    colorArgb = group.primary.colorArgb,
+                                    size = 34.dp
+                                )
+
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = group.primary.name,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (group.children.isNotEmpty()) {
+                                        Text(
+                                            text = "${group.children.size} 个二级分类",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // 上下微调按钮
+                                IconButton(
+                                    onClick = { latestOnMove(index, index - 1) },
+                                    enabled = index > 0 && draggingId == null,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowUpward,
+                                        contentDescription = "上移 ${group.primary.name}",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (index > 0) primaryColor else MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { latestOnMove(index, index + 1) },
+                                    enabled = index < workingOrder.lastIndex && draggingId == null,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowDownward,
+                                        contentDescription = "下移 ${group.primary.name}",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (index < workingOrder.lastIndex) primaryColor else MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+
+                                // 右侧拖动把手（无论是否超出一屏，按住立即拖动无需等待长按）
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 44.dp, height = 38.dp)
+                                        .onGloballyPositioned { handleCoords = it }
+                                        .pointerInput(selectedType, group.primary.id) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = { downOffset ->
+                                                    val localY = run {
+                                                        val p = containerCoords
+                                                        val h = handleCoords
+                                                        if (p != null && h != null && p.isAttached && h.isAttached) {
+                                                            p.localPositionOf(h, downOffset).y
+                                                        } else {
+                                                            itemRects[group.primary.id]?.centerY ?: 0f
+                                                        }
+                                                    }
+                                                    startDragForId(group.primary.id, localY)
+                                                },
+                                                onVerticalDrag = { change, dragAmount ->
+                                                    if (draggingId == null) return@detectVerticalDragGestures
+                                                    change.consume()
+                                                    applyDragDelta(dragAmount)
+                                                },
+                                                onDragEnd = { finishDrag() },
+                                                onDragCancel = { cancelDrag() }
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.DragHandle,
+                                        contentDescription = "按住拖动调整 ${group.primary.name} 顺序",
+                                        modifier = Modifier.size(20.dp),
+                                        tint = primaryColor.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+
+                            if (index < workingOrder.lastIndex) {
+                                AppleListDivider(startIndent = 46.dp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 随手指悬浮移动的一级分类浮起卡片
+            val activeId = draggingId
+            if (activeId != null) {
+                val activeIndex = workingOrder.indexOfFirst { it.primary.id == activeId }
+                val activeGroup = workingOrder.getOrNull(activeIndex)
+                if (activeGroup != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset { IntOffset(0, (pointerY - grabOffsetY).roundToInt()) }
+                            .zIndex(20f)
+                            .graphicsLayer {
+                                scaleX = liftedScale
+                                scaleY = liftedScale
+                            }
+                            .shadow(12.dp, RoundedCornerShape(14.dp), ambientColor = primaryColor.copy(alpha = 0.28f))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(surfaceColor)
+                            .border(1.6.dp, primaryColor, RoundedCornerShape(14.dp))
+                            .padding(start = 14.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${activeIndex + 1}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        CategoryAvatar(
+                            categoryName = activeGroup.primary.name,
+                            parentCategoryName = null,
+                            fallbackEmoji = activeGroup.primary.icon,
+                            colorArgb = activeGroup.primary.colorArgb,
+                            size = 34.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeGroup.primary.name,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (activeGroup.children.isNotEmpty()) {
+                                Text(
+                                    text = "${activeGroup.children.size} 个二级分类",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Text(
+                            text = "松手放置",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = primaryColor
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            Icons.Default.DragHandle,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = primaryColor
+                        )
+                    }
                 }
             }
         }
