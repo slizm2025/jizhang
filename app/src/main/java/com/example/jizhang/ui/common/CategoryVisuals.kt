@@ -161,6 +161,26 @@ object CuteIconCatalog {
         CuteIconEntry("art:car_fine", "违章", "宠育车", R.drawable.ic_sub_car_fine, bgCoral),
         CuteIconEntry("art:car_wash", "洗车", "宠育车", R.drawable.ic_sub_car_wash, bgMint),
 
+        // ===== AI / VPS 云服务 =====
+        CuteIconEntry("art:ai", "AI", "AI / VPS", R.drawable.ic_art_ai, bgMint),
+        CuteIconEntry("art:ai_gemini", "Gemini", "AI / VPS", R.drawable.ic_sub_ai_gemini, bgLav),
+        CuteIconEntry("art:ai_deepseek", "DeepSeek", "AI / VPS", R.drawable.ic_sub_ai_deepseek, bgSky),
+        CuteIconEntry("art:ai_claude", "Claude", "AI / VPS", R.drawable.ic_sub_ai_claude, bgCoral),
+        CuteIconEntry("art:ai_gpt", "GPT", "AI / VPS", R.drawable.ic_sub_ai_gpt, bgMint),
+        CuteIconEntry("art:ai_relay", "中转站", "AI / VPS", R.drawable.ic_sub_ai_relay, bgWarm),
+        CuteIconEntry("art:ai_grok", "Grok", "AI / VPS", R.drawable.ic_sub_ai_grok, bgCream),
+        CuteIconEntry("art:ai_cursor", "AI编程", "AI / VPS", R.drawable.ic_sub_ai_cursor, bgSky),
+        CuteIconEntry("art:ai_drawing", "AI绘图", "AI / VPS", R.drawable.ic_sub_ai_drawing, bgCoral),
+        CuteIconEntry("art:vps", "VPS", "AI / VPS", R.drawable.ic_art_vps, bgMint),
+        CuteIconEntry("art:vps_cloud", "云主机", "AI / VPS", R.drawable.ic_sub_vps_cloud, bgSky),
+        CuteIconEntry("art:vps_nat", "NAT", "AI / VPS", R.drawable.ic_sub_vps_nat, bgMint),
+        CuteIconEntry("art:vps_domain", "域名", "AI / VPS", R.drawable.ic_sub_vps_domain, bgSky),
+        CuteIconEntry("art:vps_cdn", "CDN流量", "AI / VPS", R.drawable.ic_sub_vps_cdn, bgSky),
+        CuteIconEntry("art:vps_storage", "云存储", "AI / VPS", R.drawable.ic_sub_vps_storage, bgWarm),
+        CuteIconEntry("art:vps_proxy", "节点专线", "AI / VPS", R.drawable.ic_sub_vps_proxy, bgSky),
+        CuteIconEntry("art:vps_db", "数据库", "AI / VPS", R.drawable.ic_sub_vps_db, bgSky),
+        CuteIconEntry("art:vps_ssl", "安全证书", "AI / VPS", R.drawable.ic_sub_vps_ssl, bgMint),
+
         // ===== 收入 / 账本 / 其他 =====
         CuteIconEntry("art:income", "收入", "收入账本", R.drawable.ic_art_income, bgMint),
         CuteIconEntry("art:salary", "工资", "收入账本", R.drawable.ic_sub_salary, bgMint),
@@ -180,7 +200,7 @@ object CuteIconCatalog {
     )
 
     val groups: List<String> = listOf(
-        "全部", "饮食", "出行", "购物", "居家", "医疗", "娱乐", "社交", "学习", "宠育车", "收入账本", "Emoji"
+        "全部", "AI / VPS", "饮食", "出行", "购物", "居家", "医疗", "娱乐", "社交", "学习", "宠育车", "收入账本", "Emoji"
     )
 
     private val byKey: Map<String, CuteIconEntry> = allEntries.associateBy { it.key }
@@ -378,6 +398,34 @@ object CuteIconCatalog {
         "违章" to "art:car_fine",
         "洗车" to "art:car_wash",
 
+        // AI / VPS
+        "AI" to "art:ai",
+        "Gemini" to "art:ai_gemini",
+        "DeepSeek" to "art:ai_deepseek",
+        "Claude" to "art:ai_claude",
+        "GPT" to "art:ai_gpt",
+        "ChatGPT" to "art:ai_gpt",
+        "OpenAI" to "art:ai_gpt",
+        "中转站" to "art:ai_relay",
+        "API中转" to "art:ai_relay",
+        "Grok" to "art:ai_grok",
+        "AI编程" to "art:ai_cursor",
+        "Cursor" to "art:ai_cursor",
+        "AI绘图" to "art:ai_drawing",
+        "VPS" to "art:vps",
+        "云主机" to "art:vps_cloud",
+        "云服务器" to "art:vps_cloud",
+        "NAT" to "art:vps_nat",
+        "域名" to "art:vps_domain",
+        "CDN" to "art:vps_cdn",
+        "CDN流量" to "art:vps_cdn",
+        "云存储" to "art:vps_storage",
+        "对象存储" to "art:vps_storage",
+        "网盘" to "art:vps_storage",
+        "节点专线" to "art:vps_proxy",
+        "数据库" to "art:vps_db",
+        "安全证书" to "art:vps_ssl",
+
         // 收入与其他
         "其他支出" to "art:misc",
         "工资" to "art:salary",
@@ -392,26 +440,47 @@ object CuteIconCatalog {
         "其他收入" to "art:misc"
     )
 
-    private fun matchByKeyword(name: String): String? = when {
-        name.contains("奶茶") || name.contains("咖啡") || name.contains("拿铁") || name.contains("美式") || name.contains("瑞幸") -> "art:coffee_tea"
-        name.contains("水果") || name.contains("零食") -> "art:fruit_snack"
-        name.contains("夜宵") || name.contains("烧烤") -> "art:bbq_night"
-        name.contains("火锅") -> "art:hotpot"
-        name.contains("甜点") || name.contains("蛋糕") || name.contains("面包") -> "art:bread_dessert"
-        name.contains("快递") || name.contains("邮费") -> "art:express"
-        name.contains("理发") || name.contains("剪头") -> "art:haircut"
-        name.contains("充电") -> "art:ev_charge"
-        name.contains("洗车") -> "art:car_wash"
-        name.contains("酒店") || name.contains("民宿") -> "art:hotel"
-        name.contains("家政") || name.contains("保洁") -> "art:housekeeping"
-        name.contains("绿植") || name.contains("鲜花") -> "art:plant"
-        name.contains("眼镜") -> "art:glasses"
-        name.contains("约会") || name.contains("恋爱") -> "art:dating"
-        name.contains("文具") || name.contains("办公") -> "art:stationery"
-        name.contains("打印") -> "art:print"
-        name.contains("奖学金") -> "art:scholarship"
-        name.contains("生活费") -> "art:allowance"
-        else -> null
+    private fun matchByKeyword(name: String): String? {
+        val lower = name.lowercase()
+        return when {
+            lower.contains("gemini") -> "art:ai_gemini"
+            lower.contains("deepseek") -> "art:ai_deepseek"
+            lower.contains("claude") || lower.contains("anthropic") -> "art:ai_claude"
+            lower.contains("gpt") || lower.contains("openai") -> "art:ai_gpt"
+            lower.contains("grok") || lower.contains("xai") -> "art:ai_grok"
+            lower.contains("cursor") || lower.contains("copilot") || name.contains("编程") -> "art:ai_cursor"
+            name.contains("中转") || lower.contains("relay") || lower.contains("api") -> "art:ai_relay"
+            name.contains("绘图") || lower.contains("midjourney") -> "art:ai_drawing"
+            lower == "ai" || lower.contains("人工智能") || lower.contains("大模型") -> "art:ai"
+            lower.contains("nat") || name.contains("小鸡") -> "art:vps_nat"
+            name.contains("云主机") || name.contains("云服务器") || lower.contains("ecs") || lower.contains("ec2") -> "art:vps_cloud"
+            name.contains("域名") || lower.contains("dns") || lower.contains("domain") -> "art:vps_domain"
+            lower.contains("cdn") || name.contains("流量包") -> "art:vps_cdn"
+            name.contains("网盘") || name.contains("存储") || lower.contains("oss") || lower.contains("s3") || lower.contains("r2") -> "art:vps_storage"
+            name.contains("节点") || name.contains("专线") || name.contains("机场") || lower.contains("proxy") -> "art:vps_proxy"
+            name.contains("数据库") || lower.contains("mysql") || lower.contains("postgres") || lower.contains("redis") -> "art:vps_db"
+            lower.contains("ssl") || name.contains("证书") -> "art:vps_ssl"
+            lower.contains("vps") || name.contains("服务器") -> "art:vps"
+            name.contains("奶茶") || name.contains("咖啡") || name.contains("拿铁") || name.contains("美式") || name.contains("瑞幸") -> "art:coffee_tea"
+            name.contains("水果") || name.contains("零食") -> "art:fruit_snack"
+            name.contains("夜宵") || name.contains("烧烤") -> "art:bbq_night"
+            name.contains("火锅") -> "art:hotpot"
+            name.contains("甜点") || name.contains("蛋糕") || name.contains("面包") -> "art:bread_dessert"
+            name.contains("快递") || name.contains("邮费") -> "art:express"
+            name.contains("理发") || name.contains("剪头") -> "art:haircut"
+            name.contains("充电") -> "art:ev_charge"
+            name.contains("洗车") -> "art:car_wash"
+            name.contains("酒店") || name.contains("民宿") -> "art:hotel"
+            name.contains("家政") || name.contains("保洁") -> "art:housekeeping"
+            name.contains("绿植") || name.contains("鲜花") -> "art:plant"
+            name.contains("眼镜") -> "art:glasses"
+            name.contains("约会") || name.contains("恋爱") -> "art:dating"
+            name.contains("文具") || name.contains("办公") -> "art:stationery"
+            name.contains("打印") -> "art:print"
+            name.contains("奖学金") -> "art:scholarship"
+            name.contains("生活费") -> "art:allowance"
+            else -> null
+        }
     }
 }
 

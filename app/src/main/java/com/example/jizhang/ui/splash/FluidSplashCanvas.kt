@@ -1,11 +1,8 @@
 package com.example.jizhang.ui.splash
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,53 +11,102 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
-import com.example.jizhang.ui.theme.IncomeGreen
-import kotlinx.coroutines.delay
+import com.example.jizhang.ui.common.LocalReducedMotion
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-data class RippleParticle(
+private data class RippleParticle(
     val id: Long,
     val x: Float,
     val y: Float,
-    val color: Color,
-    val maxRadius: Float = 180f,
+    val maxRadius: Float,
     var progress: Float = 0f
 )
 
-data class LiquidBlob(
-    val id: Long,
+private class InterfaceBubble(
     var xRatio: Float,
-    var yRatio: Float,
-    val radius: Float,
-    val speedX: Float,
-    val speedY: Float,
-    val isUpperIncome: Boolean,
-    val alpha: Float
+    var yOffsetDp: Float,
+    val radiusDp: Float,
+    val speed: Float,
+    val driftPhase: Float,
+    val driftAmpDp: Float,
+    val goingUp: Boolean,
+    var life: Float
 )
 
-// 浅黄暖茶流体色（Warm Honey Tea / Amber）
-private val FluidYellowLight = Color(0xFFF0CB65)
-private val FluidYellowDeep = Color(0xFFDE9F35)
-private val FluidGreenLight = Color(0xFF48A868)
+// =========================================================================
+// 柔和清茶 × 浅蜜暖阳配色（素雅、通透、轻盈不暗沉）
+// =========================================================================
+// 上部水域：晨雾清茶青（Soft Celadon Jade）
+private val SoftJadeTop = Color(0xFF549D77)
+private val SoftJadeMid = Color(0xFF6FB48E)
+private val SoftJadeNear = Color(0xFF8ECAA7)
+private val SoftJadeGlow = Color(0xFFD9F4E4)
+
+// 下部水域：浅蜜暖阳茶汤（Soft Warm Honey Tea）
+private val SoftHoneyEdge = Color(0xFFF6DB94)
+private val SoftHoneyMid = Color(0xFFECC56E)
+private val SoftHoneyLow = Color(0xFFE2B459)
+private val SoftHoneyBottom = Color(0xFFD7A348)
+private val SoftHoneyGlow = Color(0xFFFFF2CC)
+
+// 交界融合光学色（珍珠微光 & 玉青潜流 & 浅蜜潜浪）
+private val InterfaceMist = Color(0xFFFDF4D9)
+private val SubAmberTop = Color(0xFFF9E4AA)
+private val SubAmberBottom = Color(0xFFEAC169)
+private val JadeCounterTop = Color(0xFF74BC95)
+private val JadeCounterMid = Color(0xFFAED7B8)
+private val PearlRimBright = Color(0xFFFFFEF7)
+private val PearlRimSoft = Color(0xFFFFF8E3)
+
+private const val WAVE_NODES = 64
+private const val WAVE_TENSION = 0.022f
+private const val WAVE_DAMPING = 0.968f
+private const val WAVE_SPREAD = 0.22f
 
 /**
- * 意识流全屏生动液态动力学场 (Dynamic Liquid Field)
- * 1. 【全屏涌动对流】：顶部青绿流体、底部浅黄流体内部均带有纵横交错的多重流线波浪、漂浮光斑与向上升腾的微光气泡。
- * 2. 【多层游动光斑】：18 个高显度半透明液态能量气泡在水体内自主游动，具有真实的有机浮力与碰撞边界感。
- * 3. 【多层纵深波浪流】：顶部具有悬垂水帘波浪、底部具有多层翻涌流线，交界处呈有机高光液化。
+ * 计算与布局共享的有效支出水位比例（保证两片水域皆留有优雅呼吸空间）。
+ */
+internal fun computeEffectiveExpenseRatio(incomeRatio: Float, expenseRatio: Float): Float {
+    return when {
+        incomeRatio == 0f && expenseRatio == 0f -> 0.50f
+        else -> expenseRatio.coerceIn(0.33f, 0.67f)
+    }
+}
+
+/**
+ * 素雅双流体动力学画布 (Soft Dual-Fluid Interface Field)
+ *
+ * 1. 【柔和清雅双色场】：晨雾玉青与浅蜜暖阳温柔过渡，去除发白浑浊的光斑与大白核圆球。
+ * 2. 【64 节点浅水弹簧波场】：点击或拖拽水面时，波能从触点向左右真实传导、反射并阻尼衰减，
+ *    叠加三重非公倍数频率自然缓波，呈现丝绸般的柔和律动。
+ * 3. 【三明治双液交界光学】：
+ *    - 后层柔焦玉金交融雾带，消除色块硬切；
+ *    - 中层下方浅蜜潜浪 + 裁剪叠加的上方玉青折射回流，呈现双液交织的琉璃叠影；
+ *    - 前层流动珍珠表面张力丝线（Specular Meniscus Rim），赋予水面清透湿润质感；
+ *    - 交界窄带内轻盈生灭的微光灵泡，克制而富于生机。
  */
 @Composable
 fun FluidSplashCanvas(
@@ -69,348 +115,472 @@ fun FluidSplashCanvas(
     modifier: Modifier = Modifier,
     onWaterClick: ((Offset) -> Unit)? = null
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "LiquidFieldTransition")
+    val isReducedMotion = LocalReducedMotion.current
 
-    // 主波浪流动相位
-    val wavePhase1 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+    // 水位随数据平滑过渡
+    val targetExpRatio = computeEffectiveExpenseRatio(incomeRatio, expenseRatio)
+    val animatedExpRatio by animateFloatAsState(
+        targetValue = targetExpRatio,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 120f
         ),
-        label = "WavePhase1"
+        label = "WaterLevelSpring"
     )
 
-    // 次级对流与内部水流涡旋相位
-    val wavePhase2 by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "WavePhase2"
-    )
+    // 1D 浅水波弹簧节点状态（预分配数组避免每帧 GC）
+    val waveDisp = remember { FloatArray(WAVE_NODES) }
+    val waveVel = remember { FloatArray(WAVE_NODES) }
+    val waveDelta = remember { FloatArray(WAVE_NODES) }
 
-    // 内部能量脉动 (呼吸缩放)
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "Pulse"
-    )
+    // 复用采样点与 Path，零分配渲染
+    val mainX = remember { FloatArray(WAVE_NODES) }
+    val mainY = remember { FloatArray(WAVE_NODES) }
+    val upperCounterY = remember { FloatArray(WAVE_NODES) }
+    val lowerSubY = remember { FloatArray(WAVE_NODES) }
 
-    // 手指扰动偏移
-    var touchWaveOffset by remember { mutableFloatStateOf(0f) }
+    val mainWavePath = remember { Path() }
+    val mainLinePath = remember { Path() }
+    val lowerSubPath = remember { Path() }
+    val lowerSubLinePath = remember { Path() }
+    val upperCounterPath = remember { Path() }
 
-    // 触控涟漪
-    val ripples = remember { mutableStateListOf<RippleParticle>() }
-
-    // 内部流体能量光团（游走的有机水滴与光泡）
-    val liquidBlobs = remember {
-        mutableStateListOf<LiquidBlob>().apply {
-            repeat(18) { i ->
-                val isUpper = i < 9
-                add(
-                    LiquidBlob(
-                        id = i.toLong(),
-                        xRatio = 0.1f + (i % 5) * 0.2f + Random.nextFloat() * 0.06f,
-                        yRatio = if (isUpper) 0.08f + ((i % 4) * 0.08f) else 0.62f + (((i - 9) % 4) * 0.08f),
-                        radius = Random.nextFloat() * 45f + 35f,
-                        speedX = Random.nextFloat() * 1.5f + 0.8f,
-                        speedY = Random.nextFloat() * 1.8f + 1.0f,
-                        isUpperIncome = isUpper,
-                        alpha = Random.nextFloat() * 0.28f + 0.18f
-                    )
-                )
-            }
+    // 交界微光灵泡（仅在波浪交界上下窄带优雅生灭）
+    val microBubbles = remember {
+        List(14) { i ->
+            InterfaceBubble(
+                xRatio = 0.08f + Random.nextFloat() * 0.84f,
+                yOffsetDp = (Random.nextFloat() - 0.5f) * 44f,
+                radiusDp = 1.8f + Random.nextFloat() * 2.6f,
+                speed = 0.14f + Random.nextFloat() * 0.20f,
+                driftPhase = Random.nextFloat() * (2f * PI.toFloat()),
+                driftAmpDp = 5f + Random.nextFloat() * 7f,
+                goingUp = i % 2 == 0,
+                life = Random.nextFloat()
+            )
         }
     }
 
-    LaunchedEffect(Unit) {
+    // 触控柔和涟漪
+    val ripples = remember { mutableStateListOf<RippleParticle>() }
+
+    // 帧时钟（驱动 60~120fps 同步动画与物理步进）
+    var frameTickNanos by remember { mutableLongStateOf(0L) }
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+    val latestExpRatio by rememberUpdatedState(animatedExpRatio)
+
+    fun injectWaveImpulse(normX: Float, strengthPx: Float, spreadNodes: Int = 7) {
+        if (isReducedMotion) return
+        val center = (normX.coerceIn(0f, 1f) * (WAVE_NODES - 1)).roundToInt()
+        val start = max(0, center - spreadNodes)
+        val end = min(WAVE_NODES - 1, center + spreadNodes)
+        for (i in start..end) {
+            val dist = (i - center).toFloat() / spreadNodes.toFloat()
+            val falloff = cos(dist * (PI.toFloat() * 0.5f))
+            waveVel[i] += strengthPx * falloff * falloff
+        }
+    }
+
+    // 与屏幕刷新率同步的物理与时间循环
+    LaunchedEffect(isReducedMotion) {
+        if (isReducedMotion) return@LaunchedEffect
+        var lastNanos = 0L
         while (true) {
-            // 涟漪物理演进
-            val iterator = ripples.iterator()
-            while (iterator.hasNext()) {
-                val ripple = iterator.next()
-                ripple.progress += 0.035f
-                if (ripple.progress >= 1f) {
-                    iterator.remove()
+            withFrameNanos { nowNanos ->
+                val dtSec = if (lastNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.004f, 0.033f)
                 }
+                lastNanos = nowNanos
+                elapsedSec += dtSec
+
+                // 以 60Hz 为基准做时间比例缩放，保证 60/90/120Hz 物理手感一致
+                val stepScale = (dtSec * 60f).coerceIn(0.5f, 1.8f)
+
+                // 1. 弹簧阻尼更新
+                for (i in 0 until WAVE_NODES) {
+                    val accel = -WAVE_TENSION * waveDisp[i] * stepScale
+                    waveVel[i] = (waveVel[i] + accel) * WAVE_DAMPING.pow(stepScale)
+                    waveDisp[i] = (waveDisp[i] + waveVel[i] * stepScale).coerceIn(-120f, 120f)
+                }
+                // 2. 邻域波能传播（2 遍迭代产生柔和丝滑扩散）
+                repeat(2) {
+                    for (i in 0 until WAVE_NODES) {
+                        var d = 0f
+                        if (i > 0) d += WAVE_SPREAD * (waveDisp[i - 1] - waveDisp[i])
+                        if (i < WAVE_NODES - 1) d += WAVE_SPREAD * (waveDisp[i + 1] - waveDisp[i])
+                        waveDelta[i] = d * stepScale
+                    }
+                    for (i in 0 until WAVE_NODES) {
+                        waveVel[i] += waveDelta[i]
+                        waveDisp[i] += waveDelta[i] * 0.48f
+                    }
+                }
+
+                // 3. 交界微泡演进
+                for (b in microBubbles) {
+                    b.life += dtSec * b.speed * 0.72f
+                    if (b.life >= 1f) {
+                        b.life = 0f
+                        b.xRatio = 0.08f + Random.nextFloat() * 0.84f
+                        b.yOffsetDp = if (b.goingUp) {
+                            10f + Random.nextFloat() * 18f
+                        } else {
+                            -(10f + Random.nextFloat() * 18f)
+                        }
+                    }
+                }
+
+                // 4. 触控涟漪演进
+                for (i in ripples.lastIndex downTo 0) {
+                    val rp = ripples[i]
+                    rp.progress += dtSec * 1.15f
+                    if (rp.progress >= 1f) {
+                        ripples.removeAt(i)
+                    }
+                }
+
+                frameTickNanos = nowNanos
             }
-            delay(16)
         }
     }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(isReducedMotion) {
                 detectTapGestures(
                     onTap = { offset ->
-                        val isUpper = offset.y < size.height * 0.5f
-                        val rippleColor = if (isUpper) FluidGreenLight else FluidYellowLight
-                        ripples.add(
-                            RippleParticle(
-                                id = System.currentTimeMillis(),
-                                x = offset.x,
-                                y = offset.y,
-                                color = rippleColor
+                        val waterY = size.height * (1f - latestExpRatio)
+                        val normX = if (size.width > 0) offset.x / size.width.toFloat() else 0.5f
+                        val impulse = (if (offset.y < waterY) 1f else -1f) * (10f * density)
+                        injectWaveImpulse(normX, impulse, spreadNodes = 7)
+
+                        if (!isReducedMotion) {
+                            ripples.add(
+                                RippleParticle(
+                                    id = System.nanoTime(),
+                                    x = offset.x,
+                                    y = offset.y,
+                                    maxRadius = 72f * density
+                                )
                             )
-                        )
-                        touchWaveOffset = 30f
+                        }
                         onWaterClick?.invoke(offset)
                     }
                 )
             }
-            .pointerInput(Unit) {
+            .pointerInput(isReducedMotion) {
                 detectDragGestures(
-                    onDragStart = { touchWaveOffset = 28f },
-                    onDrag = { _, dragAmount ->
-                        touchWaveOffset = (touchWaveOffset + dragAmount.y * 0.18f).coerceIn(-45f, 45f)
-                    },
-                    onDragEnd = { touchWaveOffset = 0f },
-                    onDragCancel = { touchWaveOffset = 0f }
+                    onDrag = { change, dragAmount ->
+                        val normX = if (size.width > 0) change.position.x / size.width.toFloat() else 0.5f
+                        val impulse = (dragAmount.y * 0.36f).coerceIn(-9f * density, 9f * density)
+                        injectWaveImpulse(normX, impulse, spreadNodes = 6)
+                    }
                 )
             }
     ) {
+        // 读取帧状态触发重绘
+        @Suppress("UNUSED_VARIABLE")
+        val tick = frameTickNanos
+
         val width = size.width
         val height = size.height
+        if (width <= 0f || height <= 0f) return@Canvas
 
-        val effectiveExpRatio = when {
-            incomeRatio == 0f && expenseRatio == 0f -> 0.5f
-            else -> expenseRatio.coerceIn(0.08f, 0.92f)
-        }
-        val targetWaterY = height * (1f - effectiveExpRatio)
+        val dp = density
+        val t = elapsedSec
+        val waterY = height * (1f - animatedExpRatio)
 
-        // 1. 【顶部青绿流体全域动态底色】：随着时间有柔和的明暗光律流动
+        // -----------------------------------------------------------------
+        // 1. 上部水域：柔和晨雾清茶底色 + 极轻盈流动光晕
+        // -----------------------------------------------------------------
         drawRect(
-            brush = Brush.verticalGradient(
+            brush = Brush.linearGradient(
+                colors = listOf(SoftJadeTop, SoftJadeMid, SoftJadeNear),
+                start = Offset(0f, 0f),
+                end = Offset(width * 0.25f, waterY + 60f * dp)
+            )
+        )
+
+        val upperDriftX = width * (0.5f + 0.16f * sin(t * 0.35f))
+        val upperGlowCenter = Offset(upperDriftX, waterY * 0.44f)
+        drawCircle(
+            brush = Brush.radialGradient(
                 colors = listOf(
-                    IncomeGreen.copy(alpha = 0.92f),
-                    FluidGreenLight.copy(alpha = 0.65f),
+                    SoftJadeGlow.copy(alpha = 0.20f),
+                    SoftJadeNear.copy(alpha = 0.06f),
                     Color.Transparent
                 ),
-                startY = 0f,
-                endY = targetWaterY + 140f
-            )
+                center = upperGlowCenter,
+                radius = width * 0.72f
+            ),
+            radius = width * 0.72f,
+            center = upperGlowCenter
         )
 
-        // 2. 【顶部青绿水帘波浪（上方也在生动起伏流动）】：
-        val topWavePath = Path().apply {
-            moveTo(0f, 0f)
-            val topWaveY = targetWaterY * 0.45f
-            lineTo(0f, topWaveY)
-            var x = 0f
-            while (x <= width) {
-                val rel = x / (width * 0.8f)
-                val y = topWaveY + 18f * sin(2f * PI.toFloat() * rel + wavePhase1 * 1.2f)
-                lineTo(x, y)
-                x += 12f
-            }
-            lineTo(width, 0f)
-            close()
+        // -----------------------------------------------------------------
+        // 计算 64 节点三层有机波形（复合谐波 + 真实弹簧位移）
+        // -----------------------------------------------------------------
+        val twoPi = (2.0 * PI).toFloat()
+        for (i in 0 until WAVE_NODES) {
+            val nx = i.toFloat() / (WAVE_NODES - 1).toFloat()
+            val x = nx * width
+            val phys = waveDisp[i]
+
+            val mainHarmonic =
+                sin(nx * twoPi * 1.05f + t * 1.02f) * (10.5f * dp) +
+                    sin(nx * twoPi * 1.85f - t * 0.70f + 1.2f) * (4.6f * dp) +
+                    cos(nx * twoPi * 2.95f + t * 1.40f) * (1.9f * dp)
+
+            val upperCounterHarmonic =
+                sin(nx * twoPi * 0.90f - t * 0.82f + 0.8f) * (12.0f * dp) +
+                    cos(nx * twoPi * 1.65f + t * 0.56f) * (4.8f * dp)
+
+            val lowerSubHarmonic =
+                sin(nx * twoPi * 1.20f - t * 0.90f + 2.4f) * (11.5f * dp) +
+                    sin(nx * twoPi * 2.15f + t * 0.64f) * (4.0f * dp)
+
+            mainX[i] = x
+            mainY[i] = waterY + mainHarmonic + phys
+            upperCounterY[i] = waterY + upperCounterHarmonic + phys * 0.65f + 5f * dp
+            lowerSubY[i] = waterY + lowerSubHarmonic + phys * 0.80f - 2f * dp
         }
+
+        // 构造复用 Path（平滑二次贝塞尔曲线，杜绝折线锯齿）
+        buildSmoothWaveAreaPath(mainWavePath, mainX, mainY, width, height)
+        buildSmoothWaveLinePath(mainLinePath, mainX, mainY)
+        buildSmoothWaveAreaPath(lowerSubPath, mainX, lowerSubY, width, height)
+        buildSmoothWaveLinePath(lowerSubLinePath, mainX, lowerSubY)
+
+        // -----------------------------------------------------------------
+        // 2. 后层交融晕染雾带（多层羽化模拟高斯柔光，消除色块硬边界）
+        // -----------------------------------------------------------------
         drawPath(
-            path = topWavePath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    IncomeGreen.copy(alpha = 0.45f),
-                    FluidGreenLight.copy(alpha = 0.15f)
-                ),
-                startY = 0f,
-                endY = targetWaterY * 0.45f + 25f
-            )
+            path = mainLinePath,
+            color = InterfaceMist.copy(alpha = 0.14f),
+            style = Stroke(width = 42f * dp, cap = StrokeCap.Round)
         )
-
-        // 3. 【底部暖阳浅黄流体全域底色】
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    FluidYellowLight.copy(alpha = 0.60f),
-                    FluidYellowDeep.copy(alpha = 0.92f)
-                ),
-                startY = targetWaterY - 140f,
-                endY = height
-            )
-        )
-
-        // 4. 【底部浅黄深层上升波浪（下方也在生动翻涌）】：
-        val bottomWavePath = Path().apply {
-            moveTo(0f, height)
-            val bottomWaveY = targetWaterY + (height - targetWaterY) * 0.55f
-            lineTo(0f, bottomWaveY)
-            var x = 0f
-            while (x <= width) {
-                val rel = x / (width * 0.85f)
-                val y = bottomWaveY + 22f * sin(2f * PI.toFloat() * rel - wavePhase2 * 1.1f)
-                lineTo(x, y)
-                x += 12f
-            }
-            lineTo(width, height)
-            close()
-        }
         drawPath(
-            path = bottomWavePath,
+            path = mainLinePath,
+            color = InterfaceMist.copy(alpha = 0.22f),
+            style = Stroke(width = 22f * dp, cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = mainLinePath,
+            color = SoftHoneyGlow.copy(alpha = 0.24f),
+            style = Stroke(width = 10f * dp, cap = StrokeCap.Round)
+        )
+
+        // -----------------------------------------------------------------
+        // 3. 中层潜浪：下方浅蜜半透明回涌波（柔和漫入青绿水域）
+        // -----------------------------------------------------------------
+        drawPath(
+            path = lowerSubPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    FluidYellowLight.copy(alpha = 0.35f),
-                    FluidYellowDeep.copy(alpha = 0.65f)
+                    SubAmberTop.copy(alpha = 0.52f),
+                    SubAmberBottom.copy(alpha = 0.74f),
+                    SoftHoneyLow.copy(alpha = 0.86f)
                 ),
-                startY = targetWaterY + (height - targetWaterY) * 0.55f - 25f,
-                endY = height
+                startY = waterY - 26f * dp,
+                endY = waterY + 130f * dp
             )
         )
 
-        // 5. 【全屏游走的流体微粒与发光融球（Liquid Blobs）】：
-        liquidBlobs.forEach { blob ->
-            // 水流内漂浮轨迹（X横向摇曳，Y纵向缓移）
-            val moveX = sin(wavePhase1 * blob.speedX) * 45f
-            val moveY = cos(wavePhase2 * blob.speedY) * 35f
-            val currentCenter = Offset(
-                x = (blob.xRatio * width + moveX).coerceIn(40f, width - 40f),
-                y = (blob.yRatio * height + moveY).coerceIn(40f, height - 40f)
+        // -----------------------------------------------------------------
+        // 4. 下部主水体：温润浅蜜暖阳茶汤（明亮柔和、过渡顺滑）
+        // -----------------------------------------------------------------
+        drawPath(
+            path = mainWavePath,
+            brush = Brush.linearGradient(
+                colors = listOf(SoftHoneyEdge, SoftHoneyMid, SoftHoneyLow, SoftHoneyBottom),
+                start = Offset(0f, waterY - 14f * dp),
+                end = Offset(width * 0.2f, height)
             )
-            val blobColor = if (blob.isUpperIncome) FluidGreenLight else FluidYellowLight
-            val dynamicRadius = blob.radius * pulse
+        )
 
-            // 绘制柔和的发光液态光团
+        // -----------------------------------------------------------------
+        // 5. 双液交织折射层：裁剪在主水体内部绘制上方玉青的半透明回流波 + 暖阳焦散光
+        // -----------------------------------------------------------------
+        buildUpperOverlapPath(upperCounterPath, mainX, upperCounterY, width, waterY - 64f * dp, 8f * dp)
+        clipPath(mainWavePath) {
+            drawPath(
+                path = upperCounterPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        JadeCounterTop.copy(alpha = 0.28f),
+                        JadeCounterMid.copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    startY = waterY - 18f * dp,
+                    endY = waterY + 34f * dp
+                )
+            )
+
+            // 下部水体内部的柔和浅暖光漂移
+            val lowerDriftX = width * (0.5f - 0.20f * sin(t * 0.40f + 1.0f))
+            val lowerGlowCenter = Offset(lowerDriftX, waterY + 62f * dp)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        blobColor.copy(alpha = blob.alpha * pulse * 1.2f),
-                        blobColor.copy(alpha = blob.alpha * 0.4f),
+                        SoftHoneyGlow.copy(alpha = 0.24f),
+                        SoftHoneyEdge.copy(alpha = 0.06f),
                         Color.Transparent
                     ),
-                    center = currentCenter,
-                    radius = dynamicRadius * 1.8f
+                    center = lowerGlowCenter,
+                    radius = width * 0.65f
                 ),
-                radius = dynamicRadius * 1.8f,
-                center = currentCenter
-            )
-
-            // 光团内部高亮微核
-            drawCircle(
-                color = Color.White.copy(alpha = blob.alpha * 0.7f),
-                radius = dynamicRadius * 0.3f,
-                center = currentCenter
+                radius = width * 0.65f,
+                center = lowerGlowCenter
             )
         }
 
-        // 6. 【中央交汇处深层有机波浪 1】：主交界面
-        val waveAmplitude1 = 32f + touchWaveOffset
-        val waveLength1 = width * 0.95f
-        val path1 = Path().apply {
-            moveTo(0f, height)
-            lineTo(0f, targetWaterY)
-            var x = 0f
-            while (x <= width) {
-                val rel = x / waveLength1
-                val y = targetWaterY + waveAmplitude1 * sin(2f * PI.toFloat() * rel + wavePhase1) +
-                    12f * cos(4f * PI.toFloat() * rel - wavePhase2)
-                lineTo(x, y)
-                x += 10f
-            }
-            lineTo(width, height)
-            close()
-        }
+        // -----------------------------------------------------------------
+        // 6. 表面张力流光丝线（Specular Meniscus Rim）
+        // -----------------------------------------------------------------
+        val shimmerPos = ((t * 0.18f) % 1.4f) - 0.2f
+        val s1 = shimmerPos.coerceIn(0.06f, 0.88f)
+        val s2 = (s1 + 0.12f).coerceIn(0.18f, 0.96f)
+        val rimBrush = Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.0f to PearlRimSoft.copy(alpha = 0.24f),
+                s1 to PearlRimBright.copy(alpha = 0.88f),
+                s2 to PearlRimSoft.copy(alpha = 0.36f),
+                1.0f to PearlRimSoft.copy(alpha = 0.20f)
+            )
+        )
 
+        // 主界面柔光底层
         drawPath(
-            path = path1,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    FluidYellowLight.copy(alpha = 0.75f),
-                    FluidYellowDeep.copy(alpha = 0.95f)
-                ),
-                startY = targetWaterY - waveAmplitude1,
-                endY = height
-            )
+            path = mainLinePath,
+            color = PearlRimSoft.copy(alpha = 0.26f),
+            style = Stroke(width = 5.5f * dp, cap = StrokeCap.Round)
+        )
+        // 丝绸般清晰的 1.4dp 表面张力高光线
+        drawPath(
+            path = mainLinePath,
+            brush = rimBrush,
+            style = Stroke(width = 1.4f * dp, cap = StrokeCap.Round)
+        )
+        // 次级潜浪极细高光边
+        drawPath(
+            path = lowerSubLinePath,
+            color = PearlRimBright.copy(alpha = 0.28f),
+            style = Stroke(width = 0.9f * dp, cap = StrokeCap.Round)
         )
 
-        // 7. 【中央交汇处反向折射波浪 2】：透光高光交织
-        val waveAmplitude2 = 24f - (touchWaveOffset * 0.4f)
-        val waveLength2 = width * 1.25f
-        val path2 = Path().apply {
-            moveTo(0f, height)
-            lineTo(0f, targetWaterY)
-            var x = 0f
-            while (x <= width) {
-                val rel = x / waveLength2
-                val y = targetWaterY + waveAmplitude2 * sin(2f * PI.toFloat() * rel - wavePhase2 * 1.4f + 1.0f)
-                lineTo(x, y)
-                x += 10f
-            }
-            lineTo(width, height)
-            close()
+        // -----------------------------------------------------------------
+        // 7. 交界微光灵泡（克制细腻，仅沿交界线上下轻盈生灭）
+        // -----------------------------------------------------------------
+        if (!isReducedMotion) {
+            drawInterfaceBubbles(microBubbles, mainY, width, t, dp)
         }
 
-        drawPath(
-            path = path2,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    FluidYellowLight.copy(alpha = 0.45f),
-                    FluidYellowDeep.copy(alpha = 0.80f)
-                ),
-                startY = targetWaterY - waveAmplitude2,
-                endY = height
-            )
-        )
+        // -----------------------------------------------------------------
+        // 8. 触控细腻双环涟漪
+        // -----------------------------------------------------------------
+        for (ripple in ripples) {
+            val p = ripple.progress.coerceIn(0f, 1f)
+            val easeOut = 1f - (1f - p).pow(3)
+            val alpha = (1f - p).pow(1.6f)
+            val center = Offset(ripple.x, ripple.y)
 
-        // 8. 【两大核心源泉高能光晕（呼吸脉动）】：
-        val upperCoreCenter = Offset(width * 0.5f, targetWaterY * 0.45f)
-        val lowerCoreCenter = Offset(width * 0.5f, targetWaterY + (height - targetWaterY) * 0.55f)
-
-        // 上部青绿核心
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.40f * pulse),
-                    FluidGreenLight.copy(alpha = 0.35f),
-                    Color.Transparent
-                ),
-                center = upperCoreCenter,
-                radius = width * 0.60f * pulse
-            ),
-            radius = width * 0.60f * pulse,
-            center = upperCoreCenter
-        )
-
-        // 下部浅黄核心
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.35f * pulse),
-                    FluidYellowLight.copy(alpha = 0.35f),
-                    Color.Transparent
-                ),
-                center = lowerCoreCenter,
-                radius = width * 0.60f * pulse
-            ),
-            radius = width * 0.60f * pulse,
-            center = lowerCoreCenter
-        )
-
-        // 9. 【触控扩散水波涟漪】：
-        ripples.forEach { ripple ->
-            val curRadius = ripple.maxRadius * ripple.progress
-            val alpha = (1f - ripple.progress).coerceIn(0f, 1f)
             drawCircle(
-                color = Color.White.copy(alpha = alpha * 0.85f),
-                radius = curRadius,
-                center = Offset(ripple.x, ripple.y),
-                style = Stroke(width = 3.5f * (1f - ripple.progress * 0.5f))
+                color = PearlRimBright.copy(alpha = alpha * 0.62f),
+                radius = ripple.maxRadius * easeOut,
+                center = center,
+                style = Stroke(width = (1.5f * dp) * (1f - p * 0.55f))
             )
-            drawCircle(
-                color = ripple.color.copy(alpha = alpha * 0.65f),
-                radius = curRadius * 0.65f,
-                center = Offset(ripple.x, ripple.y),
-                style = Stroke(width = 2.2f)
-            )
+
+            if (p > 0.12f) {
+                val p2 = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                val e2 = 1f - (1f - p2).pow(3)
+                drawCircle(
+                    color = PearlRimSoft.copy(alpha = (1f - p2) * 0.34f),
+                    radius = ripple.maxRadius * 0.62f * e2,
+                    center = center,
+                    style = Stroke(width = 0.9f * dp)
+                )
+            }
         }
     }
+}
+
+private fun DrawScope.drawInterfaceBubbles(
+    bubbles: List<InterfaceBubble>,
+    mainY: FloatArray,
+    width: Float,
+    timeSec: Float,
+    dp: Float
+) {
+    for (b in bubbles) {
+        val travel = (if (b.goingUp) -1f else 1f) * b.life * (48f * dp)
+        val bx = b.xRatio * width + sin(timeSec * 1.35f + b.driftPhase) * (b.driftAmpDp * dp)
+        val idx = ((bx / width) * (WAVE_NODES - 1)).roundToInt().coerceIn(0, WAVE_NODES - 1)
+        val by = mainY[idx] + b.yOffsetDp * dp + travel
+
+        val envelope = sin(b.life * PI.toFloat()).coerceIn(0f, 1f)
+        val alpha = envelope * 0.48f
+        val r = b.radiusDp * dp
+        val center = Offset(bx, by)
+
+        drawCircle(
+            color = PearlRimBright.copy(alpha = alpha * 0.42f),
+            radius = r,
+            center = center
+        )
+        drawCircle(
+            color = PearlRimBright.copy(alpha = alpha * 0.92f),
+            radius = r,
+            center = center,
+            style = Stroke(width = 0.75f * dp)
+        )
+    }
+}
+
+private fun buildSmoothWaveLinePath(path: Path, xs: FloatArray, ys: FloatArray) {
+    path.reset()
+    path.moveTo(xs[0], ys[0])
+    for (i in 1 until WAVE_NODES - 1) {
+        val midX = (xs[i] + xs[i + 1]) * 0.5f
+        val midY = (ys[i] + ys[i + 1]) * 0.5f
+        path.quadraticTo(xs[i], ys[i], midX, midY)
+    }
+    path.lineTo(xs[WAVE_NODES - 1], ys[WAVE_NODES - 1])
+}
+
+private fun buildSmoothWaveAreaPath(
+    path: Path,
+    xs: FloatArray,
+    ys: FloatArray,
+    width: Float,
+    height: Float
+) {
+    buildSmoothWaveLinePath(path, xs, ys)
+    path.lineTo(width, height)
+    path.lineTo(0f, height)
+    path.close()
+}
+
+private fun buildUpperOverlapPath(
+    path: Path,
+    xs: FloatArray,
+    ys: FloatArray,
+    width: Float,
+    topY: Float,
+    dipOffsetPx: Float
+) {
+    path.reset()
+    path.moveTo(0f, topY)
+    path.lineTo(width, topY)
+    path.lineTo(xs[WAVE_NODES - 1], ys[WAVE_NODES - 1] + dipOffsetPx)
+    for (i in WAVE_NODES - 2 downTo 1) {
+        val midX = (xs[i] + xs[i - 1]) * 0.5f
+        val midY = (ys[i] + ys[i - 1]) * 0.5f + dipOffsetPx
+        path.quadraticTo(xs[i], ys[i] + dipOffsetPx, midX, midY)
+    }
+    path.lineTo(xs[0], ys[0] + dipOffsetPx)
+    path.close()
 }

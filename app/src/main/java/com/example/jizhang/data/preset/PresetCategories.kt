@@ -225,11 +225,45 @@ object PresetCategories {
             )
         ),
         PresetPrimaryCategory(
+            name = "AI",
+            icon = "art:ai",
+            colorArgb = 0xFF3C7A72.toInt(),
+            type = 0,
+            sortOrder = 11,
+            subCategories = listOf(
+                PresetSubCategory("Gemini", "art:ai_gemini"),
+                PresetSubCategory("DeepSeek", "art:ai_deepseek"),
+                PresetSubCategory("Claude", "art:ai_claude"),
+                PresetSubCategory("GPT", "art:ai_gpt"),
+                PresetSubCategory("中转站", "art:ai_relay"),
+                PresetSubCategory("Grok", "art:ai_grok"),
+                PresetSubCategory("AI编程", "art:ai_cursor"),
+                PresetSubCategory("AI绘图", "art:ai_drawing")
+            )
+        ),
+        PresetPrimaryCategory(
+            name = "VPS",
+            icon = "art:vps",
+            colorArgb = 0xFF549CA8.toInt(),
+            type = 0,
+            sortOrder = 12,
+            subCategories = listOf(
+                PresetSubCategory("云主机", "art:vps_cloud"),
+                PresetSubCategory("NAT", "art:vps_nat"),
+                PresetSubCategory("域名", "art:vps_domain"),
+                PresetSubCategory("CDN流量", "art:vps_cdn"),
+                PresetSubCategory("云存储", "art:vps_storage"),
+                PresetSubCategory("节点专线", "art:vps_proxy"),
+                PresetSubCategory("数据库", "art:vps_db"),
+                PresetSubCategory("安全证书", "art:vps_ssl")
+            )
+        ),
+        PresetPrimaryCategory(
             name = "其他",
             icon = "art:other",
             colorArgb = 0xFF9EAEA5.toInt(),
             type = 0,
-            sortOrder = 11,
+            sortOrder = 13,
             subCategories = listOf(
                 PresetSubCategory("其他支出", "art:misc")
             )
