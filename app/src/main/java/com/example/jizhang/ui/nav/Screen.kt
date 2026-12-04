@@ -17,4 +17,5 @@ sealed class Screen(val route: String) {
             "search?categoryId=$categoryId&type=$type&from=$from&to=$to&ledgerId=${ledgerId ?: -1L}"
     }
     data object Settings : Screen("settings")
+    data object Profile : Screen("profile")
 }

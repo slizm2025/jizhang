@@ -1,6 +1,7 @@
 package com.example.jizhang.util
 
 import java.text.DecimalFormat
+import java.math.BigDecimal
 
 /**
  * 强制约定：任何金额的显示与解析必须经过 util/Money.kt，禁止在 UI 层散落 /100.0。
@@ -8,20 +9,19 @@ import java.text.DecimalFormat
  */
 object Money {
     private val decimalFormat = DecimalFormat("#,##0.00")
-    private val plainFormat = DecimalFormat("0.00")
 
     /**
      * 分转元字符串显示（带千分位），如 123456L -> "1,234.56"
      */
     fun formatCents(cents: Long): String {
-        return decimalFormat.format(cents / 100.0)
+        return decimalFormat.format(BigDecimal.valueOf(cents, 2))
     }
 
     /**
      * 分转纯元字符串（无千分位，用于输入编辑等），如 123456L -> "1234.56"
      */
     fun formatCentsPlain(cents: Long): String {
-        return plainFormat.format(cents / 100.0)
+        return BigDecimal.valueOf(cents, 2).toPlainString()
     }
 
     /**

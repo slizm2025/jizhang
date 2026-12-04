@@ -1,5 +1,6 @@
 package com.example.jizhang.ui.ledger
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +61,7 @@ import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.ColorPickerDialog
 import com.example.jizhang.ui.common.EmojiPickerDialog
+import com.example.jizhang.ui.common.LedgerAvatar
 import com.example.jizhang.ui.common.appleClickable
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,8 +71,15 @@ fun LedgerManageScreen(
     viewModel: LedgerViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
     var editingLedger by remember { mutableStateOf<LedgerEntity?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.message.collect { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -76,7 +88,15 @@ fun LedgerManageScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
-                title = { Text("账本管理", fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp) },
+                title = {
+                    Text(
+                        "账本管理",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.2).sp
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -112,15 +132,12 @@ fun LedgerManageScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(ledger.colorArgb).copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(ledger.icon, fontSize = 22.sp)
-                                }
+                                LedgerAvatar(
+                                    ledgerName = ledger.name,
+                                    fallbackEmoji = ledger.icon,
+                                    colorArgb = ledger.colorArgb,
+                                    size = 44.dp
+                                )
 
                                 Spacer(modifier = Modifier.width(14.dp))
 
@@ -161,8 +178,8 @@ fun LedgerManageScreen(
     // 新增/编辑账本弹窗
     if (isCreatingNew || editingLedger != null) {
         var name by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(editingLedger?.name ?: "") }
-        var icon by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(editingLedger?.icon ?: "📖") }
-        var colorArgb by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(editingLedger?.colorArgb ?: 0xFF2F7A4B.toInt()) }
+        var icon by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(editingLedger?.icon ?: "art:ledger_daily") }
+        var colorArgb by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(editingLedger?.colorArgb ?: 0xFF266A46.toInt()) }
         var showEmojiPicker by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(false) }
         var showColorPicker by remember(editingLedger?.id, isCreatingNew) { mutableStateOf(false) }
 
@@ -191,19 +208,21 @@ fun LedgerManageScreen(
                         horizontalArrangement = Arrangement.SpaceAround,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Emoji 选择触发
+                        // 图标选择触发（与主界面完全一致）
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("图标", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                                     .appleClickable(role = Role.Button, pressedScale = 0.9f) { showEmojiPicker = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(icon, fontSize = 24.sp)
+                                LedgerAvatar(
+                                    ledgerName = name,
+                                    fallbackEmoji = icon,
+                                    colorArgb = colorArgb,
+                                    size = 52.dp
+                                )
                             }
                         }
 
@@ -255,7 +274,8 @@ fun LedgerManageScreen(
         if (showEmojiPicker) {
             EmojiPickerDialog(
                 onDismissRequest = { showEmojiPicker = false },
-                onEmojiSelected = { icon = it }
+                onEmojiSelected = { icon = it },
+                selectedIcon = icon
             )
         }
 

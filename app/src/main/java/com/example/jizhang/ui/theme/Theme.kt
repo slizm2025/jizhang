@@ -21,12 +21,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.jizhang.ui.common.ProvideAppleAccessibility
 
-// 茶园账本 · 浅色：露水纸底 + 茶叶主色
+// 素雅茶笺 · 浅色：晨雾纸底 + 瓷白卡片 + 深茶主色
 private val GardenLightColorScheme = lightColorScheme(
     primary = TeaLeaf,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD7EDDD),
-    onPrimaryContainer = Color(0xFF163824),
+    primaryContainer = Color(0xFFE1F0E7),
+    onPrimaryContainer = Color(0xFF143523),
 
     secondary = Celadon,
     onSecondary = Color.White,
@@ -35,8 +35,8 @@ private val GardenLightColorScheme = lightColorScheme(
 
     tertiary = HoneyAmber,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFF8E7C8),
-    onTertiaryContainer = Color(0xFF4A3510),
+    tertiaryContainer = Color(0xFFF6EAD4),
+    onTertiaryContainer = Color(0xFF4A3310),
 
     background = DewPaper,
     onBackground = MossInk,
@@ -45,32 +45,32 @@ private val GardenLightColorScheme = lightColorScheme(
     onSurface = MossInk,
     surfaceVariant = MossVein,
     onSurfaceVariant = QuietSage,
-    surfaceTint = TeaLeaf,
+    surfaceTint = Color.Transparent,
 
-    outline = Color(0xFFB7CBBE),
-    outlineVariant = Color(0xFFD5E4D9),
+    outline = Color(0xFFC5D2CA),
+    outlineVariant = Color(0xFFE3EAE5),
 
     error = ClayCoral,
-    errorContainer = Color(0xFFF8DDD8),
+    errorContainer = Color(0xFFF9E4E1),
     onError = Color.White,
-    onErrorContainer = Color(0xFF6B2A22)
+    onErrorContainer = Color(0xFF66241E)
 )
 
-// 茶园账本 · 深色：林夜底 + 月下新芽
+// 素雅茶笺 · 深色：林夜底 + 月下新芽
 private val GardenDarkColorScheme = darkColorScheme(
     primary = Moonleaf,
     onPrimary = Color(0xFF0C1F14),
-    primaryContainer = Color(0xFF1E4A32),
+    primaryContainer = Color(0xFF1D432E),
     onPrimaryContainer = Color(0xFFC8EBD3),
 
-    secondary = Color(0xFF7EB8AB),
+    secondary = Color(0xFF7CB6AA),
     onSecondary = Color(0xFF0C1F14),
     secondaryContainer = Understory,
     onSecondaryContainer = DewLabel,
 
-    tertiary = Color(0xFFE8B86A),
+    tertiary = Color(0xFFE5B567),
     onTertiary = Color(0xFF2A1C08),
-    tertiaryContainer = Color(0xFF4A3510),
+    tertiaryContainer = Color(0xFF463313),
     onTertiaryContainer = Color(0xFFF8E7C8),
 
     background = ForestNight,
@@ -80,18 +80,18 @@ private val GardenDarkColorScheme = darkColorScheme(
     onSurface = DewLabel,
     surfaceVariant = Understory,
     onSurfaceVariant = QuietMoon,
-    surfaceTint = Moonleaf,
+    surfaceTint = Color.Transparent,
 
-    outline = Color(0xFF4A6354),
-    outlineVariant = Color(0xFF2E4438),
+    outline = Color(0xFF465F51),
+    outlineVariant = Color(0xFF26382E),
 
     error = ClayCoralBright,
-    errorContainer = Color(0xFF5A2E28),
+    errorContainer = Color(0xFF562A25),
     onError = Color.White,
     onErrorContainer = Color(0xFFF8DDD8)
 )
 
-// 鹅卵石圆角：比系统默认更柔，贴近手账纸面
+// 温润圆角
 val AppleShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -100,7 +100,7 @@ val AppleShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-// 标题用衬线（家用账本的纸面感），正文与数字用无衬线保持清爽
+// 标题用衬线增添书卷气与精致度，正文与数字用无衬线保持利落清晰
 val AppleTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.Serif,
@@ -121,7 +121,7 @@ val AppleTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.1).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -133,7 +133,7 @@ val AppleTypography = Typography(
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
+        fontSize = 15.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.sp
     ),
@@ -156,7 +156,7 @@ val AppleTypography = Typography(
 @Composable
 fun JiZhangTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // 关闭动态取色，全站统一茶园绿
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) GardenDarkColorScheme else GardenLightColorScheme

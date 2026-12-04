@@ -16,6 +16,7 @@ import com.example.jizhang.ui.common.ApplePageTransitions
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.ledger.LedgerManageScreen
 import com.example.jizhang.ui.list.RecordListScreen
+import com.example.jizhang.ui.profile.ProfileScreen
 import com.example.jizhang.ui.record.AddRecordScreen
 import com.example.jizhang.ui.search.SearchScreen
 import com.example.jizhang.ui.settings.SettingsScreen
@@ -92,6 +93,9 @@ fun AppNav(
                 },
                 onNavigateToSettings = {
                     navController.navigate(Screen.Settings.route)
+                },
+                onNavigateToProfile = {
+                    navController.navigate(Screen.Profile.route)
                 }
             )
         }
@@ -177,7 +181,14 @@ fun AppNav(
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToLedgerManage = { navController.navigate(Screen.LedgerManage.route) },
-                onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) }
+                onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) },
+                onNavigateToProfile = { navController.navigate(Screen.Profile.route) }
+            )
+        }
+
+        composable(Screen.Profile.route) {
+            ProfileScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
     }

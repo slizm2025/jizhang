@@ -10,6 +10,7 @@ import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.StatsRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.LedgerSelection
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +63,10 @@ class BudgetViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeBudgets() {
         viewModelScope.launch {
-            combine(_selectedYm, _selectedLedgerId, ServiceLocator.ledgerRepo.activeLedgers) { ym, ledgerId, ledgers -> Triple(ym, ledgerId, ledgers) }
+            combine(_selectedYm, _selectedLedgerId, ServiceLocator.ledgerRepo.activeLedgers) { ym, ledgerId, ledgers ->
+                val effectiveLedgerId = LedgerSelection.forOverview(ledgerId, ledgers)
+                Triple(ym, effectiveLedgerId, ledgers)
+            }
                 .flatMapLatest { (ym, selectedLedgerId, ledgers) ->
                 val ymInt = ym.year * 100 + ym.monthValue
                 val (from, to) = DateRange.getMonthRange(ym)
@@ -148,7 +152,7 @@ class BudgetViewModel(
         viewModelScope.launch {
             val ymInt = _selectedYm.value.year * 100 + _selectedYm.value.monthValue
             budgetRepo.setBudget(
-                ledgerId = _selectedLedgerId.value ?: 0L,
+                ledgerId = _uiState.value.currentLedgerId ?: 0L,
                 categoryId = categoryId,
                 yearMonth = ymInt,
                 amountCents = amountCents

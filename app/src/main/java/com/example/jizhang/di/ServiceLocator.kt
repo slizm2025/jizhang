@@ -25,11 +25,20 @@ object ServiceLocator {
     }
 
     val categoryRepo: CategoryRepo by lazy {
-        CategoryRepo(database.categoryDao())
+        CategoryRepo(
+            categoryDao = database.categoryDao(),
+            recordDao = database.recordDao(),
+            database = database
+        )
     }
 
     val recordRepo: RecordRepo by lazy {
-        RecordRepo(database.recordDao(), database.recordTagDao(), database.tagDao())
+        RecordRepo(
+            database = database,
+            recordDao = database.recordDao(),
+            recordTagDao = database.recordTagDao(),
+            tagDao = database.tagDao()
+        )
     }
 
     val statsRepo: StatsRepo by lazy {

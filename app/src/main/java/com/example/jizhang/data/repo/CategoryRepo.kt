@@ -1,10 +1,17 @@
 package com.example.jizhang.data.repo
 
+import androidx.room.withTransaction
+import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.dao.CategoryDao
+import com.example.jizhang.data.db.dao.RecordDao
 import com.example.jizhang.data.db.entity.CategoryEntity
 import kotlinx.coroutines.flow.Flow
 
-class CategoryRepo(private val categoryDao: CategoryDao) {
+class CategoryRepo(
+    private val categoryDao: CategoryDao,
+    private val recordDao: RecordDao? = null,
+    private val database: AppDatabase? = null
+) {
     val allActiveCategories: Flow<List<CategoryEntity>> = categoryDao.getAllActiveCategories()
     val allCategories: Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
 
@@ -26,15 +33,16 @@ class CategoryRepo(private val categoryDao: CategoryDao) {
         icon: String,
         colorArgb: Int,
         type: Int,
-        sortOrder: Int = 0
+        sortOrder: Int? = null
     ): Long {
+        val nextSortOrder = sortOrder ?: (categoryDao.getMaxSortOrder(parentId, type) + 1)
         val cat = CategoryEntity(
             parentId = parentId,
             name = name,
             icon = icon,
             colorArgb = colorArgb,
             type = type,
-            sortOrder = sortOrder,
+            sortOrder = nextSortOrder,
             hidden = false,
             isPreset = false
         )
@@ -45,8 +53,55 @@ class CategoryRepo(private val categoryDao: CategoryDao) {
         categoryDao.update(category)
     }
 
+    suspend fun updateCategoryOrders(ordered: List<CategoryEntity>) {
+        if (ordered.isEmpty()) return
+        val updated = ordered.mapIndexed { index, entity ->
+            entity.copy(sortOrder = index)
+        }
+        categoryDao.updateAll(updated)
+    }
+
     // 软删除决策：只置 hidden = true，不物理删除
     suspend fun hideCategory(id: Long) {
         categoryDao.hideCategoryAndChildren(id)
+    }
+
+    suspend fun countRecordsForCategory(categoryId: Long): Int {
+        return recordDao?.countRecordsByCategoryId(categoryId) ?: 0
+    }
+
+    /**
+     * 将源二级分类下的所有历史流水原子性转移至目标二级分类，再隐藏源二级分类。
+     * 返回实际迁移的记录条数。
+     */
+    suspend fun migrateRecordsAndHideSubCategory(
+        sourceCategoryId: Long,
+        targetCategoryId: Long
+    ): Int {
+        require(sourceCategoryId != targetCategoryId) { "目标分类不能与原分类相同" }
+        val rDao = requireNotNull(recordDao) { "缺少 RecordDao，无法迁移分类记录" }
+
+        val performMigration: suspend () -> Int = {
+            val source = categoryDao.getCategoryById(sourceCategoryId)
+            val target = categoryDao.getCategoryById(targetCategoryId)
+            require(source != null && source.parentId != null) { "仅支持迁移二级分类的历史记录" }
+            require(target != null && target.parentId != null && !target.hidden) { "目标必须是未隐藏的有效二级分类" }
+            require(source.type == target.type) { "只能在相同收支类型的二级分类之间转移记录" }
+
+            val migratedCount = rDao.migrateRecordsCategory(
+                sourceCategoryId = sourceCategoryId,
+                targetCategoryId = targetCategoryId,
+                updatedAt = System.currentTimeMillis()
+            )
+            categoryDao.hideCategoryAndChildren(sourceCategoryId)
+            migratedCount
+        }
+
+        val db = database
+        return if (db != null) {
+            db.withTransaction { performMigration() }
+        } else {
+            performMigration()
+        }
     }
 }

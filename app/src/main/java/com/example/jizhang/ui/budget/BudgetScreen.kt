@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +63,10 @@ import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSegmentedControl
+import com.example.jizhang.ui.common.CategoryAvatar
+import com.example.jizhang.ui.common.CategoryInlineIcon
+import com.example.jizhang.ui.common.EmptyLedgerIllustration
+import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.BudgetGreen
@@ -106,7 +113,13 @@ fun BudgetScreen(
                 ),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("分类预算", fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
+                        Text(
+                            "分类预算",
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            letterSpacing = (-0.2).sp
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(
                             modifier = Modifier
@@ -116,6 +129,15 @@ fun BudgetScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (uiState.currentLedgerId != null) {
+                                val cur = uiState.ledgers.find { it.id == uiState.currentLedgerId }
+                                LedgerInlineIcon(
+                                    ledgerName = cur?.name,
+                                    fallbackEmoji = cur?.icon ?: "📖",
+                                    size = 15.dp
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
                             Text(
                                 text = if (uiState.currentLedgerId == null) "全部账本" else uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本",
                                 fontSize = 12.sp,
@@ -136,7 +158,13 @@ fun BudgetScreen(
                                 uiState.ledgers.forEach { ledger ->
                                     AppleDropdownMenuItem(
                                         text = ledger.name,
-                                        icon = ledger.icon,
+                                        leadingContent = {
+                                            LedgerInlineIcon(
+                                                ledgerName = ledger.name,
+                                                fallbackEmoji = ledger.icon,
+                                                size = 18.dp
+                                            )
+                                        },
                                         isSelected = uiState.currentLedgerId == ledger.id,
                                         onClick = {
                                             viewModel.selectLedger(ledger.id)
@@ -294,14 +322,12 @@ fun BudgetScreen(
 
             if (uiState.categoryBudgets.isEmpty()) {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("暂未设置分类预算，点击右下角「+」添加", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    }
+                    EmptyLedgerIllustration(
+                        title = "暂未设置分类预算",
+                        subtitle = "点击右下角「+」为各分类规划本月额度",
+                        imageSize = 112.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             } else {
                 item {
@@ -313,15 +339,13 @@ fun BudgetScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(b.colorArgb).copy(alpha = 0.18f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(b.icon, fontSize = 18.sp)
-                                        }
+                                        CategoryAvatar(
+                                            categoryName = b.name,
+                                            parentCategoryName = null,
+                                            fallbackEmoji = b.icon,
+                                            colorArgb = b.colorArgb,
+                                            size = 38.dp
+                                        )
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
@@ -438,12 +462,28 @@ fun BudgetScreen(
                                 .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { catDropdown = true }
                                 .padding(12.dp)
                         ) {
-                            Text("${currentCat?.icon ?: ""} ${currentCat?.name ?: "点击选择分类"}", fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (currentCat != null) {
+                                    CategoryInlineIcon(
+                                        categoryName = currentCat.name,
+                                        fallbackEmoji = currentCat.icon,
+                                        size = 18.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text(currentCat?.name ?: "点击选择分类", fontWeight = FontWeight.Medium)
+                            }
                             AppleDropdownMenu(expanded = catDropdown, onDismissRequest = { catDropdown = false }) {
                                 primaries.forEach { cat ->
                                     AppleDropdownMenuItem(
                                         text = cat.name,
-                                        icon = cat.icon,
+                                        leadingContent = {
+                                            CategoryInlineIcon(
+                                                categoryName = cat.name,
+                                                fallbackEmoji = cat.icon,
+                                                size = 18.dp
+                                            )
+                                        },
                                         isSelected = selectedCatId == cat.id,
                                         onClick = {
                                             selectedCatId = cat.id
@@ -459,8 +499,12 @@ fun BudgetScreen(
 
                     OutlinedTextField(
                         value = amountInput,
-                        onValueChange = { amountInput = it },
+                        onValueChange = { input ->
+                            val clean = input.filter { it.isDigit() || it == '.' }
+                            if (clean.count { it == '.' } <= 1) amountInput = clean
+                        },
                         label = { Text("预算金额 (元)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()

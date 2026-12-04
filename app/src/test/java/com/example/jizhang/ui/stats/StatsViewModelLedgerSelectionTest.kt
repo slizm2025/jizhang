@@ -1,0 +1,206 @@
+package com.example.jizhang.ui.stats
+
+import android.content.Context
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.CategoryEntity
+import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.db.entity.RecordEntity
+import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.repo.LedgerRepo
+import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.util.DateRange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.YearMonth
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StatsViewModelLedgerSelectionTest {
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var preferences: UserPreferences
+    private lateinit var ledgerRepo: LedgerRepo
+    private lateinit var statsRepo: StatsRepo
+    private val store = ViewModelStore()
+
+    private val testYm = YearMonth.now(DateRange.zoneId)
+    private val monthStart = DateRange.getMonthRange(testYm).first
+    private val testOccurredAt = monthStart + 3600_000L
+
+    @Before
+    fun setUp() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        context = RuntimeEnvironment.getApplication()
+        preferences = UserPreferences(context)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        ledgerRepo = LedgerRepo(db.ledgerDao())
+        statsRepo = StatsRepo(db.recordDao())
+
+        db.categoryDao().insert(
+            CategoryEntity(
+                id = 10,
+                parentId = null,
+                name = "餐饮",
+                icon = "",
+                colorArgb = 0,
+                type = RecordType.EXPENSE
+            )
+        )
+
+        db.ledgerDao().insertAll(
+            listOf(
+                LedgerEntity(id = 1L, name = "已归档", icon = "", colorArgb = 0, archived = true, createdAt = 1),
+                LedgerEntity(id = 2L, name = "活动A", icon = "", colorArgb = 0, archived = false, createdAt = 2),
+                LedgerEntity(id = 3L, name = "活动B", icon = "", colorArgb = 0, archived = false, createdAt = 3)
+            )
+        )
+
+        // 记录：归档账本 1000 分，活动A账本 2000 分，活动B账本 4000 分
+        db.recordDao().insert(
+            RecordEntity(
+                id = 101L,
+                ledgerId = 1L,
+                categoryId = 10L,
+                amountCents = 1000L,
+                type = RecordType.EXPENSE,
+                occurredAt = testOccurredAt,
+                note = "归档账本消费",
+                createdAt = testOccurredAt,
+                updatedAt = testOccurredAt
+            )
+        )
+        db.recordDao().insert(
+            RecordEntity(
+                id = 102L,
+                ledgerId = 2L,
+                categoryId = 10L,
+                amountCents = 2000L,
+                type = RecordType.EXPENSE,
+                occurredAt = testOccurredAt,
+                note = "活动A消费",
+                createdAt = testOccurredAt,
+                updatedAt = testOccurredAt
+            )
+        )
+        db.recordDao().insert(
+            RecordEntity(
+                id = 103L,
+                ledgerId = 3L,
+                categoryId = 10L,
+                amountCents = 4000L,
+                type = RecordType.EXPENSE,
+                occurredAt = testOccurredAt,
+                note = "活动B消费",
+                createdAt = testOccurredAt,
+                updatedAt = testOccurredAt
+            )
+        )
+        Unit
+    }
+
+    @After
+    fun tearDown() {
+        store.clear()
+        db.close()
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel(): StatsViewModel {
+        val vm = StatsViewModel(
+            statsRepo = statsRepo,
+            ledgerRepo = ledgerRepo,
+            userPreferences = preferences
+        )
+        store.put("stats", vm)
+        return vm
+    }
+
+    @Test
+    fun archivedSavedIdFallbackToFirstActiveLedger() = runBlocking {
+        preferences.setCurrentLedgerId(1L) // 归档账本 id
+        val vm = createViewModel()
+
+        val state = withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == 2L && it.totalAmountCents == 2000L }
+        }
+        assertEquals(2L, state.currentLedgerId)
+        assertEquals(2000L, state.totalAmountCents)
+        assertEquals(2000L, state.comparison.currentPeriodExpense)
+    }
+
+    @Test
+    fun nullLedgerQueriesAllIncludingArchivedHistory() = runBlocking {
+        preferences.setCurrentLedgerId(null)
+        val vm = createViewModel()
+
+        val state = withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == null && it.totalAmountCents == 7000L }
+        }
+        assertNull(state.currentLedgerId)
+        // 全部账本汇总包含 归档 1000 + 活动A 2000 + 活动B 4000 = 7000
+        assertEquals(7000L, state.totalAmountCents)
+        assertEquals(7000L, state.comparison.currentPeriodExpense)
+    }
+
+    @Test
+    fun archivingCurrentActiveLedgerDynamicallyFallbacksToNextActiveLedger() = runBlocking {
+        preferences.setCurrentLedgerId(2L) // 初始为活动A
+        val vm = createViewModel()
+
+        val stateBefore = withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == 2L && it.totalAmountCents == 2000L }
+        }
+        assertEquals(2L, stateBefore.currentLedgerId)
+        assertEquals(2000L, stateBefore.totalAmountCents)
+
+        // 归档当前活动账本 A
+        ledgerRepo.archiveLedger(2L, true)
+
+        // 动态回退到下一个活动账本 B (id = 3L)
+        val stateAfter = withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == 3L && it.totalAmountCents == 4000L }
+        }
+        assertEquals(3L, stateAfter.currentLedgerId)
+        assertEquals(4000L, stateAfter.totalAmountCents)
+        assertEquals(4000L, stateAfter.comparison.currentPeriodExpense)
+    }
+
+    @Test
+    fun yearGranularityPopulatesTwelveMonthsBreakdown() = runBlocking {
+        preferences.setCurrentLedgerId(2L)
+        val vm = createViewModel()
+        vm.selectGranularity(TimeGranularity.YEAR)
+        vm.selectYear(testYm.year)
+
+        val state = withTimeout(10000) {
+            vm.uiState.first {
+                it.granularity == TimeGranularity.YEAR &&
+                    it.yearMonthlyBreakdown.size == 12 &&
+                    it.periodExpenseCents == 2000L
+            }
+        }
+        assertEquals(12, state.yearMonthlyBreakdown.size)
+        val targetMonthRow = state.yearMonthlyBreakdown[testYm.monthValue - 1]
+        assertEquals(testYm.monthValue, targetMonthRow.monthNumber)
+        assertEquals(2000L, targetMonthRow.expenseCents)
+        assertEquals(0L, targetMonthRow.incomeCents)
+    }
+}

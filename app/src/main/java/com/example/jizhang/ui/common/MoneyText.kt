@@ -34,22 +34,29 @@ fun MoneyText(
     showSign: Boolean = true,
     animateOnChange: Boolean = true
 ) {
-    val formatted = Money.formatCents(amountCents)
+    val isNegative = amountCents < 0L
+    val absFormatted = Money.formatCents(kotlin.math.abs(amountCents))
     val (sign, color) = when (type) {
         RecordType.EXPENSE -> Pair("-", ExpenseRed)
         RecordType.INCOME -> Pair("+", IncomeGreen)
         RecordType.EXCLUDE -> Pair("", ExcludeGray)
-        else -> Pair("", Color.Unspecified)
+        else -> Pair(if (isNegative) "-" else "", Color.Unspecified)
     }
 
-    val displayText = if (showSign && sign.isNotEmpty()) "$sign¥$formatted" else "¥$formatted"
+    val displayText = when {
+        showSign && sign.isNotEmpty() -> "$sign¥$absFormatted"
+        isNegative -> "-¥$absFormatted"
+        else -> "¥$absFormatted"
+    }
     val isReducedMotion = LocalReducedMotion.current
+
+    val tabularStyle = style.copy(fontFeatureSettings = "tnum")
 
     if (!animateOnChange || isReducedMotion) {
         Text(
             text = displayText,
             modifier = modifier,
-            style = style,
+            style = tabularStyle,
             fontWeight = fontWeight,
             color = if (color != Color.Unspecified) color else style.color
         )
@@ -76,7 +83,7 @@ fun MoneyText(
             Text(
                 text = text,
                 modifier = modifier,
-                style = style,
+                style = tabularStyle,
                 fontWeight = fontWeight,
                 color = if (color != Color.Unspecified) color else style.color
             )

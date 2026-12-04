@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- 柔和底影 -->
+    <path
+        android:fillColor="#1A266A46"
+        android:pathData="M11,40.5a13,2.5 0 1,0 26,0a13,2.5 0 1,0 -26,0z" />
+    <!-- 外胎 -->
+    <path
+        android:fillColor="#3C7A72"
+        android:pathData="M24,8a16,16 0 1,0 0,32a16,16 0 1,0 0,-32z" />
+    <!-- 内圈瓷白 -->
+    <path
+        android:fillColor="#F5EFE4"
+        android:pathData="M24,13a11,11 0 1,0 0,22a11,11 0 1,0 0,-22z" />
+    <!-- 轮毂辐条 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#266A46"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M24,14v7M15.5,27l6,-3.5M32.5,27l-6,-3.5" />
+    <!-- 中心暖金帽 -->
+    <path
+        android:fillColor="#C98A32"
+        android:pathData="M24,20a4,4 0 1,0 0,8a4,4 0 1,0 0,-8z" />
+    <!-- 右下角保养小扳手徽标 -->
+    <path
+        android:fillColor="#C85549"
+        android:pathData="M35.5,28a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33.2,37.8l4.6,-4.6a2.3,2.3 0 0,0 -2.6,-2.6l1.1,1.1l-0.9,0.9l-1.1,-1.1a2.3,2.3 0 0,0 2.6,2.6l-4.6,4.6z" />
+</vector>

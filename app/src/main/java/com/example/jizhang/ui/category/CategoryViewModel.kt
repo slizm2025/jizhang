@@ -6,10 +6,13 @@ import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.di.ServiceLocator
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 data class PrimaryCategoryWithChildren(
@@ -26,25 +29,31 @@ class CategoryViewModel(
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo
 ) : ViewModel() {
 
+    private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
     private val _uiState = MutableStateFlow(CategoryUiState())
     val uiState: StateFlow<CategoryUiState> = _uiState.asStateFlow()
 
+    private val _message = MutableSharedFlow<String>()
+    val message: SharedFlow<String> = _message.asSharedFlow()
+
     init {
-        loadCategories()
+        observeCategories()
     }
 
     fun selectType(type: Int) {
-        _uiState.value = _uiState.value.copy(selectedType = type)
-        loadCategories()
+        _selectedType.value = type
     }
 
-    private fun loadCategories() {
+    private fun observeCategories() {
         viewModelScope.launch {
-            categoryRepo.allActiveCategories.collect { allCats ->
-                val type = _uiState.value.selectedType
+            combine(_selectedType, categoryRepo.allActiveCategories) { type, allCats ->
+                val comparator = compareBy<CategoryEntity> { it.sortOrder }.thenBy { it.id }
                 val filtered = allCats.filter { it.type == type }
-                val primaries = filtered.filter { it.parentId == null }
-                val childrenMap = filtered.filter { it.parentId != null }.groupBy { it.parentId }
+                val primaries = filtered.filter { it.parentId == null }.sortedWith(comparator)
+                val childrenMap = filtered
+                    .filter { it.parentId != null }
+                    .groupBy { it.parentId }
+                    .mapValues { (_, list) -> list.sortedWith(comparator) }
 
                 val tree = primaries.map { primary ->
                     PrimaryCategoryWithChildren(
@@ -52,8 +61,9 @@ class CategoryViewModel(
                         children = childrenMap[primary.id] ?: emptyList()
                     )
                 }
-
-                _uiState.value = _uiState.value.copy(categoryTree = tree)
+                CategoryUiState(selectedType = type, categoryTree = tree)
+            }.collect { state ->
+                _uiState.value = state
             }
         }
     }
@@ -65,7 +75,7 @@ class CategoryViewModel(
                 name = name,
                 icon = icon,
                 colorArgb = colorArgb,
-                type = _uiState.value.selectedType
+                type = _selectedType.value
             )
         }
     }
@@ -76,10 +86,71 @@ class CategoryViewModel(
         }
     }
 
-    // 软删除
-    fun hideCategory(id: Long) {
+    fun moveSubCategory(parentId: Long, fromIndex: Int, toIndex: Int) {
+        val group = _uiState.value.categoryTree.find { it.primary.id == parentId } ?: return
+        val list = group.children.toMutableList()
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+        val item = list.removeAt(fromIndex)
+        list.add(toIndex, item)
         viewModelScope.launch {
-            categoryRepo.hideCategory(id)
+            categoryRepo.updateCategoryOrders(list)
+        }
+    }
+
+    fun reorderSubCategories(parentId: Long, orderedChildren: List<CategoryEntity>) {
+        if (orderedChildren.size < 2) return
+        val valid = orderedChildren.filter { it.parentId == parentId }
+        if (valid.size != orderedChildren.size) return
+        viewModelScope.launch {
+            categoryRepo.updateCategoryOrders(valid)
+        }
+    }
+
+    fun movePrimaryCategory(fromIndex: Int, toIndex: Int) {
+        val primaries = _uiState.value.categoryTree.map { it.primary }.toMutableList()
+        if (fromIndex !in primaries.indices || toIndex !in primaries.indices || fromIndex == toIndex) return
+        val item = primaries.removeAt(fromIndex)
+        primaries.add(toIndex, item)
+        viewModelScope.launch {
+            categoryRepo.updateCategoryOrders(primaries)
+        }
+    }
+
+    suspend fun countRecordsForCategory(categoryId: Long): Int {
+        return categoryRepo.countRecordsForCategory(categoryId)
+    }
+
+    // 软删除（仅隐藏，保留原记录）
+    fun hideCategory(id: Long, categoryName: String? = null) {
+        viewModelScope.launch {
+            try {
+                categoryRepo.hideCategory(id)
+                if (!categoryName.isNullOrBlank()) {
+                    _message.emit("已隐藏「$categoryName」（历史流水已保留）")
+                }
+            } catch (e: Exception) {
+                _message.emit("隐藏失败: ${e.message}")
+            }
+        }
+    }
+
+    // 将二级分类的历史流水原子转移至目标二级分类，然后隐藏原二级分类
+    fun migrateAndHideSubCategory(source: CategoryEntity, target: CategoryEntity) {
+        viewModelScope.launch {
+            try {
+                val migrated = categoryRepo.migrateRecordsAndHideSubCategory(
+                    sourceCategoryId = source.id,
+                    targetCategoryId = target.id
+                )
+                val msg = if (migrated > 0) {
+                    "已将 $migrated 条记录转移至「${target.name}」并隐藏「${source.name}」"
+                } else {
+                    "已隐藏「${source.name}」（原分类暂无历史记录）"
+                }
+                _message.emit(msg)
+            } catch (e: Exception) {
+                _message.emit("转移记录失败: ${e.message}")
+            }
         }
     }
 }

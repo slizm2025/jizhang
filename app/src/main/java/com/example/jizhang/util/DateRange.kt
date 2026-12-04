@@ -69,6 +69,28 @@ object DateRange {
     }
 
     /**
+     * 获取指定自然年的时间戳区间（左闭右开）[year-01-01 00:00, (year+1)-01-01 00:00)
+     */
+    fun getYearRange(year: Int): Pair<Long, Long> {
+        val start = LocalDate.of(year, 1, 1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        return Pair(start, end)
+    }
+
+    /**
+     * 获取近 N 年（包含今年）的年份列表，按时间倒序排列
+     */
+    fun getRecentYears(n: Int = 8): List<Int> {
+        val currentYear = LocalDate.now(zoneId).year
+        return (0 until n).map { currentYear - it }
+    }
+
+    /**
+     * 格式化年份展示文本，例如 "2026年"
+     */
+    fun formatYearDisplay(year: Int): String = "${year}年"
+
+    /**
      * 指定自然日的时间戳区间（左闭右开）[当天 00:00, 次日 00:00)
      */
     fun getDayRange(date: LocalDate): Pair<Long, Long> {

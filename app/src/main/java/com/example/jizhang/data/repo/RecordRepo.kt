@@ -1,5 +1,7 @@
 package com.example.jizhang.data.repo
 
+import androidx.room.withTransaction
+import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.dao.RecordDao
 import com.example.jizhang.data.db.dao.RecordTagDao
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
@@ -10,6 +12,7 @@ import com.example.jizhang.data.db.entity.TagEntity
 import kotlinx.coroutines.flow.Flow
 
 class RecordRepo(
+    private val database: AppDatabase,
     private val recordDao: RecordDao,
     private val recordTagDao: RecordTagDao,
     private val tagDao: TagDao
@@ -37,7 +40,7 @@ class RecordRepo(
         note: String,
         imagePath: String?,
         tagIds: List<Long>
-    ): Long {
+    ): Long = database.withTransaction {
         val now = System.currentTimeMillis()
         val record = RecordEntity(
             ledgerId = ledgerId,
@@ -51,11 +54,12 @@ class RecordRepo(
             updatedAt = now
         )
         val recordId = recordDao.insert(record)
-        if (tagIds.isNotEmpty()) {
-            val recordTags = tagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
+        val distinctTagIds = tagIds.distinct()
+        if (distinctTagIds.isNotEmpty()) {
+            val recordTags = distinctTagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
             recordTagDao.insertAll(recordTags)
         }
-        return recordId
+        recordId
     }
 
     suspend fun updateRecord(
@@ -68,8 +72,8 @@ class RecordRepo(
         note: String,
         imagePath: String?,
         tagIds: List<Long>
-    ) {
-        val existing = recordDao.getRecordById(recordId) ?: return
+    ) = database.withTransaction {
+        val existing = recordDao.getRecordById(recordId) ?: return@withTransaction
         val updated = existing.copy(
             ledgerId = ledgerId,
             categoryId = categoryId,
@@ -83,13 +87,14 @@ class RecordRepo(
         recordDao.update(updated)
 
         recordTagDao.deleteByRecordId(recordId)
-        if (tagIds.isNotEmpty()) {
-            val recordTags = tagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
+        val distinctTagIds = tagIds.distinct()
+        if (distinctTagIds.isNotEmpty()) {
+            val recordTags = distinctTagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
             recordTagDao.insertAll(recordTags)
         }
     }
 
-    suspend fun deleteRecord(id: Long) {
+    suspend fun deleteRecord(id: Long) = database.withTransaction {
         recordTagDao.deleteByRecordId(id)
         recordDao.deleteById(id)
     }
@@ -104,7 +109,7 @@ class RecordRepo(
         return tagDao.insert(tag)
     }
 
-    suspend fun deleteTag(tag: TagEntity) {
+    suspend fun deleteTag(tag: TagEntity) = database.withTransaction {
         recordTagDao.deleteByTagId(tag.id)
         tagDao.delete(tag)
     }

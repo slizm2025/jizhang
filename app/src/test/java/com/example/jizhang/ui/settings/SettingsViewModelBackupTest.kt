@@ -1,0 +1,94 @@
+package com.example.jizhang.ui.settings
+
+import android.content.Context
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import com.example.jizhang.data.backup.BackupSnapshots
+import com.example.jizhang.data.backup.JsonBackup
+import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.LedgerEntity
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SettingsViewModelBackupTest {
+    private lateinit var context: Context
+    private lateinit var database: AppDatabase
+    private lateinit var viewModel: SettingsViewModel
+    private val store = ViewModelStore()
+
+    @Before fun setUp() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        context = RuntimeEnvironment.getApplication()
+        BackupSnapshots.getSnapshotDir(context).deleteRecursively()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        database.ledgerDao().insert(LedgerEntity(1, "original", "", 0, createdAt = 1))
+        viewModel = SettingsViewModel(UserPreferences(context), database)
+        store.put("settings", viewModel)
+        Unit
+    }
+
+    @After fun tearDown() {
+        store.clear()
+        database.close()
+        Dispatchers.resetMain()
+    }
+
+    @Test fun repeatedInvalidImportsKeepSnapshotsAndReleaseBusyState() = runBlocking {
+        val dir = BackupSnapshots.getSnapshotDir(context).apply { mkdirs() }
+        val files = (1..3).map { File(dir, "snapshot-legacy-$it.json").apply { writeText("old-$it") } }
+        repeat(3) {
+            val message = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+            viewModel.importJsonBackup(context, "not-json")
+            assertTrue(withTimeout(10000) { message.await() }.startsWith("导入失败"))
+            val state = withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
+            assertEquals(files.map { it.name }.toSet(), state.snapshots.map { it.fileName }.toSet())
+            assertNull(state.pendingImportJson)
+        }
+        assertEquals("original", database.ledgerDao().getLedgerById(1)?.name)
+        files.forEach { assertTrue(it.exists()) }
+    }
+
+    @Test fun localSnapshotRestoreRefreshesListAndCanBeUndone() = runBlocking {
+        val target = BackupSnapshots.saveSnapshot(context, JsonBackup.createBackupJson(database))
+        val ledger = database.ledgerDao().getLedgerById(1)!!
+        database.ledgerDao().update(ledger.copy(name = "current"))
+        val selected = BackupSnapshots.listSnapshots(context).single()
+        viewModel.selectSnapshotForRestore(selected)
+
+        val restored = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.restoreFromSnapshot(context, selected)
+        assertTrue(withTimeout(10000) { restored.await() }.startsWith("快照恢复成功"))
+        val state = withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
+        assertNull(state.selectedSnapshotForRestore)
+        assertEquals("original", database.ledgerDao().getLedgerById(1)?.name)
+        val undo = state.snapshots.single { it.file != target }
+
+        val undone = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.restoreFromSnapshot(context, undo)
+        assertTrue(withTimeout(10000) { undone.await() }.startsWith("快照恢复成功"))
+        withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
+        assertEquals("current", database.ledgerDao().getLedgerById(1)?.name)
+    }
+}

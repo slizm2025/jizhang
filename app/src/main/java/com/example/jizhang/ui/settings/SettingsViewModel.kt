@@ -4,10 +4,17 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.jizhang.data.backup.BackupRestore
+import com.example.jizhang.data.backup.BackupSnapshots
 import com.example.jizhang.data.backup.CsvExport
 import com.example.jizhang.data.backup.JsonBackup
+import com.example.jizhang.data.backup.RestoreOutcome
+import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.di.ServiceLocator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,9 +22,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -26,11 +34,15 @@ data class SettingsUiState(
     val lastBackupTime: Long = 0L,
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
-    val pendingImportJson: String? = null
+    val pendingImportJson: String? = null,
+    val snapshots: List<SnapshotItem> = emptyList(),
+    val selectedSnapshotForRestore: SnapshotItem? = null,
+    val userProfile: UserProfile = UserProfile()
 )
 
 class SettingsViewModel(
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    private val database: AppDatabase = ServiceLocator.database
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -39,11 +51,33 @@ class SettingsViewModel(
     private val _message = MutableSharedFlow<String>()
     val message: SharedFlow<String> = _message.asSharedFlow()
 
+    private val opMutex = Mutex()
+
     init {
         viewModelScope.launch {
             userPreferences.lastBackupTime.collect { time ->
-                _uiState.value = _uiState.value.copy(lastBackupTime = time)
+                _uiState.update { it.copy(lastBackupTime = time) }
             }
+        }
+        viewModelScope.launch {
+            userPreferences.userProfile.collect { profile ->
+                _uiState.update { it.copy(userProfile = profile) }
+            }
+        }
+    }
+
+    fun loadSnapshots(context: Context) {
+        viewModelScope.launch { refreshSnapshots(context) }
+    }
+
+    private suspend fun refreshSnapshots(context: Context) {
+        try {
+            val list = BackupSnapshots.listSnapshots(context)
+            _uiState.update { it.copy(snapshots = list) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _message.emit("加载本地快照失败: ${e.message}")
         }
     }
 
@@ -55,54 +89,65 @@ class SettingsViewModel(
     fun suggestCsvFileName(): String = "export-${timestamp()}.csv"
 
     private fun timestamp(): String =
-        SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
     /**
      * 导出 JSON 到用户通过系统文件选择器指定的位置。
-     *
-     * 必须用 SAF（而不是 getExternalFilesDir）：应用私有外部目录会在**卸载时被系统一并删除**，
-     * 而备份的全部意义就是「App 没了还能恢复」。此外 Android 11+ 起 /Android/data/ 对
-     * 文件管理器和网盘 App 不可见，存在那里就无法同步到云端。
      */
     fun exportJsonTo(context: Context, uri: Uri) {
         viewModelScope.launch {
+            if (!opMutex.tryLock()) {
+                _message.emit("当前有其他备份或恢复任务正在执行，请稍候")
+                return@launch
+            }
             try {
                 _uiState.value = _uiState.value.copy(isExporting = true)
-                val jsonString = JsonBackup.createBackupJson(ServiceLocator.database)
+                val jsonString = JsonBackup.createBackupJson(database)
                 writeTextToUri(context, uri, jsonString)
                 userPreferences.setLastBackupTime(System.currentTimeMillis())
                 _message.emit("JSON 备份已导出")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _message.emit("备份失败: ${e.message}")
             } finally {
                 _uiState.value = _uiState.value.copy(isExporting = false)
+                opMutex.unlock()
             }
         }
     }
 
     fun exportCsvTo(context: Context, uri: Uri) {
         viewModelScope.launch {
+            if (!opMutex.tryLock()) {
+                _message.emit("当前有其他备份或恢复任务正在执行，请稍候")
+                return@launch
+            }
             try {
                 _uiState.value = _uiState.value.copy(isExporting = true)
-                val csvContent = CsvExport.exportToCsv(ServiceLocator.database)
+                val csvContent = CsvExport.exportToCsv(database)
                 writeTextToUri(context, uri, csvContent)
                 _message.emit("CSV 已导出")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _message.emit("CSV 导出失败: ${e.message}")
             } finally {
                 _uiState.value = _uiState.value.copy(isExporting = false)
+                opMutex.unlock()
             }
         }
     }
 
     /**
-     * 导入 JSON：全量覆盖。
-     *
-     * 覆盖前先在应用内部目录写一份快照，用于「刚才导错了」的即时撤销。
-     * 注意这份快照只能撤销误操作，**不能当灾难备份**——卸载 App 时它会一起消失。
+     * 导入外部 JSON：读取并准备覆盖确认。
      */
     fun readBackupFile(context: Context, uri: Uri) {
         viewModelScope.launch {
+            if (!opMutex.tryLock()) {
+                _message.emit("当前有其他备份或恢复任务正在执行，请稍候")
+                return@launch
+            }
             try {
                 _uiState.value = _uiState.value.copy(isImporting = true)
                 val content = withContext(Dispatchers.IO) {
@@ -114,10 +159,13 @@ class SettingsViewModel(
                     content.isNullOrBlank() -> _message.emit("备份文件内容为空")
                     else -> _uiState.value = _uiState.value.copy(pendingImportJson = content)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _message.emit("读取文件失败: ${e.message}")
             } finally {
                 _uiState.value = _uiState.value.copy(isImporting = false)
+                opMutex.unlock()
             }
         }
     }
@@ -126,43 +174,60 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(pendingImportJson = null)
     }
 
+    fun selectSnapshotForRestore(snapshot: SnapshotItem) {
+        _uiState.value = _uiState.value.copy(selectedSnapshotForRestore = snapshot)
+    }
+
+    fun clearSelectedSnapshot() {
+        _uiState.value = _uiState.value.copy(selectedSnapshotForRestore = null)
+    }
+
     fun importJsonBackup(context: Context, jsonContent: String) {
-        viewModelScope.launch {
-            try {
-                _uiState.value = _uiState.value.copy(isImporting = true, pendingImportJson = null)
-
-                val snapshotPath = writePreImportSnapshot(context)
-
-                val result = JsonBackup.restoreFromJson(ServiceLocator.database, jsonContent)
-                if (result.isSuccess) {
-                    _message.emit("导入恢复成功！覆盖前快照：$snapshotPath")
-                } else {
-                    _message.emit("导入失败，数据未改动: ${result.exceptionOrNull()?.message}")
-                }
-            } catch (e: Exception) {
-                _message.emit("导入异常: ${e.message}")
-            } finally {
-                _uiState.value = _uiState.value.copy(isImporting = false)
-            }
+        runRestore(context, "导入恢复成功", "导入失败") {
+            BackupRestore.fromJson(context, database, jsonContent)
         }
     }
 
-    private suspend fun writePreImportSnapshot(context: Context): String =
-        withContext(Dispatchers.IO) {
-            val snapshot = JsonBackup.createBackupJson(ServiceLocator.database)
-            val dir = File(context.filesDir, "snapshots")
-            if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, "snapshot-${timestamp()}.json")
-            file.writeText(snapshot)
-
-            // 快照只保留最近 3 份，避免无上限增长
-            dir.listFiles { f -> f.name.startsWith("snapshot-") }
-                ?.sortedByDescending { it.lastModified() }
-                ?.drop(3)
-                ?.forEach { it.delete() }
-
-            file.name
+    fun restoreFromSnapshot(context: Context, snapshot: SnapshotItem) {
+        runRestore(context, "快照恢复成功", "快照恢复失败") {
+            BackupRestore.fromSnapshot(context, database, snapshot.file)
         }
+    }
+
+    private fun runRestore(
+        context: Context,
+        successMessage: String,
+        failureMessage: String,
+        restore: suspend () -> Result<RestoreOutcome>
+    ) {
+        viewModelScope.launch {
+            if (!opMutex.tryLock()) {
+                _message.emit("当前有其他备份或恢复任务正在执行，请稍候")
+                return@launch
+            }
+            try {
+                _uiState.update {
+                    it.copy(isImporting = true, pendingImportJson = null, selectedSnapshotForRestore = null)
+                }
+                val result = restore()
+                refreshSnapshots(context)
+                if (result.isSuccess) {
+                    val outcome = result.getOrThrow()
+                    val warning = outcome.cleanupWarning?.let { "；旧快照清理未完成: $it" }.orEmpty()
+                    _message.emit("$successMessage！覆盖前快照：${outcome.savedSnapshot.name}$warning")
+                } else {
+                    _message.emit("$failureMessage，数据未改动: ${result.exceptionOrNull()?.message}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.emit("$failureMessage: ${e.message}")
+            } finally {
+                _uiState.update { it.copy(isImporting = false) }
+                opMutex.unlock()
+            }
+        }
+    }
 
     private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) {
         withContext(Dispatchers.IO) {

@@ -4,7 +4,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,18 +42,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.R
+import com.example.jizhang.data.backup.SnapshotItem
+import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.Celadon
-import com.example.jizhang.ui.theme.HoneyAmber
-import com.example.jizhang.ui.theme.YoungShoot
+import com.example.jizhang.ui.theme.AppleBlue
 import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.Money
+import com.example.jizhang.util.SalaryCalculator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,32 +69,31 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToLedgerManage: () -> Unit,
     onNavigateToCategoryManage: () -> Unit,
+    onNavigateToProfile: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
+        viewModel.loadSnapshots(context)
         viewModel.message.collect { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
         }
     }
 
-    // 导出 JSON：由用户选择保存位置
     val jsonExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         uri?.let { viewModel.exportJsonTo(context, it) }
     }
 
-    // 导出 CSV
     val csvExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri: Uri? ->
         uri?.let { viewModel.exportCsvTo(context, it) }
     }
 
-    // 导入 JSON 文件选择器
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -101,7 +107,15 @@ fun SettingsScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
-                title = { Text("设置与备份", fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp) },
+                title = {
+                    Text(
+                        "设置与备份",
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.2).sp
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -117,9 +131,71 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. 业务管理模块 (Apple Inset Grouped List)
             item {
                 Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    "身份与收入模式",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+
+            item {
+                val profile = uiState.userProfile
+                val (profileIconRes, profileBgTint, profileSubtitle) = when (profile.mode) {
+                    UserIdentityMode.STUDENT -> Triple(
+                        R.drawable.ic_setting_profile_student,
+                        Color(0xFFECF6F0),
+                        "学生模式 · 每月生活费 ¥${Money.formatCents(profile.monthlyAllowanceCents)}"
+                    )
+                    UserIdentityMode.CAREER -> {
+                        val breakdown = SalaryCalculator.calculate(profile)
+                        Triple(
+                            R.drawable.ic_setting_profile_career,
+                            Color(0xFFFAF3E8),
+                            "职场模式 · 预计到手 ¥${Money.formatCents(breakdown.netSalaryCents)}（含五险一金与个税）"
+                        )
+                    }
+                    UserIdentityMode.UNSET -> Triple(
+                        R.drawable.ic_setting_profile_unset,
+                        Color(0xFFEDF6F5),
+                        "选择学生（固定生活费）或职场（工资与五险一金扣除）"
+                    )
+                }
+                AppleCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleClickable(pressedScale = 0.98f) { onNavigateToProfile() }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SettingIconBadge(
+                            resId = profileIconRes,
+                            bgTint = profileBgTint,
+                            contentDescription = "个人身份与收入规划"
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("个人身份与收入规划", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                profileSubtitle,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "基础数据管理",
                     fontSize = 13.sp,
@@ -132,7 +208,6 @@ fun SettingsScreen(
             item {
                 AppleCard {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // 账本管理
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -140,23 +215,18 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_ledger,
+                                bgTint = Color(0xFFECF6F0),
+                                contentDescription = "账本管理"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Text("账本管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         }
 
-                        AppleListDivider()
+                        AppleListDivider(startIndent = 70.dp)
 
-                        // 分类管理
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -164,15 +234,11 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_category,
+                                bgTint = Color(0xFFFAF3E8),
+                                contentDescription = "两级分类管理"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Text("两级分类管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
@@ -181,7 +247,6 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. 数据备份与恢复模块
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -196,8 +261,7 @@ fun SettingsScreen(
             item {
                 AppleCard {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // 导出 JSON
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .appleClickable(pressedScale = 0.98f) {
@@ -205,38 +269,33 @@ fun SettingsScreen(
                                         jsonExportLauncher.launch(viewModel.suggestJsonFileName())
                                     }
                                 }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(YoungShoot.copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = YoungShoot, modifier = Modifier.size(20.dp))
-                                }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Text("导出 JSON 完整备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            val lastBackupStr = if (uiState.lastBackupTime > 0) {
-                                "${DateRange.formatDate(uiState.lastBackupTime)} ${DateRange.formatTime(uiState.lastBackupTime)}"
-                            } else {
-                                "从未备份"
-                            }
-                            Text(
-                                "上次备份：$lastBackupStr（可存入网盘实现多端同步）",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 50.dp)
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_backup_export,
+                                bgTint = Color(0xFFECF6F0),
+                                contentDescription = "导出 JSON 完整备份"
                             )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("导出 JSON 完整备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val lastBackupStr = if (uiState.lastBackupTime > 0) {
+                                    "${DateRange.formatDate(uiState.lastBackupTime)} ${DateRange.formatTime(uiState.lastBackupTime)}"
+                                } else {
+                                    "从未备份"
+                                }
+                                Text(
+                                    "上次备份：$lastBackupStr（可存入网盘多端同步）",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
-                        AppleListDivider()
+                        AppleListDivider(startIndent = 70.dp)
 
-                        // 导出 CSV
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -248,25 +307,21 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Celadon.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.TableChart, contentDescription = null, tint = Celadon, modifier = Modifier.size(20.dp))
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_csv_export,
+                                bgTint = Color(0xFFEDF6F5),
+                                contentDescription = "导出 CSV 表格"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("导出 CSV 表格", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text("单向导出，供 Excel 查看与二次分析", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
-                        AppleListDivider()
+                        AppleListDivider(startIndent = 70.dp)
 
-                        // 导入恢复
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -278,19 +333,77 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(HoneyAmber.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.CloudDownload, contentDescription = null, tint = HoneyAmber, modifier = Modifier.size(20.dp))
-                            }
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_backup_import,
+                                bgTint = Color(0xFFFAF3E8),
+                                contentDescription = "导入恢复 JSON 备份"
+                            )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("导入恢复 JSON 备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text("全量覆盖恢复（覆盖前会自动在本地生成安全快照）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "本地安全快照（最近 3 份）",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (uiState.isImporting) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
+                }
+            }
+
+            item {
+                AppleCard {
+                    if (uiState.snapshots.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingIconBadge(
+                                resId = R.drawable.ic_setting_snapshot,
+                                bgTint = Color(0xFFEDF5FB),
+                                contentDescription = "本地快照"
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                "暂无本地快照（导入或恢复前将自动保存）",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            uiState.snapshots.forEachIndexed { index, snapshot ->
+                                if (index > 0) {
+                                    AppleListDivider(startIndent = 70.dp)
+                                }
+                                SnapshotRow(
+                                    snapshot = snapshot,
+                                    enabled = !uiState.isImporting && !uiState.isExporting,
+                                    onRestoreClick = {
+                                        viewModel.selectSnapshotForRestore(snapshot)
+                                    }
+                                )
                             }
                         }
                     }
@@ -326,5 +439,120 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    uiState.selectedSnapshotForRestore?.let { snapshot ->
+        AlertDialog(
+            shape = RoundedCornerShape(22.dp),
+            onDismissRequest = { viewModel.clearSelectedSnapshot() },
+            title = { Text("恢复该快照？", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("即将恢复快照「${snapshot.fileName}」中的数据。当前数据将在恢复前自动保存为新快照以备撤销。确定继续吗？")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.restoreFromSnapshot(context, snapshot)
+                    }
+                ) {
+                    Text("确定恢复", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.clearSelectedSnapshot() }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SnapshotRow(
+    snapshot: SnapshotItem,
+    enabled: Boolean,
+    onRestoreClick: () -> Unit
+) {
+    val sizeText = formatFileSize(snapshot.sizeBytes)
+    val timeText = if (snapshot.lastModified > 0) {
+        "${DateRange.formatDate(snapshot.lastModified)} ${DateRange.formatTime(snapshot.lastModified)}"
+    } else {
+        snapshot.fileName
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appleClickable(pressedScale = 0.98f) {
+                if (enabled) onRestoreClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SettingIconBadge(
+            resId = R.drawable.ic_setting_snapshot,
+            bgTint = Color(0xFFEDF5FB),
+            contentDescription = "恢复快照"
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                snapshot.fileName,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                "$timeText · $sizeText",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            "恢复",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) AppleBlue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        )
+    }
+}
+
+/**
+ * 设置页统一可爱图标徽章：与全站 CuteIconBadge 保持一致的柔和底色、圆角与描边风格
+ */
+@Composable
+private fun SettingIconBadge(
+    @DrawableRes resId: Int,
+    bgTint: Color,
+    contentDescription: String? = null
+) {
+    val corner = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(corner)
+            .background(bgTint)
+            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), corner),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = resId),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        )
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 }

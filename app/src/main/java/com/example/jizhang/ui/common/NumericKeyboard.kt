@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 @Composable
 fun NumericKeyboard(
@@ -44,6 +46,7 @@ fun NumericKeyboard(
     isMinimized: Boolean = false,
     onToggleMinimize: () -> Unit = {},
     categoryHint: String? = null,
+    categoryLeadingIcon: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
@@ -78,6 +81,10 @@ fun NumericKeyboard(
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
+                if (categoryLeadingIcon != null) {
+                    categoryLeadingIcon()
+                    Spacer(modifier = Modifier.width(5.dp))
+                }
                 Text(
                     text = categoryHint ?: "支出",
                     fontSize = 13.sp,
@@ -204,6 +211,8 @@ fun NumericKeyboard(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.primary)
                         .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                            val evaluated = evaluateSimpleExpression(amountInput)
+                            onInputChanged(evaluated)
                             onConfirm()
                         }
                         .padding(horizontal = 20.dp),
@@ -353,7 +362,7 @@ private fun handleKeyPress(
     }
 }
 
-private fun evaluateSimpleExpression(input: String): String {
+internal fun evaluateSimpleExpression(input: String): String {
     if (input.isEmpty()) return "0"
     val clean = if (input.last() == '+' || input.last() == '-') input.dropLast(1) else input
     if (clean.isEmpty()) return "0"
@@ -379,11 +388,11 @@ private fun evaluateSimpleExpression(input: String): String {
     if (tokens.isEmpty()) return "0"
 
     try {
-        var total = tokens[0].toDoubleOrNull() ?: 0.0
+        var total = tokens[0].toBigDecimalOrNull() ?: BigDecimal.ZERO
         var i = 1
         while (i < tokens.size) {
             val op = tokens[i]
-            val nextVal = if (i + 1 < tokens.size) tokens[i + 1].toDoubleOrNull() ?: 0.0 else 0.0
+            val nextVal = if (i + 1 < tokens.size) tokens[i + 1].toBigDecimalOrNull() ?: BigDecimal.ZERO else BigDecimal.ZERO
             if (op == "+") {
                 total += nextVal
             } else if (op == "-") {
@@ -392,12 +401,8 @@ private fun evaluateSimpleExpression(input: String): String {
             i += 2
         }
 
-        if (total < 0) total = 0.0
-        return if (total % 1.0 == 0.0) {
-            total.toLong().toString()
-        } else {
-            String.format(java.util.Locale.US, "%.2f", total).trimEnd('0').trimEnd('.')
-        }
+        return total.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+            .stripTrailingZeros().toPlainString()
     } catch (_: Exception) {
         return clean
     }

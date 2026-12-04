@@ -12,6 +12,7 @@ import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.StatsRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.LedgerSelection
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +27,8 @@ import java.time.YearMonth
 enum class TimeGranularity(val label: String) {
     DAY("日"),
     WEEK("周"),
-    MONTH("月")
+    MONTH("月"),
+    YEAR("年")
 }
 
 data class DayTrendItem(
@@ -35,6 +37,16 @@ data class DayTrendItem(
     val expenseCents: Long,
     val incomeCents: Long
 )
+
+data class YearMonthSummaryItem(
+    val yearMonth: YearMonth,
+    val monthNumber: Int,
+    val incomeCents: Long,
+    val expenseCents: Long
+) {
+    val balanceCents: Long get() = incomeCents - expenseCents
+    val hasRecords: Boolean get() = incomeCents > 0L || expenseCents > 0L
+}
 
 data class ComparisonData(
     val currentPeriodExpense: Long,
@@ -48,6 +60,7 @@ data class StatsUiState(
     val granularity: TimeGranularity = TimeGranularity.MONTH,
     val selectedDate: LocalDate = LocalDate.now(DateRange.zoneId),
     val selectedYearMonth: YearMonth = YearMonth.now(DateRange.zoneId),
+    val selectedYear: Int = LocalDate.now(DateRange.zoneId).year,
     val dateRangeFrom: Long = 0L,
     val dateRangeTo: Long = 0L,
     val displayDateText: String = "",
@@ -55,7 +68,10 @@ data class StatsUiState(
     val ledgers: List<LedgerEntity> = emptyList(),
     val categoryRanks: List<CategorySumRow> = emptyList(),
     val totalAmountCents: Long = 0L,
+    val periodExpenseCents: Long = 0L,
+    val periodIncomeCents: Long = 0L,
     val trendMonths: List<MonthSumRow> = emptyList(),
+    val yearMonthlyBreakdown: List<YearMonthSummaryItem> = emptyList(),
     val trendWeekDays: List<DayTrendItem> = emptyList(),
     val comparison: ComparisonData = ComparisonData(0, 0, "上期", null),
     val topExpenses: List<RecordWithCategoryAndTags> = emptyList()
@@ -70,6 +86,7 @@ class StatsViewModel(
     private val _granularity = MutableStateFlow(TimeGranularity.MONTH)
     private val _selectedDate = MutableStateFlow(LocalDate.now(DateRange.zoneId))
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
+    private val _selectedYear = MutableStateFlow(LocalDate.now(DateRange.zoneId).year)
     private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
 
@@ -89,11 +106,24 @@ class StatsViewModel(
         }
     }
 
+    private data class TimeSelection(
+        val gran: TimeGranularity,
+        val date: LocalDate,
+        val ym: YearMonth,
+        val year: Int
+    )
+
+    private data class PeriodSummaries(
+        val curExpense: Long,
+        val curIncome: Long,
+        val prevExpense: Long
+    )
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeStats() {
         viewModelScope.launch {
-            val timeFlow = combine(_granularity, _selectedDate, _selectedYm) { gran, date, ym ->
-                Triple(gran, date, ym)
+            val timeFlow = combine(_granularity, _selectedDate, _selectedYm, _selectedYear) { gran, date, ym, year ->
+                TimeSelection(gran, date, ym, year)
             }
 
             combine(
@@ -101,32 +131,58 @@ class StatsViewModel(
                 timeFlow,
                 _selectedType,
                 ledgerRepo.activeLedgers
-            ) { ledgerId, (gran, date, ym), type, ledgers ->
-                Params(ledgerId, gran, date, ym, type, ledgers)
+            ) { ledgerId, time, type, ledgers ->
+                val effectiveLedgerId = LedgerSelection.forOverview(ledgerId, ledgers)
+                Params(effectiveLedgerId, time.gran, time.date, time.ym, time.year, type, ledgers)
             }.flatMapLatest { p ->
-                val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.ym)
+                val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.ym, p.year)
 
-                // 聚合当前期与对比期
                 val summariesFlow = combine(
                     statsRepo.getSummaryByRange(from, to, p.ledgerId),
                     statsRepo.getSummaryByRange(prevFrom, prevTo, p.ledgerId)
                 ) { curSummary, prevSummary ->
-                    Pair(curSummary?.expenseCents ?: 0L, prevSummary?.expenseCents ?: 0L)
+                    PeriodSummaries(
+                        curExpense = curSummary?.expenseCents ?: 0L,
+                        curIncome = curSummary?.incomeCents ?: 0L,
+                        prevExpense = prevSummary?.expenseCents ?: 0L
+                    )
                 }
 
-                // 针对不同颗粒度分别构建走势图数据源
-                val trendMonthsFlow = if (p.gran == TimeGranularity.MONTH) {
-                    val trendStart = p.ym.minusMonths(11).atDay(1).atStartOfDay(DateRange.zoneId).toInstant().toEpochMilli()
-                    statsRepo.sumByMonth(trendStart, to, p.ledgerId).map { rows ->
-                        val byMonth = rows.associateBy { it.ym }
-                        (0 until 12).reversed().map { offset ->
-                            val month = p.ym.minusMonths(offset.toLong())
-                            val key = "${month.year}${month.monthValue.toString().padStart(2, '0')}"
-                            byMonth[key] ?: MonthSumRow(key, 0L, 0L)
+                // 月度：近12个月走势；年度：该年 1~12 月完整明细
+                val trendAndYearFlow = when (p.gran) {
+                    TimeGranularity.MONTH -> {
+                        val trendStart = p.ym.minusMonths(11).atDay(1).atStartOfDay(DateRange.zoneId).toInstant().toEpochMilli()
+                        statsRepo.sumByMonth(trendStart, to, p.ledgerId).map { rows ->
+                            val byMonth = rows.associateBy { it.ym }
+                            val months = (0 until 12).reversed().map { offset ->
+                                val month = p.ym.minusMonths(offset.toLong())
+                                val key = "${month.year}${month.monthValue.toString().padStart(2, '0')}"
+                                byMonth[key] ?: MonthSumRow(key, 0L, 0L)
+                            }
+                            Pair(months, emptyList<YearMonthSummaryItem>())
                         }
                     }
-                } else {
-                    MutableStateFlow(emptyList())
+                    TimeGranularity.YEAR -> {
+                        statsRepo.sumByMonth(from, to, p.ledgerId).map { rows ->
+                            val byMonth = rows.associateBy { it.ym }
+                            val monthRows = (1..12).map { m ->
+                                val key = "${p.year}${m.toString().padStart(2, '0')}"
+                                byMonth[key] ?: MonthSumRow(key, 0L, 0L)
+                            }
+                            val breakdown = (1..12).map { m ->
+                                val key = "${p.year}${m.toString().padStart(2, '0')}"
+                                val row = byMonth[key]
+                                YearMonthSummaryItem(
+                                    yearMonth = YearMonth.of(p.year, m),
+                                    monthNumber = m,
+                                    incomeCents = row?.incomeCents ?: 0L,
+                                    expenseCents = row?.expenseCents ?: 0L
+                                )
+                            }
+                            Pair(monthRows, breakdown)
+                        }
+                    }
+                    else -> MutableStateFlow(Pair(emptyList(), emptyList()))
                 }
 
                 val trendWeekDaysFlow = if (p.gran == TimeGranularity.WEEK) {
@@ -159,20 +215,22 @@ class StatsViewModel(
 
                 combine(
                     statsRepo.sumByPrimaryCategory(p.type, from, to, p.ledgerId),
-                    trendMonthsFlow,
+                    trendAndYearFlow,
                     trendWeekDaysFlow,
                     summariesFlow,
                     statsRepo.getTopExpenses(from, to, p.ledgerId, limit = 10)
-                ) { catRanks, trendMonths, trendWeekDays, summaries, tops ->
+                ) { catRanks, (trendMonths, yearBreakdown), trendWeekDays, summaries, tops ->
                     val total = catRanks.sumOf { it.totalCents }
-                    val (curExp, prevExp) = summaries
-                    val momPercent = if (prevExp > 0) ((curExp - prevExp).toDouble() / prevExp) * 100 else null
+                    val momPercent = if (summaries.prevExpense > 0) {
+                        ((summaries.curExpense - summaries.prevExpense).toDouble() / summaries.prevExpense) * 100
+                    } else null
 
                     StatsUiState(
                         currentLedgerId = p.ledgerId,
                         granularity = p.gran,
                         selectedDate = p.date,
                         selectedYearMonth = p.ym,
+                        selectedYear = p.year,
                         dateRangeFrom = from,
                         dateRangeTo = to,
                         displayDateText = displayText,
@@ -180,11 +238,14 @@ class StatsViewModel(
                         ledgers = p.ledgers,
                         categoryRanks = catRanks,
                         totalAmountCents = total,
+                        periodExpenseCents = summaries.curExpense,
+                        periodIncomeCents = summaries.curIncome,
                         trendMonths = trendMonths,
+                        yearMonthlyBreakdown = yearBreakdown,
                         trendWeekDays = trendWeekDays,
                         comparison = ComparisonData(
-                            currentPeriodExpense = curExp,
-                            previousPeriodExpense = prevExp,
+                            currentPeriodExpense = summaries.curExpense,
+                            previousPeriodExpense = summaries.prevExpense,
                             previousPeriodLabel = prevLabel,
                             growthPercent = momPercent
                         ),
@@ -202,6 +263,7 @@ class StatsViewModel(
         val gran: TimeGranularity,
         val date: LocalDate,
         val ym: YearMonth,
+        val year: Int,
         val type: Int,
         val ledgers: List<LedgerEntity>
     )
@@ -218,7 +280,8 @@ class StatsViewModel(
     private fun calculateRanges(
         gran: TimeGranularity,
         date: LocalDate,
-        ym: YearMonth
+        ym: YearMonth,
+        year: Int
     ): RangeResult {
         return when (gran) {
             TimeGranularity.DAY -> {
@@ -257,6 +320,18 @@ class StatsViewModel(
                     displayText = DateRange.formatYearMonthDisplay(ym)
                 )
             }
+            TimeGranularity.YEAR -> {
+                val (from, to) = DateRange.getYearRange(year)
+                val (prevFrom, prevTo) = DateRange.getYearRange(year - 1)
+                RangeResult(
+                    from = from,
+                    to = to,
+                    prevFrom = prevFrom,
+                    prevTo = prevTo,
+                    prevLabel = "较上年",
+                    displayText = DateRange.formatYearDisplay(year)
+                )
+            }
         }
     }
 
@@ -267,41 +342,47 @@ class StatsViewModel(
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
         _selectedYm.value = YearMonth.of(date.year, date.monthValue)
+        _selectedYear.value = date.year
+    }
+
+    fun selectYear(year: Int) {
+        _selectedYear.value = year
+        _selectedYm.value = YearMonth.of(year, _selectedYm.value.monthValue)
+        _selectedDate.value = LocalDate.of(year, _selectedYm.value.monthValue, 1)
+    }
+
+    fun jumpToMonth(ym: YearMonth) {
+        _selectedYm.value = ym
+        _selectedYear.value = ym.year
+        _selectedDate.value = ym.atDay(1)
+        _granularity.value = TimeGranularity.MONTH
     }
 
     fun navigatePrevious() {
         when (_granularity.value) {
-            TimeGranularity.DAY -> {
-                val newDate = _selectedDate.value.minusDays(1)
-                selectDate(newDate)
-            }
-            TimeGranularity.WEEK -> {
-                val newDate = _selectedDate.value.minusWeeks(1)
-                selectDate(newDate)
-            }
+            TimeGranularity.DAY -> selectDate(_selectedDate.value.minusDays(1))
+            TimeGranularity.WEEK -> selectDate(_selectedDate.value.minusWeeks(1))
             TimeGranularity.MONTH -> {
                 val newYm = _selectedYm.value.minusMonths(1)
                 _selectedYm.value = newYm
+                _selectedYear.value = newYm.year
                 _selectedDate.value = newYm.atDay(1)
             }
+            TimeGranularity.YEAR -> selectYear(_selectedYear.value - 1)
         }
     }
 
     fun navigateNext() {
         when (_granularity.value) {
-            TimeGranularity.DAY -> {
-                val newDate = _selectedDate.value.plusDays(1)
-                selectDate(newDate)
-            }
-            TimeGranularity.WEEK -> {
-                val newDate = _selectedDate.value.plusWeeks(1)
-                selectDate(newDate)
-            }
+            TimeGranularity.DAY -> selectDate(_selectedDate.value.plusDays(1))
+            TimeGranularity.WEEK -> selectDate(_selectedDate.value.plusWeeks(1))
             TimeGranularity.MONTH -> {
                 val newYm = _selectedYm.value.plusMonths(1)
                 _selectedYm.value = newYm
+                _selectedYear.value = newYm.year
                 _selectedDate.value = newYm.atDay(1)
             }
+            TimeGranularity.YEAR -> selectYear(_selectedYear.value + 1)
         }
     }
 
@@ -311,6 +392,7 @@ class StatsViewModel(
 
     fun selectYearMonth(ym: YearMonth) {
         _selectedYm.value = ym
+        _selectedYear.value = ym.year
         _selectedDate.value = ym.atDay(1)
     }
 

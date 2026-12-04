@@ -12,7 +12,10 @@ import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.di.ServiceLocator
+import com.example.jizhang.ui.common.evaluateSimpleExpression
 import com.example.jizhang.util.Money
+import com.example.jizhang.util.LedgerSelection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,11 +36,13 @@ data class RecordUiState(
     val selectedCategoryId: Long = 0,
     val occurredAt: Long = System.currentTimeMillis(),
     val note: String = "",
+    val imagePath: String? = null,
     val selectedTagIds: Set<Long> = emptySet(),
     val ledgers: List<LedgerEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
-    val isSaved: Boolean = false
+    val isSaved: Boolean = false,
+    val isLoading: Boolean = true
 )
 
 class RecordViewModel(
@@ -53,6 +58,8 @@ class RecordViewModel(
     private val _message = MutableSharedFlow<String>()
     @Volatile private var isSaving = false
     val message: SharedFlow<String> = _message.asSharedFlow()
+    private var originalRecord: RecordEntity? = null
+    private var typeJob: Job? = null
 
     /**
      * 初始化任务的句柄。loadRecordForEdit 必须先 join 它，否则两个协程会竞争 _uiState：
@@ -62,15 +69,10 @@ class RecordViewModel(
 
     private suspend fun loadInitialData() {
         val ledgers = ledgerRepo.activeLedgers.first()
-        val currentLedgerId = userPreferences.currentLedgerId.first() ?: ledgers.firstOrNull()?.id ?: 0L
+        val currentLedgerId = LedgerSelection.forNewRecord(userPreferences.currentLedgerId.first(), ledgers)
         val tags = recordRepo.allTags.first()
-        val categories = categoryRepo.getCategoriesByType(_uiState.value.type).first()
-        val primaryCat = categories.firstOrNull { it.parentId == null }
-        val defaultCategory = if (primaryCat != null) {
-            categories.firstOrNull { it.parentId == primaryCat.id } ?: primaryCat
-        } else {
-            categories.firstOrNull()
-        }
+        val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), _uiState.value.type)
+        val defaultCategory = RecordFormOptions.defaultCategory(categories)
 
         _uiState.update {
             it.copy(
@@ -78,18 +80,26 @@ class RecordViewModel(
                 selectedLedgerId = currentLedgerId,
                 tags = tags,
                 categories = categories,
-                selectedPrimaryCategoryId = primaryCat?.id ?: 0L,
-                selectedCategoryId = defaultCategory?.id ?: 0L
+                selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
+                selectedCategoryId = defaultCategory?.id ?: 0L,
+                isLoading = it.editingRecordId != null
             )
         }
     }
 
     fun loadRecordForEdit(recordId: Long) {
+        _uiState.update { it.copy(editingRecordId = recordId, isLoading = true) }
         viewModelScope.launch {
             initJob.join()
-            val record = recordRepo.getRecordById(recordId) ?: return@launch
+            val record = recordRepo.getRecordById(recordId)
+            if (record == null) {
+                _message.emit("记录已不存在，请返回列表")
+                return@launch
+            }
+            originalRecord = record
             val tags = recordRepo.getTagsForRecordSync(recordId).map { it.id }.toSet()
-            val categories = categoryRepo.getCategoriesByType(record.type).first()
+            val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), record.type, record.categoryId)
+            val ledgers = ledgerRepo.allLedgers.first().filter { !it.archived || it.id == record.ledgerId }
             val selectedCat = categories.find { it.id == record.categoryId }
             val primaryId = if (selectedCat?.parentId != null) {
                 selectedCat.parentId
@@ -107,28 +117,32 @@ class RecordViewModel(
                     selectedCategoryId = record.categoryId,
                     occurredAt = record.occurredAt,
                     note = record.note,
+                    imagePath = record.imagePath,
                     selectedTagIds = tags,
-                    categories = categories
+                    categories = categories,
+                    ledgers = ledgers,
+                    isLoading = false
                 )
             }
         }
     }
 
     fun setType(type: Int) {
-        viewModelScope.launch {
-            val categories = categoryRepo.getCategoriesByType(type).first()
-            val primaryCat = categories.firstOrNull { it.parentId == null }
-            val defaultCategory = if (primaryCat != null) {
-                categories.firstOrNull { it.parentId == primaryCat.id } ?: primaryCat
-            } else {
-                categories.firstOrNull()
-            }
+        if (_uiState.value.isLoading) return
+        typeJob?.cancel()
+        _uiState.update { it.copy(isLoading = true) }
+        typeJob = viewModelScope.launch {
+            val retainedId = originalRecord?.takeIf { it.type == type }?.categoryId
+            val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), type, retainedId)
+            val defaultCategory = categories.find { it.id == _uiState.value.selectedCategoryId }
+                ?: RecordFormOptions.defaultCategory(categories)
             _uiState.update {
                 it.copy(
                     type = type,
                     categories = categories,
-                    selectedPrimaryCategoryId = primaryCat?.id ?: 0L,
-                    selectedCategoryId = defaultCategory?.id ?: 0L
+                    selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
+                    selectedCategoryId = defaultCategory?.id ?: 0L,
+                    isLoading = false
                 )
             }
         }
@@ -181,7 +195,9 @@ class RecordViewModel(
     fun saveRecord() {
         if (isSaving) return
         val state = _uiState.value
-        val amountCents = Money.parseToCents(state.amountInput)
+        if (state.isLoading) return
+        val evaluatedInput = evaluateSimpleExpression(state.amountInput)
+        val amountCents = Money.parseToCents(evaluatedInput)
         // 失败时必须给出提示：静默 return 会让人反复点「完成」却不知道发生了什么。
         if (amountCents <= 0) {
             viewModelScope.launch { _message.emit("请输入大于 0 的金额") }
@@ -199,31 +215,46 @@ class RecordViewModel(
         isSaving = true
         viewModelScope.launch {
             try {
+                val ledger = ledgerRepo.getLedgerById(state.selectedLedgerId)
+                val retainingOriginalLedger = originalRecord?.ledgerId == state.selectedLedgerId
+                if (ledger == null || (ledger.archived && !retainingOriginalLedger)) {
+                    _message.emit("该账本已归档或不存在，请选择其他账本")
+                    return@launch
+                }
+                val category = categoryRepo.getCategoryById(state.selectedCategoryId)
+                if (category == null || (category.hidden && originalRecord?.categoryId != category.id)) {
+                    _message.emit("该分类已隐藏或不存在，请选择其他分类")
+                    return@launch
+                }
                 if (state.editingRecordId != null) {
-                recordRepo.updateRecord(
-                    recordId = state.editingRecordId,
-                    ledgerId = state.selectedLedgerId,
-                    categoryId = state.selectedCategoryId,
-                    amountCents = amountCents,
-                    type = state.type,
-                    occurredAt = state.occurredAt,
-                    note = state.note,
-                    imagePath = null,
-                    tagIds = state.selectedTagIds.toList()
-                )
-            } else {
-                recordRepo.insertRecord(
-                    ledgerId = state.selectedLedgerId,
-                    categoryId = state.selectedCategoryId,
-                    amountCents = amountCents,
-                    type = state.type,
-                    occurredAt = state.occurredAt,
-                    note = state.note,
-                    imagePath = null,
-                    tagIds = state.selectedTagIds.toList()
-                )
-            }
+                    recordRepo.updateRecord(
+                        recordId = state.editingRecordId,
+                        ledgerId = state.selectedLedgerId,
+                        categoryId = state.selectedCategoryId,
+                        amountCents = amountCents,
+                        type = state.type,
+                        occurredAt = state.occurredAt,
+                        note = state.note,
+                        imagePath = state.imagePath,
+                        tagIds = state.selectedTagIds.toList()
+                    )
+                } else {
+                    recordRepo.insertRecord(
+                        ledgerId = state.selectedLedgerId,
+                        categoryId = state.selectedCategoryId,
+                        amountCents = amountCents,
+                        type = state.type,
+                        occurredAt = state.occurredAt,
+                        note = state.note,
+                        imagePath = state.imagePath,
+                        tagIds = state.selectedTagIds.toList()
+                    )
+                }
                 _uiState.update { it.copy(isSaved = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _message.emit("保存失败: ${e.message}")
             } finally {
                 isSaving = false
             }

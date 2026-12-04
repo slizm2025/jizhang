@@ -13,6 +13,7 @@ import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
+import com.example.jizhang.util.RecordSortOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -53,8 +55,20 @@ data class SearchFilter(
     val tagId: Long? = null,
     val type: Int? = null,
     val minAmountStr: String = "",
-    val maxAmountStr: String = ""
-)
+    val maxAmountStr: String = "",
+    val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC
+) {
+    fun activeFilterCount(): Int {
+        var count = 0
+        if (datePreset != DatePreset.ALL) count++
+        if (type != null) count++
+        if (primaryCategoryId != null || categoryId != null) count++
+        if (tagId != null) count++
+        if (ledgerId != null) count++
+        if (minAmountStr.isNotBlank() || maxAmountStr.isNotBlank()) count++
+        return count
+    }
+}
 
 data class SearchUiState(
     val filter: SearchFilter = SearchFilter(),
@@ -62,7 +76,9 @@ data class SearchUiState(
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val results: List<RecordWithCategoryAndTags> = emptyList(),
-    val dayGroups: List<SearchDayGroup> = emptyList()
+    val dayGroups: List<SearchDayGroup> = emptyList(),
+    val totalExpenseCents: Long = 0L,
+    val totalIncomeCents: Long = 0L
 )
 
 class SearchViewModel(
@@ -103,6 +119,18 @@ class SearchViewModel(
             ) { ledgers, cats, tags ->
                 Triple(ledgers, cats, tags)
             }.collect { (ledgers, cats, tags) ->
+                // 若通过统计页传入了一级分类 id，自动归位到 primaryCategoryId，保证筛选区高亮与二级分类联动一致
+                val currentFilter = _filter.value
+                if (currentFilter.primaryCategoryId == null && currentFilter.categoryId != null) {
+                    val matched = cats.find { it.id == currentFilter.categoryId }
+                    if (matched != null) {
+                        _filter.value = if (matched.parentId == null) {
+                            currentFilter.copy(primaryCategoryId = matched.id, categoryId = null)
+                        } else {
+                            currentFilter.copy(primaryCategoryId = matched.parentId, categoryId = matched.id)
+                        }
+                    }
+                }
                 _uiState.value = _uiState.value.copy(
                     ledgers = ledgers,
                     categories = cats,
@@ -119,11 +147,11 @@ class SearchViewModel(
 
         viewModelScope.launch {
             _filter
-                .debounce(300)
-                .distinctUntilChanged()
+                .debounce(200)
+                .distinctUntilChangedBy { it.copy(sortOrder = RecordSortOrder.TIME_DESC) }
                 .flatMapLatest { f ->
-                    val minCents = if (f.minAmountStr.isNotBlank()) Money.parseToCents(f.minAmountStr) else null
-                    val maxCents = if (f.maxAmountStr.isNotBlank()) Money.parseToCents(f.maxAmountStr) else null
+                    val minCents = parseAmountOrNull(f.minAmountStr)
+                    val maxCents = parseAmountOrNull(f.maxAmountStr)
                     val kw = f.keyword.trim().ifEmpty { null }
                     val targetCategoryId = f.categoryId ?: f.primaryCategoryId
 
@@ -139,9 +167,21 @@ class SearchViewModel(
                         keyword = kw
                     )
                 }.collect { list ->
+                    val currentSort = _filter.value.sortOrder
+                    val sorted = RecordSortOrder.sortRecords(list, currentSort)
+                    var totalExp = 0L
+                    var totalInc = 0L
+                    for (r in sorted) {
+                        when (r.type) {
+                            RecordType.EXPENSE -> totalExp += r.amountCents
+                            RecordType.INCOME -> totalInc += r.amountCents
+                        }
+                    }
                     _uiState.value = _uiState.value.copy(
-                        results = list,
-                        dayGroups = groupRecordsByDay(list)
+                        results = sorted,
+                        dayGroups = groupRecordsByDay(sorted),
+                        totalExpenseCents = totalExp,
+                        totalIncomeCents = totalInc
                     )
                 }
         }
@@ -190,6 +230,15 @@ class SearchViewModel(
         _filter.value = _filter.value.copy(maxAmountStr = max)
     }
 
+    fun updateSortOrder(order: RecordSortOrder) {
+        _filter.value = _filter.value.copy(sortOrder = order)
+        val reSorted = RecordSortOrder.sortRecords(_uiState.value.results, order)
+        _uiState.value = _uiState.value.copy(
+            results = reSorted,
+            dayGroups = groupRecordsByDay(reSorted)
+        )
+    }
+
     fun updateDatePreset(preset: DatePreset) {
         if (preset == DatePreset.CUSTOM) return
         val (from, to) = rangeForPreset(preset)
@@ -202,10 +251,16 @@ class SearchViewModel(
     }
 
     fun clearFilters() {
-        _filter.value = SearchFilter()
+        _filter.value = SearchFilter(sortOrder = _filter.value.sortOrder)
     }
 
     companion object {
+        internal fun parseAmountOrNull(raw: String): Long? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.none(Char::isDigit)) return null
+            return Money.parseToCents(trimmed)
+        }
+
         fun resolveDatePreset(from: Long?, to: Long?): DatePreset {
             if (from == null && to == null) return DatePreset.ALL
             val today = DateRange.todayRange()

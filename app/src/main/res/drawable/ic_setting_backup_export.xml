@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#183D4F44" android:pathData="M11.50,41.50 a12.50,2.20 0 1,0 25.00,0 a12.50,2.20 0 1,0 -25.00,0 z" />
+    <path android:fillColor="#FFF8EE" android:strokeColor="#3D4F44" android:strokeWidth="1.60" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M10.00,25.50 a7.00,7.00 0 1,0 14.00,0 a7.00,7.00 0 1,0 -14.00,0 z" />
+    <path android:fillColor="#FFF8EE" android:strokeColor="#3D4F44" android:strokeWidth="1.60" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M16.00,20.50 a9.00,9.00 0 1,0 18.00,0 a9.00,9.00 0 1,0 -18.00,0 z" />
+    <path android:fillColor="#FFF8EE" android:strokeColor="#3D4F44" android:strokeWidth="1.60" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M26.00,26.00 a6.50,6.50 0 1,0 13.00,0 a6.50,6.50 0 1,0 -13.00,0 z" />
+    <path android:fillColor="#FFF8EE" android:pathData="M19.00,23.00 h11.00 a4.00,4.00 0 0,1 4.00,4.00 v1.50 a4.00,4.00 0 0,1 -4.00,4.00 h-11.00 a4.00,4.00 0 0,1 -4.00,-4.00 v-1.50 a4.00,4.00 0 0,1 4.00,-4.00 z" />
+    <path android:fillColor="#00000000" android:strokeColor="#3D4F44" android:strokeWidth="1.60" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M15.50,32.50 L33.50,32.50" />
+    <path android:fillColor="#00000000" android:strokeColor="#347D55" android:strokeWidth="2.80" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M24.00,37.00 L24.00,24.50" />
+    <path android:fillColor="#00000000" android:strokeColor="#347D55" android:strokeWidth="2.60" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M19.50,28.50 L24.00,23.50 L28.50,28.50" />
+    <path android:fillColor="#E39F42" android:pathData="M37.00,10.50 L37.80,12.20 L39.50,13.00 L37.80,13.80 L37.00,15.50 L36.20,13.80 L34.50,13.00 L36.20,12.20 Z" />
+</vector>

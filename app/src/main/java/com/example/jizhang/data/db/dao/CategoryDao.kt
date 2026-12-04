@@ -37,6 +37,12 @@ interface CategoryDao {
     @Update
     suspend fun update(category: CategoryEntity)
 
+    @Update
+    suspend fun updateAll(categories: List<CategoryEntity>)
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM categories WHERE ((:parentId IS NULL AND parentId IS NULL) OR parentId = :parentId) AND type = :type")
+    suspend fun getMaxSortOrder(parentId: Long?, type: Int): Int
+
     @Query("UPDATE categories SET hidden = 1 WHERE id = :id OR parentId = :id")
     suspend fun hideCategoryAndChildren(id: Long)
 

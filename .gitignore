@@ -20,8 +20,9 @@ captures/
 .idea_modules/
 .navigation/
 
-# Visual Studio Code
+# Visual Studio Code & AI IDE
 .vscode/
+.workbuddy/
 
 # macOS / Windows 系统临时文件
 .DS_Store

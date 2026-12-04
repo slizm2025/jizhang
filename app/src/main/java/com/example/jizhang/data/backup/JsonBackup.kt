@@ -1,10 +1,21 @@
 package com.example.jizhang.data.backup
 
-import com.example.jizhang.data.db.AppDatabase
 import androidx.room.withTransaction
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.BudgetEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 object JsonBackup {
     private val json = Json {
@@ -14,63 +25,125 @@ object JsonBackup {
     }
 
     suspend fun createBackupJson(database: AppDatabase): String {
-        val ledgers = database.ledgerDao().getAllLedgers().first()
-        val categories = database.categoryDao().getAllCategories().first()
-        val tags = database.tagDao().getAllTags().first()
-        val records = database.recordDao().getAllRecords().first()
-        val recordTags = database.recordTagDao().getAllRecordTags()
-        val budgets = database.budgetDao().getAllBudgets().first()
+        val dto = database.withTransaction {
+            val ledgers = database.ledgerDao().getAllLedgers().first()
+            val categories = database.categoryDao().getAllCategories().first()
+            val tags = database.tagDao().getAllTags().first()
+            val records = database.recordDao().getAllRecords().first()
+            val recordTags = database.recordTagDao().getAllRecordTags()
+            val budgets = database.budgetDao().getAllBudgets().first()
 
-        val dto = BackupDto(
-            schemaVersion = 1,
-            exportedAt = System.currentTimeMillis(),
-            appVersion = "1.0.0",
-            ledgers = ledgers,
-            categories = categories,
-            tags = tags,
-            records = records,
-            recordTags = recordTags,
-            budgets = budgets
-        )
-
-        return json.encodeToString(dto)
+            BackupDto(
+                schemaVersion = 1,
+                exportedAt = System.currentTimeMillis(),
+                appVersion = "1.0.0",
+                ledgers = ledgers,
+                categories = categories,
+                tags = tags,
+                records = records,
+                recordTags = recordTags,
+                budgets = budgets
+            )
+        }
+        return withContext(Dispatchers.Default) { json.encodeToString(dto) }
     }
 
     suspend fun restoreFromJson(database: AppDatabase, jsonStr: String): Result<Unit> {
         return try {
-            val dto = json.decodeFromString<BackupDto>(jsonStr)
-            if (dto.schemaVersion != 1) {
-                return Result.failure(IllegalArgumentException("不支持的备份版本: ${dto.schemaVersion}，当前支持版本为 1"))
-            }
-
-            // 恢复模式：全量覆盖（先清空再写入）
-            // 必须整体包在一个事务里：否则中途失败会留下「旧数据已删、新数据未写」的空库。
-            database.withTransaction {
-                val recordTagDao = database.recordTagDao()
-                val recordDao = database.recordDao()
-                val budgetDao = database.budgetDao()
-                val tagDao = database.tagDao()
-                val categoryDao = database.categoryDao()
-                val ledgerDao = database.ledgerDao()
-
-                recordTagDao.deleteAll()
-                recordDao.deleteAll()
-                budgetDao.deleteAll()
-                tagDao.deleteAll()
-                categoryDao.deleteAll()
-                ledgerDao.deleteAll()
-
-                ledgerDao.insertAll(dto.ledgers)
-                categoryDao.insertAll(dto.categories)
-                tagDao.insertAll(dto.tags)
-                budgetDao.insertAll(dto.budgets)
-                recordDao.insertAll(dto.records)
-                recordTagDao.insertAll(dto.recordTags)
-            }
-
+            restoreBackup(database, parseBackup(jsonStr))
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    internal suspend fun parseBackup(jsonStr: String): BackupDto = withContext(Dispatchers.Default) {
+        val normalized = normalizeBudgetsIfLegacy(json.parseToJsonElement(jsonStr))
+        val dto = json.decodeFromJsonElement<BackupDto>(normalized)
+        require(dto.schemaVersion == 1) {
+            "不支持的备份版本: ${dto.schemaVersion}，当前支持版本为 1"
+        }
+        dto
+    }
+
+    internal suspend fun restoreBackup(database: AppDatabase, dto: BackupDto) {
+        database.withTransaction {
+            val recordTagDao = database.recordTagDao()
+            val recordDao = database.recordDao()
+            val budgetDao = database.budgetDao()
+            val tagDao = database.tagDao()
+            val categoryDao = database.categoryDao()
+            val ledgerDao = database.ledgerDao()
+
+            recordTagDao.deleteAll()
+            recordDao.deleteAll()
+            budgetDao.deleteAll()
+            tagDao.deleteAll()
+            categoryDao.deleteAll()
+            ledgerDao.deleteAll()
+
+            ledgerDao.insertAll(dto.ledgers)
+            categoryDao.insertAll(dto.categories)
+            tagDao.insertAll(dto.tags)
+            budgetDao.insertAll(dto.budgets)
+            recordDao.insertAll(dto.records)
+            recordTagDao.insertAll(dto.recordTags)
+        }
+    }
+
+    /**
+     * 仅当 budgets 中存在 JsonNull 或 missing 的 ledgerId / categoryId 时，
+     * 替换为 JsonPrimitive(0)，其余字段不动，并使用 BudgetEntity 严格反序列化后
+     * 按 Triple(ledgerId, categoryId, yearMonth) 分组保留 max(id) 去重。
+     * 若不存在任何 legacy null/missing，则原封不动返回 rootElement。
+     */
+    private fun normalizeBudgetsIfLegacy(rootElement: JsonElement): JsonElement {
+        val rootObj = rootElement as? JsonObject ?: return rootElement
+        val budgetsArray = rootObj["budgets"] as? JsonArray ?: return rootElement
+
+        var hasLegacyNull = false
+        for (budgetElem in budgetsArray) {
+            val bObj = budgetElem as? JsonObject ?: continue
+            val ledgerVal = bObj["ledgerId"]
+            val categoryVal = bObj["categoryId"]
+            if (ledgerVal == null || ledgerVal is JsonNull || categoryVal == null || categoryVal is JsonNull) {
+                hasLegacyNull = true
+                break
+            }
+        }
+
+        if (!hasLegacyNull) {
+            return rootElement
+        }
+
+        // 仅将 JsonNull / missing 替换为 JsonPrimitive(0)，其余字段原值不动
+        // 然后使用 json.decodeFromJsonElement<BudgetEntity> 严格校验
+        val parsedBudgets = budgetsArray.map { budgetElem ->
+            val bObj = budgetElem.jsonObject
+            val updatedMap = bObj.toMutableMap()
+            val ledgerVal = updatedMap["ledgerId"]
+            if (ledgerVal == null || ledgerVal is JsonNull) {
+                updatedMap["ledgerId"] = JsonPrimitive(0)
+            }
+            val categoryVal = updatedMap["categoryId"]
+            if (categoryVal == null || categoryVal is JsonNull) {
+                updatedMap["categoryId"] = JsonPrimitive(0)
+            }
+            json.decodeFromJsonElement<BudgetEntity>(JsonObject(updatedMap))
+        }
+
+        val deduplicatedBudgets = parsedBudgets
+            .groupBy { Triple(it.ledgerId, it.categoryId, it.yearMonth) }
+            .values
+            .map { group -> group.maxByOrNull { it.id } ?: group.first() }
+
+        val newRootMap = rootObj.toMutableMap()
+        newRootMap["budgets"] = json.encodeToJsonElement(
+            kotlinx.serialization.builtins.ListSerializer(BudgetEntity.serializer()),
+            deduplicatedBudgets
+        )
+        return JsonObject(newRootMap)
     }
 }

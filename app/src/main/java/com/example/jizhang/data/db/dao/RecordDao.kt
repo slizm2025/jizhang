@@ -193,6 +193,16 @@ interface RecordDao {
         keyword: String?
     ): Flow<List<RecordWithCategoryAndTags>>
 
+    @Query("SELECT COUNT(*) FROM records WHERE categoryId = :categoryId")
+    suspend fun countRecordsByCategoryId(categoryId: Long): Int
+
+    @Query("UPDATE records SET categoryId = :targetCategoryId, updatedAt = :updatedAt WHERE categoryId = :sourceCategoryId")
+    suspend fun migrateRecordsCategory(
+        sourceCategoryId: Long,
+        targetCategoryId: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int
+
     @Query("DELETE FROM records")
     suspend fun deleteAll()
 

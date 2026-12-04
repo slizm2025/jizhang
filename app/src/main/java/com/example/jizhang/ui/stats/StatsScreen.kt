@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import android.app.DatePickerDialog
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +76,10 @@ import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSegmentedControl
+import com.example.jizhang.ui.common.CategoryAvatar
+import com.example.jizhang.ui.common.CategoryInlineIcon
+import com.example.jizhang.ui.common.EmptyLedgerIllustration
+import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.MoneyText
 import com.example.jizhang.ui.common.appleClickable
@@ -94,6 +100,9 @@ fun StatsScreen(
     val context = LocalContext.current
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showMonthDropdown by remember { mutableStateOf(false) }
+    var showYearDropdown by remember { mutableStateOf(false) }
+    var hideEmptyMonthsInYear by remember { mutableStateOf(false) }
+    var selectedYearMonthIndex by remember { mutableStateOf<Int?>(null) }
     var selectedHighlightCatId by remember { mutableStateOf<Long?>(null) }
     val isReducedMotion = LocalReducedMotion.current
 
@@ -101,6 +110,7 @@ fun StatsScreen(
     val animationProgress = remember { Animatable(0f) }
     LaunchedEffect(uiState.displayDateText, uiState.granularity, uiState.selectedType, uiState.currentLedgerId, isReducedMotion) {
         selectedHighlightCatId = null
+        selectedYearMonthIndex = null
         if (isReducedMotion) {
             animationProgress.snapTo(1f)
         } else {
@@ -147,6 +157,14 @@ fun StatsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val currentLedger = uiState.ledgers.find { it.id == uiState.currentLedgerId }
+                        if (uiState.currentLedgerId != null) {
+                            LedgerInlineIcon(
+                                ledgerName = currentLedger?.name,
+                                fallbackEmoji = currentLedger?.icon ?: "📖",
+                                size = 16.dp
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                        }
                         Text(
                             text = if (uiState.currentLedgerId == null) "全部账本" else currentLedger?.name ?: "账本",
                             fontSize = 13.sp,
@@ -177,7 +195,13 @@ fun StatsScreen(
                             uiState.ledgers.forEach { ledger ->
                                 AppleDropdownMenuItem(
                                     text = ledger.name,
-                                    icon = ledger.icon,
+                                    leadingContent = {
+                                        LedgerInlineIcon(
+                                            ledgerName = ledger.name,
+                                            fallbackEmoji = ledger.icon,
+                                            size = 18.dp
+                                        )
+                                    },
                                     isSelected = uiState.currentLedgerId == ledger.id,
                                     onClick = {
                                         viewModel.selectLedger(ledger.id)
@@ -199,19 +223,19 @@ fun StatsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. 时间颗粒度 (日/周/月) & 支出/收入 双分段控制器
+            // 1. 时间颗粒度 (日/周/月/年) & 支出/收入 双分段控制器
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 日 / 周 / 月 切换器
-                    val granItems = listOf("日", "周", "月")
+                    val granItems = listOf("日", "周", "月", "年")
                     val granIndex = when (uiState.granularity) {
                         TimeGranularity.DAY -> 0
                         TimeGranularity.WEEK -> 1
                         TimeGranularity.MONTH -> 2
+                        TimeGranularity.YEAR -> 3
                     }
                     AppleSegmentedControl(
                         items = granItems,
@@ -220,21 +244,21 @@ fun StatsScreen(
                             val g = when (idx) {
                                 0 -> TimeGranularity.DAY
                                 1 -> TimeGranularity.WEEK
-                                else -> TimeGranularity.MONTH
+                                2 -> TimeGranularity.MONTH
+                                else -> TimeGranularity.YEAR
                             }
                             viewModel.selectGranularity(g)
                         },
-                        modifier = Modifier.width(160.dp)
+                        modifier = Modifier.weight(1.45f)
                     )
 
-                    // 支出 / 收入 切换器
                     AppleSegmentedControl(
                         items = listOf("支出", "收入"),
                         selectedIndex = if (uiState.selectedType == RecordType.EXPENSE) 0 else 1,
                         onSelect = { idx ->
                             viewModel.selectType(if (idx == 0) RecordType.EXPENSE else RecordType.INCOME)
                         },
-                        modifier = Modifier.width(130.dp)
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -246,12 +270,11 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 上一期
                     IconButton(
                         onClick = { viewModel.navigatePrevious() },
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                            .background(MaterialTheme.colorScheme.surface)
                             .size(34.dp)
                     ) {
                         Icon(
@@ -262,25 +285,26 @@ fun StatsScreen(
                         )
                     }
 
-                    // 中间当前时间选择按钮
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            .background(MaterialTheme.colorScheme.surface)
                             .appleClickable(role = Role.Button, pressedScale = 0.94f) {
-                                if (uiState.granularity == TimeGranularity.MONTH) {
-                                    showMonthDropdown = true
-                                } else {
-                                    val d = uiState.selectedDate
-                                    DatePickerDialog(
-                                        context,
-                                        { _, y, m, dayOfMonth ->
-                                            viewModel.selectDate(java.time.LocalDate.of(y, m + 1, dayOfMonth))
-                                        },
-                                        d.year,
-                                        d.monthValue - 1,
-                                        d.dayOfMonth
-                                    ).show()
+                                when (uiState.granularity) {
+                                    TimeGranularity.MONTH -> showMonthDropdown = true
+                                    TimeGranularity.YEAR -> showYearDropdown = true
+                                    else -> {
+                                        val d = uiState.selectedDate
+                                        DatePickerDialog(
+                                            context,
+                                            { _, y, m, dayOfMonth ->
+                                                viewModel.selectDate(java.time.LocalDate.of(y, m + 1, dayOfMonth))
+                                            },
+                                            d.year,
+                                            d.monthValue - 1,
+                                            d.dayOfMonth
+                                        ).show()
+                                    }
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -300,7 +324,7 @@ fun StatsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (uiState.granularity == TimeGranularity.MONTH) {
+                            if (uiState.granularity == TimeGranularity.MONTH || uiState.granularity == TimeGranularity.YEAR) {
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     Icons.Default.KeyboardArrowDown,
@@ -316,7 +340,7 @@ fun StatsScreen(
                                 expanded = showMonthDropdown,
                                 onDismissRequest = { showMonthDropdown = false }
                             ) {
-                                DateRange.getRecentMonths(12).forEach { ym ->
+                                DateRange.getRecentMonths(18).forEach { ym ->
                                     AppleDropdownMenuItem(
                                         text = DateRange.formatYearMonthDisplay(ym),
                                         isSelected = uiState.selectedYearMonth == ym,
@@ -328,14 +352,31 @@ fun StatsScreen(
                                 }
                             }
                         }
+
+                        if (uiState.granularity == TimeGranularity.YEAR) {
+                            AppleDropdownMenu(
+                                expanded = showYearDropdown,
+                                onDismissRequest = { showYearDropdown = false }
+                            ) {
+                                DateRange.getRecentYears(8).forEach { y ->
+                                    AppleDropdownMenuItem(
+                                        text = DateRange.formatYearDisplay(y),
+                                        isSelected = uiState.selectedYear == y,
+                                        onClick = {
+                                            viewModel.selectYear(y)
+                                            showYearDropdown = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // 下一期
                     IconButton(
                         onClick = { viewModel.navigateNext() },
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                            .background(MaterialTheme.colorScheme.surface)
                             .size(34.dp)
                     ) {
                         Icon(
@@ -344,6 +385,323 @@ fun StatsScreen(
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+            }
+
+            // 1.5 年度专属：年度总收支概览 + 12 个月收支柱状图 + 逐月收支明细表
+            if (uiState.granularity == TimeGranularity.YEAR) {
+                item {
+                    val yearBalance = uiState.periodIncomeCents - uiState.periodExpenseCents
+                    AppleCard {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Text(
+                                text = "${uiState.selectedYear}年 年度收支总览",
+                                fontSize = 15.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("年度收入", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = "¥${Money.formatCents(uiState.periodIncomeCents)}",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = IncomeGreen,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("年度支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = "¥${Money.formatCents(uiState.periodExpenseCents)}",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ExpenseRed,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                    Text("年度结余", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = "${if (yearBalance < 0) "-" else ""}¥${Money.formatCents(kotlin.math.abs(yearBalance))}",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (yearBalance >= 0) MaterialTheme.colorScheme.onSurface else ExpenseRed,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 年度 12 个月双柱状图
+                item {
+                    AppleCard {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${uiState.selectedYear}年 各月收支对比",
+                                    fontSize = 15.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(IncomeGreen))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(ExpenseRed))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                            }
+
+                            val focusedMonth = selectedYearMonthIndex?.let { idx ->
+                                uiState.yearMonthlyBreakdown.getOrNull(idx)
+                            }
+                            if (focusedMonth != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${focusedMonth.monthNumber}月",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "收 ¥${Money.formatCents(focusedMonth.incomeCents)} · 支 ¥${Money.formatCents(focusedMonth.expenseCents)}",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            val months = uiState.yearMonthlyBreakdown
+                            val maxVal = months.maxOfOrNull { maxOf(it.incomeCents, it.expenseCents) } ?: 1L
+                            val maxCents = if (maxVal <= 0L) 1L else maxVal
+                            val progress = animationProgress.value
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(126.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                months.forEachIndexed { idx, item ->
+                                    val incRatio = if (item.incomeCents > 0L) {
+                                        (item.incomeCents.toFloat() / maxCents).coerceIn(0.05f, 1f) * progress
+                                    } else 0f
+                                    val expRatio = if (item.expenseCents > 0L) {
+                                        (item.expenseCents.toFloat() / maxCents).coerceIn(0.05f, 1f) * progress
+                                    } else 0f
+                                    val isSelected = selectedYearMonthIndex == idx
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                else Color.Transparent
+                                            )
+                                            .appleClickable(pressedScale = 0.96f) {
+                                                selectedYearMonthIndex = if (isSelected) null else idx
+                                            }
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalAlignment = Alignment.Bottom,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(6.dp)
+                                                    .height((88 * incRatio).dp)
+                                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                                    .background(if (item.incomeCents > 0L) IncomeGreen else Color.Transparent)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(6.dp)
+                                                    .height((88 * expRatio).dp)
+                                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                                    .background(if (item.expenseCents > 0L) ExpenseRed else Color.Transparent)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "${item.monthNumber}",
+                                            fontSize = 10.sp,
+                                            fontWeight = if (isSelected || item.hasRecords) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 年度逐月收支明细表（1月 ~ 12月）
+                item {
+                    AppleCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${uiState.selectedYear}年 各月收支数额",
+                                    fontSize = 15.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (hideEmptyMonthsInYear) "显示全部12月" else "隐藏无记录",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .appleClickable(pressedScale = 0.95f) {
+                                            hideEmptyMonthsInYear = !hideEmptyMonthsInYear
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            // 表头
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("月份", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
+                                Text("收入", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("支出", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("结余", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Spacer(modifier = Modifier.width(18.dp))
+                            }
+
+                            val displayedMonths = if (hideEmptyMonthsInYear) {
+                                uiState.yearMonthlyBreakdown.filter { it.hasRecords }
+                            } else {
+                                uiState.yearMonthlyBreakdown
+                            }
+
+                            if (displayedMonths.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("${uiState.selectedYear}年暂无收支记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                displayedMonths.forEachIndexed { idx, row ->
+                                    val dimAlpha = if (row.hasRecords) 1f else 0.45f
+                                    val numStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.sp,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                                viewModel.jumpToMonth(row.yearMonth)
+                                            }
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${row.monthNumber}月",
+                                            fontSize = 13.sp,
+                                            fontWeight = if (row.hasRecords) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = dimAlpha),
+                                            modifier = Modifier.width(44.dp)
+                                        )
+                                        Text(
+                                            text = "¥${Money.formatCents(row.incomeCents)}",
+                                            style = numStyle,
+                                            fontWeight = if (row.incomeCents > 0L) FontWeight.Medium else FontWeight.Normal,
+                                            color = (if (row.incomeCents > 0L) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "¥${Money.formatCents(row.expenseCents)}",
+                                            style = numStyle,
+                                            fontWeight = if (row.expenseCents > 0L) FontWeight.Medium else FontWeight.Normal,
+                                            color = (if (row.expenseCents > 0L) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val balPrefix = if (row.balanceCents < 0L) "-" else ""
+                                        Text(
+                                            text = "${balPrefix}¥${Money.formatCents(kotlin.math.abs(row.balanceCents))}",
+                                            style = numStyle,
+                                            fontWeight = if (row.hasRecords) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = (if (row.balanceCents < 0L) ExpenseRed else MaterialTheme.colorScheme.onSurface).copy(alpha = dimAlpha),
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = "查看${row.monthNumber}月详情",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        )
+                                    }
+                                    if (idx < displayedMonths.lastIndex) {
+                                        AppleListDivider(startIndent = 18.dp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -470,18 +828,25 @@ fun StatsScreen(
                                         .padding(horizontal = 24.dp)
                                         .appleClickable(role = Role.Button, pressedScale = 0.95f) {
                                             if (highlightCat != null) {
-                                                val (from, to) = DateRange.getMonthRange(uiState.selectedYearMonth)
-                                                onNavigateToSearch(highlightCat.categoryId, uiState.selectedType, from, to, uiState.currentLedgerId)
+                                                onNavigateToSearch(highlightCat.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
                                             }
                                         }
                                 ) {
                                     if (highlightCat != null) {
-                                        Text(
-                                            text = "${highlightCat.icon} ${highlightCat.categoryName}",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(highlightCat.colorArgb)
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CategoryInlineIcon(
+                                                categoryName = highlightCat.categoryName,
+                                                fallbackEmoji = highlightCat.icon,
+                                                size = 16.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = highlightCat.categoryName,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(highlightCat.colorArgb)
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "¥${Money.formatCents(highlightCat.totalCents)}",
@@ -501,6 +866,7 @@ fun StatsScreen(
                                             TimeGranularity.DAY -> "今日总"
                                             TimeGranularity.WEEK -> "本周总"
                                             TimeGranularity.MONTH -> "月度总"
+                                            TimeGranularity.YEAR -> "年度总"
                                         }
                                         Text(
                                             text = if (uiState.selectedType == RecordType.EXPENSE) "${periodLabel}支出" else "${periodLabel}收入",
@@ -526,18 +892,11 @@ fun StatsScreen(
                                 }
                             }
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(140.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "当前时间段暂无记录",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 14.sp
-                                )
-                            }
+                            EmptyLedgerIllustration(
+                                title = "当前时间段暂无记录",
+                                imageSize = 104.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
@@ -909,16 +1268,14 @@ fun StatsScreen(
 
                                         Spacer(modifier = Modifier.width(8.dp))
 
-                                        // 分类图标底圈
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(item.colorArgb).copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(item.icon, fontSize = 16.sp)
-                                        }
+                                        // 分类定制图标
+                                        CategoryAvatar(
+                                            categoryName = item.categoryName,
+                                            parentCategoryName = null,
+                                            fallbackEmoji = item.icon,
+                                            colorArgb = item.colorArgb,
+                                            size = 36.dp
+                                        )
 
                                         Spacer(modifier = Modifier.width(10.dp))
 
@@ -999,33 +1356,36 @@ fun StatsScreen(
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(ExpenseRed.copy(alpha = 0.12f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(r.categoryIcon, fontSize = 17.sp)
-                                    }
+                                    CategoryAvatar(
+                                        categoryName = r.categoryName,
+                                        parentCategoryName = r.parentCategoryName,
+                                        fallbackEmoji = r.categoryIcon,
+                                        colorArgb = r.categoryColor,
+                                        size = 38.dp
+                                    )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            r.categoryName,
+                                            if (r.parentCategoryName != null) "${r.parentCategoryName} · ${r.categoryName}" else r.categoryName,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (r.note.isNotEmpty()) {
-                                            Spacer(modifier = Modifier.height(1.dp))
-                                            Text(
-                                                r.note,
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        val topSub = buildString {
+                                            append(DateRange.formatDate(r.occurredAt))
+                                            if (r.note.isNotEmpty()) {
+                                                append(" · ")
+                                                append(r.note)
+                                            }
                                         }
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            topSub,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     MoneyText(
                                         amountCents = r.amountCents,

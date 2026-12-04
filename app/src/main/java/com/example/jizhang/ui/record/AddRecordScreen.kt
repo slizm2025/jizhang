@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.db.entity.RecordType
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import com.example.jizhang.ui.common.AppleDropdownMenu
+import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleSegmentedControl
+import com.example.jizhang.ui.common.CategoryAvatar
+import com.example.jizhang.ui.common.CategoryInlineIcon
+import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.NumericKeyboard
 import com.example.jizhang.ui.common.appleClickable
@@ -83,6 +91,7 @@ fun AddRecordScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var isKeyboardMinimized by remember { mutableStateOf(false) }
+    var showLedgerDropdown by remember { mutableStateOf(false) }
 
     LaunchedEffect(recordId) {
         if (recordId != null && recordId > 0) {
@@ -112,8 +121,10 @@ fun AddRecordScreen(
                 title = {
                     Text(
                         if (recordId != null) "编辑流水" else "记一笔",
+                        fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.3).sp
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.2).sp
                     )
                 },
                 navigationIcon = {
@@ -154,31 +165,66 @@ fun AddRecordScreen(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // 账本选择胶囊
+                // 账本选择胶囊（统一下拉选择）
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
                             RoundedCornerShape(12.dp)
                         )
-                        .appleClickable(role = Role.Button, pressedScale = 0.94f) {
-                            val nextIndex = (uiState.ledgers.indexOfFirst { it.id == uiState.selectedLedgerId } + 1) % uiState.ledgers.size.coerceAtLeast(1)
+                        .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) {
                             if (uiState.ledgers.isNotEmpty()) {
-                                viewModel.setLedgerId(uiState.ledgers[nextIndex].id)
+                                showLedgerDropdown = true
                             }
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
                 ) {
                     val currentLedger = uiState.ledgers.find { it.id == uiState.selectedLedgerId }
-                    Text(
-                        text = "${currentLedger?.icon ?: "📖"} ${currentLedger?.name ?: "账本"}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LedgerInlineIcon(
+                            ledgerName = currentLedger?.name,
+                            fallbackEmoji = currentLedger?.icon ?: "📖",
+                            size = 15.dp
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = currentLedger?.name ?: "账本",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Icon(
+                            Icons.Default.KeyboardArrowDown,
+                            contentDescription = "选择账本",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AppleDropdownMenu(
+                        expanded = showLedgerDropdown,
+                        onDismissRequest = { showLedgerDropdown = false }
+                    ) {
+                        uiState.ledgers.forEach { ledger ->
+                            AppleDropdownMenuItem(
+                                text = ledger.name,
+                                leadingContent = {
+                                    LedgerInlineIcon(
+                                        ledgerName = ledger.name,
+                                        fallbackEmoji = ledger.icon,
+                                        size = 18.dp
+                                    )
+                                },
+                                isSelected = uiState.selectedLedgerId == ledger.id,
+                                onClick = {
+                                    viewModel.setLedgerId(ledger.id)
+                                    showLedgerDropdown = false
+                                }
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -237,23 +283,39 @@ fun AddRecordScreen(
                     .padding(horizontal = 14.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = uiState.note,
-                    onValueChange = { viewModel.setNote(it) },
-                    placeholder = { Text("添加备注...", fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    ),
+                Box(
                     modifier = Modifier
-                        .width(130.dp)
-                        .height(38.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp)
-                )
+                        .width(142.dp)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            0.75.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (uiState.note.isEmpty()) {
+                        Text(
+                            text = "添加备注...",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                    }
+                    BasicTextField(
+                        value = uiState.note,
+                        onValueChange = { viewModel.setNote(it) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
@@ -326,8 +388,12 @@ fun AddRecordScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(text = primaryCat.icon, fontSize = 13.sp)
-                                Spacer(modifier = Modifier.width(4.dp))
+                                CategoryInlineIcon(
+                                    categoryName = primaryCat.name,
+                                    fallbackEmoji = primaryCat.icon,
+                                    size = 18.dp
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = primaryCat.name,
                                     fontSize = 12.sp,
@@ -354,42 +420,41 @@ fun AddRecordScreen(
                     uiState.categories.filter { it.id == uiState.selectedPrimaryCategoryId }
                 }
 
+                val selectedPrimary = primaryCategories.find { it.id == uiState.selectedPrimaryCategoryId }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(displayList, key = { it.id }) { cat ->
                         val isSelected = uiState.selectedCategoryId == cat.id
                         Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                     else MaterialTheme.colorScheme.surface
                                 )
                                 .border(
-                                    width = if (isSelected) 1.5.dp else 0.5.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(12.dp)
+                                    width = if (isSelected) 1.5.dp else 0.75.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(14.dp)
                                 )
-                                .appleClickable(role = Role.RadioButton, pressedScale = 0.92f) {
+                                .appleClickable(role = Role.RadioButton, pressedScale = 0.93f) {
                                     viewModel.setCategoryId(cat.id)
                                 }
-                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(cat.colorArgb).copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = cat.icon, fontSize = 16.sp)
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
+                            CategoryAvatar(
+                                categoryName = cat.name,
+                                parentCategoryName = if (cat.parentId != null) selectedPrimary?.name else null,
+                                fallbackEmoji = cat.icon,
+                                colorArgb = cat.colorArgb,
+                                size = 38.dp
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = cat.name,
                                 fontSize = 11.sp,
@@ -404,11 +469,11 @@ fun AddRecordScreen(
                 }
             }
 
-            // 当前选中的二级分类，传给键盘顶部实时展示
+            // 当前选中的二级分类，传给键盘顶部实时展示（使用统一可爱图标）
             val currentSelectedCategory = uiState.categories.find { it.id == uiState.selectedCategoryId }
-            val categoryHint = if (currentSelectedCategory != null) {
-                "${currentSelectedCategory.icon} ${currentSelectedCategory.name}"
-            } else null
+            val currentParentName = currentSelectedCategory?.parentId?.let { pid ->
+                uiState.categories.find { it.id == pid }?.name
+            }
 
             // 底部数字键盘（顶部实时显示输入与计算结果）
             NumericKeyboard(
@@ -417,7 +482,17 @@ fun AddRecordScreen(
                 onConfirm = { viewModel.saveRecord() },
                 isMinimized = isKeyboardMinimized,
                 onToggleMinimize = { isKeyboardMinimized = !isKeyboardMinimized },
-                categoryHint = categoryHint
+                categoryHint = currentSelectedCategory?.name,
+                categoryLeadingIcon = currentSelectedCategory?.let { cat ->
+                    {
+                        CategoryInlineIcon(
+                            categoryName = cat.name,
+                            parentCategoryName = currentParentName,
+                            fallbackEmoji = cat.icon,
+                            size = 18.dp
+                        )
+                    }
+                }
             )
         }
     }
