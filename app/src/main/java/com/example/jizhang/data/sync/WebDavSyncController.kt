@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicLong
 
 class WebDavSyncController(
     private val appContext: Context,
@@ -41,7 +42,8 @@ class WebDavSyncController(
         webDavTransport = OkHttpWebDavClient(),
         googleDriveTransport = googleDriveClient
     ),
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val debounceDelayMs: Long = DEBOUNCE_DELAY_MS
 ) {
     companion object {
         const val META_FILE_NAME = "sync_meta.json"
@@ -58,8 +60,11 @@ class WebDavSyncController(
     }
 
     private val syncMutex = Mutex()
-    private var lastAutoTriggerMs = 0L
-    private var debouncedJob: Job? = null
+    private val lastAutoTriggerMs = AtomicLong(0L)
+    private val debounceLock = Any()
+    private var debounceTimerJob: Job? = null
+    private var syncRunnerJob: Job? = null
+    private var pendingResync = false
 
     private val _uiState = MutableStateFlow(WebDavSyncUiState())
     val uiState: StateFlow<WebDavSyncUiState> = _uiState.asStateFlow()
@@ -91,6 +96,12 @@ class WebDavSyncController(
     }
 
     suspend fun saveConfig(newConfig: WebDavConfig) {
+        syncMutex.withLock {
+            saveConfigLocked(newConfig)
+        }
+    }
+
+    private suspend fun saveConfigLocked(newConfig: WebDavConfig) {
         val oldConfig = userPreferences.webDavConfig.first()
         val resolved = newConfig.copy(
             serverUrl = newConfig.serverUrl.trim(),
@@ -116,7 +127,7 @@ class WebDavSyncController(
         accessToken: String,
         draftConfig: WebDavConfig,
         selectedAccountEmail: String = ""
-    ): Result<GoogleDriveAccountInfo> {
+    ): Result<GoogleDriveAccountInfo> = syncMutex.withLock {
         _uiState.update { it.copy(phase = WebDavSyncPhase.Testing) }
         googleDriveClient.clearCache()
         val accountInfo = googleDriveClient.fetchAccountInfo(accessToken).getOrElse { err ->
@@ -125,7 +136,7 @@ class WebDavSyncController(
                 val msg = err.message ?: "请先在 Google Cloud 控制台启用 Google Drive API"
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
                 _toastMessage.emit(msg)
-                return Result.failure(err)
+                return@withLock Result.failure(err)
             }
             GoogleDriveAccountInfo(email = selectedAccountEmail.trim(), displayName = "")
         }
@@ -140,12 +151,12 @@ class WebDavSyncController(
             googleAccountName = resolvedInfo.displayName,
             googleAuthorized = true
         )
-        saveConfig(updated)
 
-        // 顺带验证目标目录可建/可访问
+        // 先验证目标目录可建/可访问，成功后再持久化 googleAuthorized = true，避免目录不可达时仍显示已连接
         val dirRes = transport.ensureDirectory(updated)
-        return dirRes.fold(
+        dirRes.fold(
             onSuccess = {
+                saveConfigLocked(updated)
                 val label = updated.googleAccountDisplayLabel()
                 val msg = "已连接 Google 云盘 ($label)"
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Success(msg)) }
@@ -153,6 +164,7 @@ class WebDavSyncController(
                 Result.success(resolvedInfo)
             },
             onFailure = { err ->
+                googleAuthManager.invalidateCachedToken()
                 val msg = err.message ?: "无法访问 Google 云盘目录"
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
                 _toastMessage.emit(msg)
@@ -165,17 +177,19 @@ class WebDavSyncController(
      * 断开当前设备的 Google 云盘连接（仅清除本机状态，不影响其他设备授权）。
      */
     suspend fun disconnectGoogleDrive() {
-        googleAuthManager.invalidateCachedToken()
-        googleDriveClient.clearCache()
-        val old = userPreferences.webDavConfig.first()
-        saveConfig(
-            old.copy(
-                googleAccountEmail = "",
-                googleAccountName = "",
-                googleAuthorized = false
+        syncMutex.withLock {
+            googleAuthManager.invalidateCachedToken()
+            googleDriveClient.clearCache()
+            val old = userPreferences.webDavConfig.first()
+            saveConfigLocked(
+                old.copy(
+                    googleAccountEmail = "",
+                    googleAccountName = "",
+                    googleAuthorized = false
+                )
             )
-        )
-        _toastMessage.emit("已断开 Google 云盘连接")
+            _toastMessage.emit("已断开 Google 云盘连接")
+        }
     }
 
     fun testConnection(config: WebDavConfig) {
@@ -220,29 +234,58 @@ class WebDavSyncController(
 
     fun maybeAutoSyncOnLaunch() {
         scope.launch {
-            val config = userPreferences.webDavConfig.first()
-            if (!config.isConfigured || !config.autoSyncEnabled) return@launch
-            if (config.syncWifiOnly && !isOnWifi()) return@launch
-            val now = System.currentTimeMillis()
-            if (now - lastAutoTriggerMs < AUTO_SYNC_COOLDOWN_MS) return@launch
-            lastAutoTriggerMs = now
-            performSync(forceDirection = null, isSilentAuto = true)
+            maybeAutoSyncOnLaunchAndWait()
         }
     }
 
+    suspend fun maybeAutoSyncOnLaunchAndWait() {
+        val config = userPreferences.webDavConfig.first()
+        if (!config.isConfigured || !config.autoSyncEnabled) return
+        if (config.syncWifiOnly && !isOnWifi()) return
+        val now = System.currentTimeMillis()
+        val prev = lastAutoTriggerMs.get()
+        if (now - prev < AUTO_SYNC_COOLDOWN_MS) return
+        if (!lastAutoTriggerMs.compareAndSet(prev, now)) return
+        performSync(forceDirection = null, isSilentAuto = true)
+    }
+
     /**
-     * 本地记账/修改后调用，6 秒防抖后静默同步至 WebDAV。
+     * 本地记账/修改后调用，6 秒防抖后静默同步至云端。
+     * 防抖计时器与真实同步执行彻底解耦：绝不取消正在执行中的 performSync，
+     * 若同步期间又有新改动，则在当前同步完成后自动补跑一轮。
      */
     fun notifyLocalDataChanged() {
-        debouncedJob?.cancel()
-        debouncedJob = scope.launch {
-            delay(DEBOUNCE_DELAY_MS)
-            val config = userPreferences.webDavConfig.first()
-            if (!config.isConfigured || !config.autoSyncEnabled) return@launch
-            if (config.syncWifiOnly && !isOnWifi()) return@launch
-            lastAutoTriggerMs = System.currentTimeMillis()
-            performSync(forceDirection = null, isSilentAuto = true)
+        synchronized(debounceLock) {
+            debounceTimerJob?.cancel()
+            debounceTimerJob = scope.launch {
+                delay(debounceDelayMs)
+                triggerDebouncedSync()
+            }
         }
+    }
+
+    private fun triggerDebouncedSync() {
+        synchronized(debounceLock) {
+            if (syncRunnerJob?.isActive == true) {
+                pendingResync = true
+                return
+            }
+            pendingResync = false
+            syncRunnerJob = scope.launch {
+                do {
+                    synchronized(debounceLock) { pendingResync = false }
+                    runSilentAutoSyncIfEligible()
+                } while (synchronized(debounceLock) { pendingResync })
+            }
+        }
+    }
+
+    private suspend fun runSilentAutoSyncIfEligible() {
+        val config = userPreferences.webDavConfig.first()
+        if (!config.isConfigured || !config.autoSyncEnabled) return
+        if (config.syncWifiOnly && !isOnWifi()) return
+        lastAutoTriggerMs.set(System.currentTimeMillis())
+        performSync(forceDirection = null, isSilentAuto = true)
     }
 
     fun dismissConflictDialog() {
@@ -290,8 +333,10 @@ class WebDavSyncController(
             // 1. 确保目标目录存在
             transport.ensureDirectory(config).getOrThrow()
 
-            // 2. 构建本机完整快照与确定性哈希
-            val localDto = JsonBackup.createBackupDto(database, userPreferences)
+            // 2. 构建本机完整快照与确定性哈希（持有数据锁避免与恢复/周期入账交叉读写）
+            val localDto = BackupRestore.withExclusiveAccess {
+                JsonBackup.createBackupDto(database, userPreferences)
+            }
             val localHash = SyncCrypto.canonicalBackupHash(localDto)
             val syncState = userPreferences.webDavSyncState.first()
 
@@ -424,7 +469,9 @@ class WebDavSyncController(
                     }
                     BackupRestore.fromJson(appContext, database, restoredJson, userPreferences).getOrThrow()
 
-                    val afterDto = JsonBackup.createBackupDto(database, userPreferences)
+                    val afterDto = BackupRestore.withExclusiveAccess {
+                        JsonBackup.createBackupDto(database, userPreferences)
+                    }
                     val afterHash = SyncCrypto.canonicalBackupHash(afterDto)
                     val now = System.currentTimeMillis()
 

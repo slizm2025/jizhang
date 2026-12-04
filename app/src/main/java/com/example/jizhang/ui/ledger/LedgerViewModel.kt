@@ -42,25 +42,28 @@ class LedgerViewModel(
     fun addLedger(name: String, icon: String, colorArgb: Int) {
         viewModelScope.launch {
             ledgerRepo.createLedger(name, icon, colorArgb)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
     fun updateLedger(ledger: LedgerEntity) {
         viewModelScope.launch {
             ledgerRepo.updateLedger(ledger)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
     fun toggleArchive(ledger: LedgerEntity) {
         viewModelScope.launch {
-            if (!ledger.archived) {
-                val activeCount = _uiState.value.ledgers.count { !it.archived }
-                if (activeCount <= 1) {
-                    _message.emit("至少需要保留一个未归档账本")
-                    return@launch
-                }
+            val targetArchived = !ledger.archived
+            val updated = ledgerRepo.archiveLedgerGuarded(ledger.id, targetArchived)
+            if (!updated && targetArchived) {
+                _message.emit("至少需要保留一个未归档账本")
+                return@launch
             }
-            ledgerRepo.archiveLedger(ledger.id, !ledger.archived)
+            if (updated) {
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
+            }
         }
     }
 }

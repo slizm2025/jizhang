@@ -19,14 +19,20 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class EncryptedEnvelope(
-    val format: String = "jizhang-aes-gcm-v1",
-    val iterations: Int = 65536,
+    val format: String = SyncCrypto.ENVELOPE_FORMAT_V1,
+    val iterations: Int = SyncCrypto.DEFAULT_PBKDF2_ITERATIONS,
     val saltBase64: String,
     val ivBase64: String,
     val cipherBase64: String
 )
 
 object SyncCrypto {
+
+    internal const val ENVELOPE_FORMAT_V1 = "jizhang-aes-gcm-v1"
+    internal const val DEFAULT_PBKDF2_ITERATIONS = 210_000
+    internal const val MIN_PBKDF2_ITERATIONS = 10_000
+    internal const val MAX_PBKDF2_ITERATIONS = 1_000_000
+    internal const val MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MB 解压上限，防范压缩炸弹 OOM
 
     private const val PBKDF2_ALGO = "PBKDF2WithHmacSHA256"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
@@ -75,9 +81,21 @@ object SyncCrypto {
         return baos.toByteArray()
     }
 
-    fun gzipDecompress(compressed: ByteArray): String {
+    fun gzipDecompress(compressed: ByteArray, maxBytes: Int = MAX_DECOMPRESSED_BYTES): String {
         GZIPInputStream(ByteArrayInputStream(compressed)).use { gzip ->
-            return gzip.readBytes().toString(Charsets.UTF_8)
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = gzip.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalStateException("云端备份解压体积超过安全上限 (${maxBytes / (1024 * 1024)} MB)")
+                }
+                out.write(buf, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -90,7 +108,7 @@ object SyncCrypto {
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
-        val iterations = 65536
+        val iterations = DEFAULT_PBKDF2_ITERATIONS
         val secretKey = deriveKey(passphrase, salt, iterations)
 
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
@@ -98,6 +116,7 @@ object SyncCrypto {
         val cipherBytes = cipher.doFinal(compressed)
 
         val envelope = EncryptedEnvelope(
+            format = ENVELOPE_FORMAT_V1,
             iterations = iterations,
             saltBase64 = Base64.getEncoder().encodeToString(salt),
             ivBase64 = Base64.getEncoder().encodeToString(iv),
@@ -113,9 +132,24 @@ object SyncCrypto {
         }.getOrElse {
             throw IllegalStateException("云端加密数据格式无效")
         }
-        val salt = Base64.getDecoder().decode(envelope.saltBase64)
-        val iv = Base64.getDecoder().decode(envelope.ivBase64)
-        val cipherBytes = Base64.getDecoder().decode(envelope.cipherBase64)
+        if (envelope.format != ENVELOPE_FORMAT_V1) {
+            throw IllegalStateException("不支持的加密数据格式: ${envelope.format}")
+        }
+        if (envelope.iterations !in MIN_PBKDF2_ITERATIONS..MAX_PBKDF2_ITERATIONS) {
+            throw IllegalStateException("云端加密参数异常（迭代次数超出安全范围）")
+        }
+        val (salt, iv, cipherBytes) = runCatching {
+            val s = Base64.getDecoder().decode(envelope.saltBase64)
+            val v = Base64.getDecoder().decode(envelope.ivBase64)
+            val c = Base64.getDecoder().decode(envelope.cipherBase64)
+            Triple(s, v, c)
+        }.getOrElse {
+            throw IllegalStateException("云端加密数据编码损坏")
+        }
+        if (salt.size != SALT_BYTES || iv.size != IV_BYTES || cipherBytes.size <= GCM_TAG_BITS / 8) {
+            throw IllegalStateException("云端加密数据头长度无效")
+        }
+
         val secretKey = deriveKey(passphrase, salt, envelope.iterations)
 
         val decrypted = runCatching {
@@ -130,8 +164,16 @@ object SyncCrypto {
 
     private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
         val factory = SecretKeyFactory.getInstance(PBKDF2_ALGO)
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, KEY_BITS)
-        val encoded = factory.generateSecret(spec).encoded
-        return SecretKeySpec(encoded, "AES")
+        val chars = passphrase.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, KEY_BITS)
+        var encoded: ByteArray? = null
+        return try {
+            encoded = factory.generateSecret(spec).encoded
+            SecretKeySpec(encoded, "AES")
+        } finally {
+            spec.clearPassword()
+            chars.fill('\u0000')
+            encoded?.fill(0)
+        }
     }
 }

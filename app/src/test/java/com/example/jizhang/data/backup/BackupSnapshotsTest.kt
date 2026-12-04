@@ -381,4 +381,24 @@ class BackupSnapshotsTest {
 
         db.close()
     }
+
+    @Test
+    fun `test pruneSnapshots cleans up stale orphan tmp files`() = runBlocking {
+        val dir = BackupSnapshots.getSnapshotDir(context).apply { mkdirs() }
+        val valid = BackupSnapshots.saveSnapshot(context, """{"ok":1}""")
+        val staleTmp = File(dir, ".tmp-snapshot-stale.tmp").apply {
+            writeText("partial")
+            setLastModified(System.currentTimeMillis() - 10 * 60 * 1000L)
+        }
+        val freshTmp = File(dir, ".tmp-snapshot-active.tmp").apply {
+            writeText("writing")
+            setLastModified(System.currentTimeMillis())
+        }
+
+        BackupSnapshots.pruneSnapshots(context, valid)
+
+        assertTrue(valid.exists())
+        assertTrue("超过 5 分钟的孤立临时文件应被清理", !staleTmp.exists())
+        assertTrue("正在写入的新鲜临时文件不应被误删", freshTmp.exists())
+    }
 }

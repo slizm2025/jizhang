@@ -158,4 +158,44 @@ class RecurringScheduleCalculatorTest {
         )
         assertEquals(1f, overdueProgress, 0.001f)
     }
+
+    @Test
+    fun calculateSummary_handlesLongOverdueDailyAndCurrentMonthOverdueManualBills() {
+        val today = LocalDate.of(2026, 12, 10)
+        // 逾期 70 天的每日手动账单 -> 仍应准确统计近 30 天（30次）与本月剩余（12/1..12/31 共 31 次）
+        val longOverdueDaily = RecurringBill(
+            id = "daily-overdue",
+            title = "每日打卡",
+            type = RecordType.EXPENSE,
+            amountCents = 10_00L,
+            ledgerId = 1L,
+            categoryId = 10L,
+            frequency = RecurrenceFrequency.DAILY,
+            nextDueEpochDay = today.minusDays(70).toEpochDay(),
+            autoRecord = false,
+            enabled = true
+        )
+        // 本月 5 号已到期但尚未手动确认的月付账单 -> 必须计入「本月待扣」
+        val monthOverdueMonthly = RecurringBill(
+            id = "monthly-overdue",
+            title = "房租",
+            type = RecordType.EXPENSE,
+            amountCents = 2000_00L,
+            ledgerId = 1L,
+            categoryId = 10L,
+            frequency = RecurrenceFrequency.MONTHLY,
+            nextDueEpochDay = LocalDate.of(2026, 12, 5).toEpochDay(),
+            autoRecord = false,
+            enabled = true
+        )
+
+        val summary = RecurringScheduleCalculator.calculateSummary(
+            bills = listOf(longOverdueDaily, monthOverdueMonthly),
+            today = today
+        )
+        // 近 30 天 [12/10, 1/8] 含首尾正好 30 天：daily 30 次 (300元) + monthly 在 1/5 发生 1 次 (2000元) = 2300 元
+        assertEquals(2300_00L, summary.upcoming30DaysExpenseCents)
+        // 本月待扣 [12/1, 12/31]：daily 31 次 (310元) + monthly 12/5 1 次 (2000元) = 2310 元
+        assertEquals(2310_00L, summary.monthRemainingExpenseCents)
+    }
 }

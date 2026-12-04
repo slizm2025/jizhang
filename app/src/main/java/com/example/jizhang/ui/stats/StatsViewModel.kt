@@ -111,9 +111,11 @@ class StatsViewModel(
 
     private fun observeInitialSettings() {
         viewModelScope.launch {
-            userPreferences.currentLedgerId.collect { id ->
-                _selectedLedgerId.value = id
-            }
+            userPreferences.currentLedgerId
+                .distinctUntilChanged()
+                .collect { id ->
+                    _selectedLedgerId.value = id
+                }
         }
     }
 

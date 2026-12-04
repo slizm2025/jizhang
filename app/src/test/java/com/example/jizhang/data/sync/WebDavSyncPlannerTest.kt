@@ -59,6 +59,32 @@ class WebDavSyncPlannerTest {
             SyncDecision.CONFLICT,
             WebDavSyncPlanner.decide("h_local_v2", 13, "h_v1", 3L, meta(4L, "h_cloud_v4"))
         )
+
+        // 8. 同版本号但远端摘要与本机不一致（远端内容漂移）-> 冲突保护，绝不误判已同步
+        assertEquals(
+            SyncDecision.CONFLICT,
+            WebDavSyncPlanner.decide("h_v1", 12, "h_v1", 3L, meta(3L, "h_diverged"))
+        )
+    }
+
+    @Test
+    fun syncCrypto_rejectsTamperedEnvelopeFormatIterationsAndGzipBomb() {
+        val badFormat = """{"format":"unknown-v9","iterations":65536,"saltBase64":"AAAAAAAAAAAAAAAAAAAAAA==","ivBase64":"AAAAAAAAAAAAAAAA","cipherBase64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"""
+        assertTrue(runCatching { SyncCrypto.decryptJson(badFormat.toByteArray(), "pass") }.isFailure)
+
+        val hugeIterations = """{"format":"jizhang-aes-gcm-v1","iterations":2147483647,"saltBase64":"AAAAAAAAAAAAAAAAAAAAAA==","ivBase64":"AAAAAAAAAAAAAAAA","cipherBase64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"""
+        assertTrue(runCatching { SyncCrypto.decryptJson(hugeIterations.toByteArray(), "pass") }.isFailure)
+
+        val zeroIterations = """{"format":"jizhang-aes-gcm-v1","iterations":0,"saltBase64":"AAAAAAAAAAAAAAAAAAAAAA==","ivBase64":"AAAAAAAAAAAAAAAA","cipherBase64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"""
+        assertTrue(runCatching { SyncCrypto.decryptJson(zeroIterations.toByteArray(), "pass") }.isFailure)
+
+        val badBase64 = """{"format":"jizhang-aes-gcm-v1","iterations":65536,"saltBase64":"***not-base64***","ivBase64":"AAAAAAAAAAAAAAAA","cipherBase64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"""
+        assertTrue(runCatching { SyncCrypto.decryptJson(badBase64.toByteArray(), "pass") }.isFailure)
+
+        // 解压体积上限保护
+        val compressed = SyncCrypto.gzipCompress("A".repeat(4096))
+        assertTrue(runCatching { SyncCrypto.gzipDecompress(compressed, maxBytes = 1024) }.isFailure)
+        assertEquals(4096, SyncCrypto.gzipDecompress(compressed, maxBytes = 8192).length)
     }
 
     @Test

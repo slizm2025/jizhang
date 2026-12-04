@@ -25,7 +25,7 @@ object ServiceLocator {
     }
 
     val ledgerRepo: LedgerRepo by lazy {
-        LedgerRepo(database.ledgerDao())
+        LedgerRepo(database.ledgerDao(), database = database)
     }
 
     val categoryRepo: CategoryRepo by lazy {

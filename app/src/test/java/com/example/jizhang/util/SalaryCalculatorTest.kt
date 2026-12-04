@@ -71,4 +71,32 @@ class SalaryCalculatorTest {
         assertEquals(10, status.remainingDays)
         assertEquals(120_00L, status.dailyAvailableCents)
     }
+
+    @Test
+    fun zeroGrossSalaryReturnsZeroedBreakdownWithoutStrayMedicalExtra() {
+        val profile = UserProfile(
+            mode = UserIdentityMode.CAREER,
+            grossSalaryCents = 0L,
+            medicalExtraCents = 3_00L,
+            otherDeductionCents = 50_00L
+        )
+        val result = SalaryCalculator.calculate(profile)
+        assertEquals(0L, result.medicalCents)
+        assertEquals(0L, result.totalSocialAndFundCents)
+        assertEquals(0L, result.otherDeductionCents)
+        assertEquals(0L, result.netSalaryCents)
+    }
+
+    @Test
+    fun studentPastMonthReturnsZeroRemainingDaysAndZeroDailyAvailable() {
+        val past = SalaryCalculator.calculateStudentStatus(
+            allowanceCents = 2000_00L,
+            spentCents = 800_00L,
+            targetYearMonth = YearMonth.of(2026, 11),
+            today = LocalDate.of(2026, 12, 5)
+        )
+        assertEquals(1200_00L, past.remainingCents)
+        assertEquals(0, past.remainingDays)
+        assertEquals(0L, past.dailyAvailableCents)
+    }
 }

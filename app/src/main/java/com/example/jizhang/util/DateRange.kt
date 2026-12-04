@@ -14,7 +14,7 @@ import java.util.Locale
  * 统计周期为自然月（1 号 00:00:00 至月末 23:59:59.999 / 下月 1 号 00:00:00 左闭右开）。
  */
 object DateRange {
-    val zoneId: ZoneId = ZoneId.systemDefault()
+    val zoneId: ZoneId get() = ZoneId.systemDefault()
     private val displayYmFormatter = DateTimeFormatter.ofPattern("yyyy年M月")
     private val displayDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     private val displayTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

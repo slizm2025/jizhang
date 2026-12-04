@@ -89,8 +89,9 @@ fun AppNav(
 
         composable(Screen.List.route) {
             LaunchedEffect(Unit) {
+                // 先执行启动云同步拉取其他设备已入账的周期账单，再做本机到期自动入账，避免多端假冲突
+                ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunchAndWait()
                 ServiceLocator.recurringController.processDueAutoBills()
-                ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunch()
                 ServiceLocator.updateController.maybeAutoCheckOnLaunch()
             }
             RecordListScreen(
@@ -213,9 +214,7 @@ fun AppNav(
             )
         ) { entry ->
             val rawKeyword = entry.arguments?.getString("keyword").orEmpty()
-            val decodedKeyword = if (rawKeyword.isNotBlank()) {
-                runCatching { java.net.URLDecoder.decode(rawKeyword, "UTF-8") }.getOrDefault(rawKeyword)
-            } else null
+            val decodedKeyword = rawKeyword.takeIf { it.isNotBlank() }
             SearchScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToEditRecord = { recordId -> navController.navigate(Screen.AddRecord.createRoute(recordId)) },

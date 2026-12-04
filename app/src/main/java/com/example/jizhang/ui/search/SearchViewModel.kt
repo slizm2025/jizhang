@@ -14,6 +14,7 @@ import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -74,7 +77,7 @@ data class SearchFilter(
         if (primaryCategoryId != null || categoryId != null) count++
         if (tagId != null) count++
         if (ledgerId != null) count++
-        if (minAmountStr.isNotBlank() || maxAmountStr.isNotBlank()) count++
+        if (SearchViewModel.parseAmountOrNull(minAmountStr) != null || SearchViewModel.parseAmountOrNull(maxAmountStr) != null) count++
         return count
     }
 }
@@ -143,23 +146,25 @@ class SearchViewModel(
                         }
                     }
                 }
-                _uiState.value = _uiState.value.copy(
-                    ledgers = ledgers,
-                    categories = cats,
-                    tags = tags
-                )
+                _uiState.update { state ->
+                    state.copy(
+                        ledgers = ledgers,
+                        categories = cats,
+                        tags = tags
+                    )
+                }
             }
         }
 
         viewModelScope.launch {
             _filter.collect { f ->
-                _uiState.value = _uiState.value.copy(filter = f)
+                _uiState.update { it.copy(filter = f) }
             }
         }
 
         viewModelScope.launch {
             var previousQuery: SearchFilter? = null
-            _filter.map { it.queryFilter() }.distinctUntilChanged()
+            val rawResultsFlow = _filter.map { it.queryFilter() }.distinctUntilChanged()
                 .flatMapLatest { f ->
                     val debounceText = f.shouldDebounceAfter(previousQuery)
                     previousQuery = f
@@ -180,78 +185,121 @@ class SearchViewModel(
                         to = f.to,
                         keyword = kw
                     ).map { list -> f to list }
-                }.collect { (query, list) ->
-                    val currentSort = _filter.value.sortOrder
-                    val sorted = RecordSortOrder.sortRecords(list, currentSort)
-                    var totalExp = 0L
-                    var totalInc = 0L
-                    for (r in sorted) {
-                        when (r.type) {
-                            RecordType.EXPENSE -> totalExp += r.amountCents
-                            RecordType.INCOME -> totalInc += r.amountCents
-                        }
+                }
+
+            combine(
+                rawResultsFlow,
+                _filter.map { it.sortOrder }.distinctUntilChanged()
+            ) { (query, list), sortOrder ->
+                val sorted = RecordSortOrder.sortRecords(list, sortOrder)
+                var totalExp = 0L
+                var totalInc = 0L
+                for (r in sorted) {
+                    when (r.type) {
+                        RecordType.EXPENSE -> totalExp += r.amountCents
+                        RecordType.INCOME -> totalInc += r.amountCents
                     }
-                    _uiState.value = _uiState.value.copy(
-                        completedQuery = query,
-                        results = sorted,
-                        dayGroups = groupRecordsByDay(sorted),
-                        totalExpenseCents = totalExp,
-                        totalIncomeCents = totalInc
-                    )
+                }
+                val groups = if (sortOrder == RecordSortOrder.TIME_DESC) {
+                    groupRecordsByDay(sorted)
+                } else {
+                    emptyList()
+                }
+                SearchResultSnapshot(
+                    query = query,
+                    results = sorted,
+                    dayGroups = groups,
+                    totalExpenseCents = totalExp,
+                    totalIncomeCents = totalInc
+                )
+            }.flowOn(Dispatchers.Default)
+                .collect { snapshot ->
+                    _uiState.update { state ->
+                        state.copy(
+                            completedQuery = snapshot.query,
+                            results = snapshot.results,
+                            dayGroups = snapshot.dayGroups,
+                            totalExpenseCents = snapshot.totalExpenseCents,
+                            totalIncomeCents = snapshot.totalIncomeCents
+                        )
+                    }
                 }
         }
     }
 
+    private data class SearchResultSnapshot(
+        val query: SearchFilter,
+        val results: List<RecordWithCategoryAndTags>,
+        val dayGroups: List<SearchDayGroup>,
+        val totalExpenseCents: Long,
+        val totalIncomeCents: Long
+    )
+
     fun applyInitialFilters(categoryId: Long?, type: Int?, from: Long?, to: Long?, ledgerId: Long?) {
-        _filter.value = _filter.value.copy(
-            categoryId = categoryId,
-            type = type,
-            from = from,
-            to = to,
-            ledgerId = ledgerId,
-            datePreset = resolveDatePreset(from, to)
-        )
+        _filter.update {
+            it.copy(
+                primaryCategoryId = null,
+                categoryId = categoryId,
+                type = type,
+                from = from,
+                to = to,
+                ledgerId = ledgerId,
+                datePreset = resolveDatePreset(from, to)
+            )
+        }
     }
 
     fun updateKeyword(keyword: String) {
-        _filter.value = _filter.value.copy(keyword = keyword)
+        _filter.update { it.copy(keyword = keyword) }
     }
 
     fun updateLedgerId(id: Long?) {
-        _filter.value = _filter.value.copy(ledgerId = id)
+        _filter.update { it.copy(ledgerId = id) }
     }
 
     fun updatePrimaryCategoryId(id: Long?) {
-        _filter.value = _filter.value.copy(primaryCategoryId = id, categoryId = null)
+        _filter.update { it.copy(primaryCategoryId = id, categoryId = null) }
     }
 
     fun updateCategoryId(id: Long?) {
-        _filter.value = _filter.value.copy(categoryId = id)
+        _filter.update { it.copy(categoryId = id) }
     }
 
     fun updateTagId(id: Long?) {
-        _filter.value = _filter.value.copy(tagId = id)
+        _filter.update { it.copy(tagId = id) }
     }
 
     fun updateType(type: Int?) {
-        _filter.value = _filter.value.copy(type = type)
+        _filter.update { current ->
+            if (current.type == type) {
+                current
+            } else {
+                val keepCategory = if (type == null) {
+                    true
+                } else {
+                    val selectedId = current.categoryId ?: current.primaryCategoryId
+                    val matched = selectedId?.let { id -> _uiState.value.categories.find { it.id == id } }
+                    matched != null && matched.type == type
+                }
+                current.copy(
+                    type = type,
+                    primaryCategoryId = if (keepCategory) current.primaryCategoryId else null,
+                    categoryId = if (keepCategory) current.categoryId else null
+                )
+            }
+        }
     }
 
     fun updateMinAmount(min: String) {
-        _filter.value = _filter.value.copy(minAmountStr = min)
+        _filter.update { it.copy(minAmountStr = min) }
     }
 
     fun updateMaxAmount(max: String) {
-        _filter.value = _filter.value.copy(maxAmountStr = max)
+        _filter.update { it.copy(maxAmountStr = max) }
     }
 
     fun updateSortOrder(order: RecordSortOrder) {
-        _filter.value = _filter.value.copy(sortOrder = order)
-        val reSorted = RecordSortOrder.sortRecords(_uiState.value.results, order)
-        _uiState.value = _uiState.value.copy(
-            results = reSorted,
-            dayGroups = groupRecordsByDay(reSorted)
-        )
+        _filter.update { it.copy(sortOrder = order) }
     }
 
     fun updateDatePreset(preset: DatePreset) {
@@ -271,9 +319,8 @@ class SearchViewModel(
 
     companion object {
         internal fun parseAmountOrNull(raw: String): Long? {
-            val trimmed = raw.trim()
-            if (trimmed.isEmpty() || trimmed.none(Char::isDigit)) return null
-            return Money.parseToCents(trimmed)
+            val cents = Money.parseToCentsOrNull(raw) ?: return null
+            return cents.takeIf { it >= 0L }
         }
 
         fun resolveDatePreset(from: Long?, to: Long?): DatePreset {

@@ -51,4 +51,7 @@ interface CategoryDao {
 
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM categories WHERE parentId IS NULL AND hidden = 0 AND type = :type")
+    suspend fun countActivePrimaryByType(type: Int): Int
 }

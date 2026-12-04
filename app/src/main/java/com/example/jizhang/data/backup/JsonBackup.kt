@@ -92,7 +92,34 @@ object JsonBackup {
         require(dto.schemaVersion == 1) {
             "不支持的备份版本: ${dto.schemaVersion}，当前支持版本为 1"
         }
+        validateBackupIntegrity(dto)
         dto
+    }
+
+    private fun validateBackupIntegrity(dto: BackupDto) {
+        val completelyEmpty = dto.ledgers.isEmpty() &&
+            dto.categories.isEmpty() &&
+            dto.tags.isEmpty() &&
+            dto.records.isEmpty() &&
+            dto.budgets.isEmpty() &&
+            dto.recurringBills.isNullOrEmpty() &&
+            dto.durableItems.isNullOrEmpty()
+        require(!completelyEmpty) { "备份文件为空，无法恢复" }
+        require(dto.ledgers.all { it.id > 0L }) { "备份文件包含无效的账本 ID" }
+        require(dto.categories.all { it.id > 0L }) { "备份文件包含无效的分类 ID" }
+        require(dto.tags.all { it.id > 0L }) { "备份文件包含无效的标签 ID" }
+        require(dto.records.all { it.id > 0L }) { "备份文件包含无效的流水 ID" }
+
+        val ledgerIds = dto.ledgers.mapTo(HashSet(dto.ledgers.size)) { it.id }
+        val categoryIds = dto.categories.mapTo(HashSet(dto.categories.size)) { it.id }
+        for (record in dto.records) {
+            require(record.ledgerId in ledgerIds) {
+                "备份文件数据不完整：流水 #${record.id} 引用了不存在的账本 #${record.ledgerId}"
+            }
+            require(record.categoryId in categoryIds) {
+                "备份文件数据不完整：流水 #${record.id} 引用了不存在的分类 #${record.categoryId}"
+            }
+        }
     }
 
     internal suspend fun restoreBackup(

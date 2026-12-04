@@ -87,4 +87,38 @@ class RecurringBillControllerTest {
         assertEquals(365, posted)
         assertEquals(365, db.recordDao().getAllRecords().first().size)
     }
+
+    @Test fun resumingPausedAutoBillSkipsPausedPeriodWithoutBackPosting() = runBlocking {
+        val pausedOld = bill.copy(
+            enabled = false,
+            frequency = RecurrenceFrequency.DAILY,
+            nextDueEpochDay = today.minusDays(60).toEpochDay()
+        )
+        controller.upsertBill(pausedOld)
+        controller.toggleEnabled(pausedOld.id, enabled = true, today = today)
+
+        val resumed = controller.bills.first().single()
+        assertTrue(resumed.enabled)
+        assertEquals(today.toEpochDay(), resumed.nextDueEpochDay)
+        // 仅入账今天这 1 笔，绝不补扣暂停期间的 60 笔
+        assertEquals(1, controller.processDueAutoBills(today))
+        assertEquals(1, db.recordDao().getAllRecords().first().size)
+    }
+
+    @Test fun rewindingNextDueOntoAlreadyCountedCycleDoesNotDoubleCount() = runBlocking {
+        controller.upsertBill(bill)
+        assertEquals(1, controller.processDueAutoBills(today))
+        val afterFirst = controller.bills.first().single()
+        assertEquals(1, afterFirst.recordedCount)
+        assertEquals(1000L, afterFirst.recordedTotalCents)
+
+        // 模拟把 nextDueEpochDay 调回今天（已计数并已入账的周期）
+        prefs.saveRecurringBills(listOf(afterFirst.copy(nextDueEpochDay = today.toEpochDay())))
+        assertEquals(0, controller.processDueAutoBills(today))
+
+        val afterReplay = controller.bills.first().single()
+        assertEquals(1, afterReplay.recordedCount)
+        assertEquals(1000L, afterReplay.recordedTotalCents)
+        assertEquals(1, db.recordDao().getAllRecords().first().size)
+    }
 }

@@ -127,4 +127,30 @@ class BehaviorInsightsCalculatorTest {
         assertEquals(-10_000L, baseline.deltaCents)
         assertEquals(-50.0, baseline.growthPercent ?: 0.0, 0.01)
     }
+
+    @Test
+    fun analyze_handlesFutureWeekendExpenseAndAlignsLateNightShareDenominator() {
+        // 2026-12-01 (周二) ~ 2026-12-31，today = 周五 12/4（尚未历经任何周末），用户提前记了一笔 12/5(周六) 支出
+        val from = LocalDate.of(2026, 12, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = LocalDate.of(2027, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val records = listOf(
+            makeRecord(1, 50_000L, LocalDateTime.of(2026, 12, 5, 19, 0), note = "周末预约聚餐"),
+            makeRecord(2, 50_000L, LocalDateTime.of(2026, 12, 3, 23, 30), note = "夜宵"),
+            makeRecord(3, 100_000L, LocalDateTime.of(2026, 12, 1, 0, 0), note = "房租 [周期自动]")
+        )
+
+        val insights = BehaviorInsightsCalculator.analyze(
+            records = records,
+            periodFromMillis = from,
+            periodToMillis = to,
+            today = LocalDate.of(2026, 12, 4),
+            zoneId = zone
+        )
+
+        // 周末天数至少为 1，日均不应为 0
+        assertEquals(1, insights.timePattern.weekendDays)
+        assertEquals(50_000L, insights.timePattern.weekendDailyAvgCents)
+        // 剔除自动入账房租后有效消费为 1000 元，夜宵 500 元占比应为 50%（与四时段分母一致）
+        assertEquals(50f, insights.timePattern.lateNightSharePercent, 0.1f)
+    }
 }

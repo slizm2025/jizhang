@@ -215,13 +215,13 @@ object RecurringScheduleCalculator {
         if (!bill.enabled || windowEndInclusive.isBefore(windowStart)) return emptyList()
         val result = mutableListOf<LocalDate>()
         var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-        var guard = 0
-        while (!cursor.isAfter(windowEndInclusive) && guard < maxOccurrences) {
+        var stepGuard = 0
+        while (!cursor.isAfter(windowEndInclusive) && result.size < maxOccurrences && stepGuard < 4000) {
             if (!cursor.isBefore(windowStart)) {
                 result.add(cursor)
             }
             cursor = advanceDate(cursor, bill.frequency, bill.interval, bill.anchorDayOfMonth)
-            guard++
+            stepGuard++
         }
         return result
     }
@@ -232,8 +232,9 @@ object RecurringScheduleCalculator {
         monthCompletedExpenseCents: Long = 0L
     ): RecurringSummary {
         val todayEpoch = today.toEpochDay()
-        val windowEnd = today.plusDays(30)
+        val windowEnd = today.plusDays(29) // 含今天共 30 天 [today, today+29]
         val currentYm = YearMonth.from(today)
+        val monthStart = currentYm.atDay(1)
         val monthEnd = currentYm.atEndOfMonth()
 
         var activeCount = 0
@@ -260,8 +261,8 @@ object RecurringScheduleCalculator {
                     monthlyExpense += monthly
                     upcoming30Expense += upcomingAmount
 
-                    // 本月待扣：从 today 到月末的到期次数（含今天未扣）
-                    val remainingThisMonth = occurrencesInWindow(bill, today, monthEnd).size
+                    // 本月待扣：包含本月已到期但尚未确认入账的手动账单，以及今天到月末的待扣次数
+                    val remainingThisMonth = occurrencesInWindow(bill, monthStart, monthEnd).size
                     monthRemainingExpense += bill.amountCents * remainingThisMonth
 
                 }

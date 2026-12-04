@@ -3,6 +3,7 @@ package com.example.jizhang.data.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.net.URI
 
 @Serializable
 data class AppReleaseInfo(
@@ -53,19 +54,55 @@ object UpdateUrlResolver {
     const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
+    private val TRUSTED_GITHUB_RELEASE_HOSTS = setOf(
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
+    )
+
     /**
      * 规范化用户输入的加速镜像前缀（例如 https://gh.example.com 或 https://gh.example.com/）。
-     * 仅接受 http/https，不合法或为空时返回空字符串。
+     * 仅接受合法的 https:// 地址（拒绝明文 http://、空白字符、query/fragment），不合法或为空时返回空字符串。
      */
     fun normalizeMirrorPrefix(raw: String): String {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return ""
-        if (!trimmed.startsWith("https://", ignoreCase = true) &&
-            !trimmed.startsWith("http://", ignoreCase = true)
-        ) {
-            return ""
-        }
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return ""
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return ""
+        if (!uri.scheme.equals("https", ignoreCase = true)) return ""
+        val host = uri.host?.trim().orEmpty()
+        if (host.isEmpty()) return ""
+        if (uri.rawQuery != null || uri.rawFragment != null) return ""
         return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    }
+
+    /**
+     * 校验清单中给出的 APK 下载地址必须来自官方 GitHub Releases 域（防止被劫持的镜像指向任意恶意 APK）。
+     */
+    fun isTrustedApkUrl(urlStr: String): Boolean {
+        val trimmed = urlStr.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase().orEmpty()
+        if (host.isEmpty()) return false
+        if (host == "github.com") {
+            val expectedPrefix = "/$GITHUB_OWNER/$GITHUB_REPO/releases/".lowercase()
+            return uri.rawPath.orEmpty().lowercase().startsWith(expectedPrefix)
+        }
+        return host in TRUSTED_GITHUB_RELEASE_HOSTS
+    }
+
+    /**
+     * 清单（latest.json）候选顺序：优先直连 GitHub 官方源获取可信摘要与清单，
+     * 直连不可达时再回退用户配置的 HTTPS 加速镜像。
+     */
+    fun buildManifestCandidateUrls(rawMirrorPrefix: String): List<String> {
+        val mirrored = applyMirror(LATEST_MANIFEST_URL, rawMirrorPrefix)
+        return if (mirrored == LATEST_MANIFEST_URL) {
+            listOf(LATEST_MANIFEST_URL)
+        } else {
+            listOf(LATEST_MANIFEST_URL, mirrored)
+        }
     }
 
     /**
@@ -101,14 +138,30 @@ object ReleaseManifestParser {
     }
 
     private val buildCodeRegex = Regex("""-b(\d+)\.apk$""", RegexOption.IGNORE_CASE)
+    private val sha256HexRegex = Regex("^[0-9a-fA-F]{64}$")
+
+    fun normalizeSha256(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        return if (trimmed.startsWith("sha256:", ignoreCase = true)) {
+            trimmed.substringAfter(':').trim()
+        } else {
+            trimmed
+        }
+    }
+
+    fun isValidSha256(sha256: String): Boolean {
+        return sha256HexRegex.matches(normalizeSha256(sha256))
+    }
 
     fun parseLatestManifest(rawJson: String): AppReleaseInfo? {
         val parsed = runCatching { json.decodeFromString<AppReleaseInfo>(rawJson) }.getOrNull()
             ?: return null
         if (parsed.apkUrl.isBlank() || parsed.versionName.isBlank()) return null
+        if (!UpdateUrlResolver.isTrustedApkUrl(parsed.apkUrl)) return null
         return parsed.copy(
             versionName = normalizeVersionName(parsed.versionName),
-            fileName = parsed.fileName.ifBlank { extractFileName(parsed.apkUrl) }
+            fileName = parsed.fileName.ifBlank { extractFileName(parsed.apkUrl) },
+            sha256 = normalizeSha256(parsed.sha256)
         )
     }
 
@@ -116,7 +169,8 @@ object ReleaseManifestParser {
         val dto = runCatching { json.decodeFromString<GitHubReleaseDto>(rawJson) }.getOrNull()
             ?: return null
         val apkAsset = dto.assets.firstOrNull {
-            it.name.endsWith(".apk", ignoreCase = true) && it.browserDownloadUrl.isNotBlank()
+            it.name.endsWith(".apk", ignoreCase = true) &&
+                UpdateUrlResolver.isTrustedApkUrl(it.browserDownloadUrl)
         } ?: return null
 
         val versionName = normalizeVersionName(dto.tagName.ifBlank { dto.name })
@@ -129,7 +183,7 @@ object ReleaseManifestParser {
             releaseNotes = dto.body.trim(),
             apkUrl = apkAsset.browserDownloadUrl,
             fileName = apkAsset.name,
-            sha256 = apkAsset.digest?.takeIf { it.startsWith("sha256:") }?.substringAfter(':').orEmpty(),
+            sha256 = normalizeSha256(apkAsset.digest),
             sizeBytes = apkAsset.size,
             publishedAt = dto.publishedAt,
             mandatory = false

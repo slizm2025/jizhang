@@ -77,12 +77,14 @@ class CategoryViewModel(
                 colorArgb = colorArgb,
                 type = _selectedType.value
             )
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
     fun updateCategory(category: CategoryEntity) {
         viewModelScope.launch {
             categoryRepo.updateCategory(category)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
@@ -94,6 +96,7 @@ class CategoryViewModel(
         list.add(toIndex, item)
         viewModelScope.launch {
             categoryRepo.updateCategoryOrders(list)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
@@ -103,6 +106,7 @@ class CategoryViewModel(
         if (valid.size != orderedChildren.size) return
         viewModelScope.launch {
             categoryRepo.updateCategoryOrders(valid)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
@@ -113,6 +117,7 @@ class CategoryViewModel(
         primaries.add(toIndex, item)
         viewModelScope.launch {
             categoryRepo.updateCategoryOrders(primaries)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
@@ -122,6 +127,7 @@ class CategoryViewModel(
         if (valid.size != orderedPrimaries.size) return
         viewModelScope.launch {
             categoryRepo.updateCategoryOrders(valid)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
     }
 
@@ -134,6 +140,7 @@ class CategoryViewModel(
         viewModelScope.launch {
             try {
                 categoryRepo.hideCategory(id)
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
                 if (!categoryName.isNullOrBlank()) {
                     _message.emit("已隐藏「$categoryName」（历史流水已保留）")
                 }
@@ -151,6 +158,7 @@ class CategoryViewModel(
                     sourceCategoryId = source.id,
                     targetCategoryId = target.id
                 )
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
                 val msg = if (migrated > 0) {
                     "已将 $migrated 条记录转移至「${target.name}」并隐藏「${source.name}」"
                 } else {

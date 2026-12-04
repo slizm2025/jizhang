@@ -119,7 +119,11 @@ class StatsViewModelLedgerSelectionTest {
     @After
     fun tearDown() {
         store.clear()
-        db.close()
+        // 等待 viewModelScope 取消时在 Dispatchers.Default 上收尾的协程释放对 Main Dispatcher 的引用，再 resetMain
+        Thread.sleep(30)
+        if (::db.isInitialized) {
+            db.close()
+        }
         Dispatchers.resetMain()
     }
 
@@ -224,5 +228,32 @@ class StatsViewModelLedgerSelectionTest {
         assertEquals(testYm.monthValue, targetMonthRow.monthNumber)
         assertEquals(2000L, targetMonthRow.expenseCents)
         assertEquals(0L, targetMonthRow.incomeCents)
+    }
+
+    @Test
+    fun unrelatedDataStoreWriteDoesNotResetUserSelectedLedger() = runBlocking {
+        preferences.setCurrentLedgerId(2L)
+        val vm = createViewModel()
+
+        withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == 2L && it.totalAmountCents == 2000L }
+        }
+
+        // 用户在统计页切换到「全部账本」
+        vm.selectLedger(null)
+        withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == null && it.totalAmountCents == 7000L }
+        }
+
+        // 后台写入无关的 DataStore 键值（如上次备份时间、更新检查时间）
+        preferences.setLastBackupTime(1_700_000_000_000L)
+        preferences.setLastUpdateCheckTime(1_700_000_000_123L)
+
+        // 统计页所选账本不应被重置回 2L
+        val stateAfter = withTimeout(10000) {
+            vm.uiState.first { it.currentLedgerId == null && it.totalAmountCents == 7000L }
+        }
+        assertNull(stateAfter.currentLedgerId)
+        assertEquals(7000L, stateAfter.totalAmountCents)
     }
 }

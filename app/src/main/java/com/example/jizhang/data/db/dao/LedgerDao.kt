@@ -40,4 +40,7 @@ interface LedgerDao {
 
     @Query("SELECT COUNT(*) FROM ledgers")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM ledgers WHERE archived = 0")
+    suspend fun countActive(): Int
 }

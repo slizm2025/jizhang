@@ -98,7 +98,7 @@ class ListViewModel(
             ) { ledgers, savedLedgerId, ym, lastBackup ->
                 val activeLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
                 val now = System.currentTimeMillis()
-                val daysUnbacked = if (lastBackup == 0L) 0 else ((now - lastBackup) / (1000 * 60 * 60 * 24)).toInt()
+                val daysUnbacked = if (lastBackup == 0L) 0 else ((now - lastBackup) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(0)
                 val showBanner = lastBackup == 0L || daysUnbacked >= 7
                 QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner)
             }.distinctUntilChanged().flatMapLatest { params ->

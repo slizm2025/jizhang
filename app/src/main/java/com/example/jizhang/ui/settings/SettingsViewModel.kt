@@ -8,6 +8,7 @@ import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.backup.BackupSnapshots
 import com.example.jizhang.data.backup.CsvExport
 import com.example.jizhang.data.backup.JsonBackup
+import com.example.jizhang.data.backup.PartialRestoreException
 import com.example.jizhang.data.backup.RestoreOutcome
 import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.datastore.UserPreferences
@@ -48,7 +49,7 @@ class SettingsViewModel(
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
-    private val _message = MutableSharedFlow<String>()
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val message: SharedFlow<String> = _message.asSharedFlow()
 
     private val opMutex = Mutex()
@@ -111,20 +112,25 @@ class SettingsViewModel(
             }
             try {
                 _uiState.update { it.copy(isExporting = true) }
-                val jsonString = JsonBackup.createBackupJson(database, userPreferences)
-                writeTextToUri(context, uri, jsonString)
-                userPreferences.setLastBackupTime(System.currentTimeMillis())
+                val (jsonString, snapshotError) = BackupRestore.withExclusiveAccess {
+                    val exported = JsonBackup.createBackupJson(database, userPreferences)
+                    writeTextToUri(context, uri, exported)
+                    userPreferences.setLastBackupTime(System.currentTimeMillis())
 
-                // 导出成功后自动写入一份最新本地安全快照，并立即重新检索快照目录刷新 UI
-                val snapshotError = try {
-                    val savedSnapshot = BackupSnapshots.saveSnapshot(context, jsonString)
-                    BackupSnapshots.pruneSnapshots(context, savedSnapshot)
-                    null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    e.message ?: e.javaClass.simpleName
+                    // 导出成功后自动写入一份最新本地安全快照，并立即重新检索快照目录刷新 UI
+                    val err = try {
+                        val savedSnapshot = BackupSnapshots.saveSnapshot(context, exported)
+                        BackupSnapshots.pruneSnapshots(context, savedSnapshot)
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.message ?: e.javaClass.simpleName
+                    }
+                    exported to err
                 }
+                @Suppress("UNUSED_VARIABLE")
+                val unused = jsonString
                 refreshSnapshots(context)
 
                 if (snapshotError == null) {
@@ -176,37 +182,35 @@ class SettingsViewModel(
                 return@launch
             }
             try {
-                _uiState.value = _uiState.value.copy(isImporting = true)
+                _uiState.update { it.copy(isImporting = true) }
                 val content = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                        reader.readText()
-                    }
+                    readTextWithLimit(context, uri, MAX_IMPORT_BYTES)
                 }
                 when {
                     content.isNullOrBlank() -> _message.emit("备份文件内容为空")
-                    else -> _uiState.value = _uiState.value.copy(pendingImportJson = content)
+                    else -> _uiState.update { it.copy(pendingImportJson = content) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _message.emit("读取文件失败: ${e.message}")
             } finally {
-                _uiState.value = _uiState.value.copy(isImporting = false)
+                _uiState.update { it.copy(isImporting = false) }
                 opMutex.unlock()
             }
         }
     }
 
     fun clearPendingImport() {
-        _uiState.value = _uiState.value.copy(pendingImportJson = null)
+        _uiState.update { it.copy(pendingImportJson = null) }
     }
 
     fun selectSnapshotForRestore(snapshot: SnapshotItem) {
-        _uiState.value = _uiState.value.copy(selectedSnapshotForRestore = snapshot)
+        _uiState.update { it.copy(selectedSnapshotForRestore = snapshot) }
     }
 
     fun clearSelectedSnapshot() {
-        _uiState.value = _uiState.value.copy(selectedSnapshotForRestore = null)
+        _uiState.update { it.copy(selectedSnapshotForRestore = null) }
     }
 
     fun importJsonBackup(context: Context, jsonContent: String) {
@@ -243,7 +247,12 @@ class SettingsViewModel(
                     val warning = outcome.cleanupWarning?.let { "；旧快照清理未完成: $it" }.orEmpty()
                     _message.emit("$successMessage！覆盖前快照：${outcome.savedSnapshot.name}$warning")
                 } else {
-                    _message.emit("$failureMessage，数据未改动: ${result.exceptionOrNull()?.message}")
+                    val err = result.exceptionOrNull()
+                    if (err is PartialRestoreException) {
+                        _message.emit("$failureMessage（部分生效）: ${err.message}")
+                    } else {
+                        _message.emit("$failureMessage，数据未改动: ${err?.message}")
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -256,6 +265,25 @@ class SettingsViewModel(
         }
     }
 
+    private fun readTextWithLimit(context: Context, uri: Uri, maxBytes: Int): String? {
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        return input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("备份文件过大（超过 ${maxBytes / (1024 * 1024)} MB 上限）")
+                }
+                out.write(buf, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) {
         withContext(Dispatchers.IO) {
             context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
@@ -263,5 +291,9 @@ class SettingsViewModel(
                 out.flush()
             } ?: throw IllegalStateException("无法写入所选位置")
         }
+    }
+
+    companion object {
+        private const val MAX_IMPORT_BYTES = 20 * 1024 * 1024
     }
 }

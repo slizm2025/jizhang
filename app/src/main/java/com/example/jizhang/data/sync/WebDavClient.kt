@@ -1,5 +1,6 @@
 package com.example.jizhang.data.sync
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -71,7 +72,7 @@ class OkHttpWebDavClient(
                     else -> throw IOException("服务器返回 HTTP ${resp.code} ${resp.message}")
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun ensureDirectory(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
@@ -115,7 +116,7 @@ class OkHttpWebDavClient(
                     }
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> = withContext(Dispatchers.IO) {
@@ -139,7 +140,7 @@ class OkHttpWebDavClient(
                     else -> throw IOException("拉取云端文件失败（HTTP ${resp.code}）")
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun putFile(
@@ -168,7 +169,7 @@ class OkHttpWebDavClient(
                     else -> throw IOException("上传云端文件失败（HTTP ${resp.code}）")
                 }
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
@@ -180,7 +181,7 @@ class OkHttpWebDavClient(
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful && resp.code != 404) throw IOException("清理旧备份失败（HTTP ${resp.code}）")
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     internal fun buildFileUrl(config: WebDavConfig, fileName: String): String {
@@ -200,8 +201,8 @@ class OkHttpWebDavClient(
 
     private fun validateConfig(config: WebDavConfig) {
         val url = config.normalizedServerUrl()
-        require(url.startsWith("https://") || url.startsWith("http://")) {
-            "WebDAV 地址需以 https:// 或 http:// 开头"
+        require(url.startsWith("https://", ignoreCase = true)) {
+            "WebDAV 地址需以 https:// 开头（禁止明文 HTTP 传输凭据与账本数据）"
         }
         require(config.username.isNotBlank()) { "请填写 WebDAV 账号" }
         require(config.password.isNotBlank()) { "请填写 WebDAV 密码 / 应用密码" }

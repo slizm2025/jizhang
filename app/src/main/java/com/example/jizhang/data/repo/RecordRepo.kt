@@ -21,16 +21,54 @@ class RecordRepo(
 
     fun recurringExpense(from: Long, to: Long) = recordDao.recurringExpense(from, to)
 
-    suspend fun postOccurrence(bill: com.example.jizhang.data.recurring.RecurringBill, due: Long,
-        ledgerId: Long, categoryId: Long, occurredAt: Long, note: String, automatic: Boolean
-    ): RecordEntity = database.withTransaction {
+    data class PostOccurrenceResult(
+        val record: RecordEntity,
+        val inserted: Boolean
+    )
+
+    suspend fun postOccurrence(
+        bill: com.example.jizhang.data.recurring.RecurringBill,
+        due: Long,
+        ledgerId: Long,
+        categoryId: Long,
+        occurredAt: Long,
+        note: String,
+        automatic: Boolean
+    ): RecordEntity = postOccurrenceWithStatus(
+        bill = bill,
+        due = due,
+        ledgerId = ledgerId,
+        categoryId = categoryId,
+        occurredAt = occurredAt,
+        note = note,
+        automatic = automatic
+    ).record
+
+    suspend fun postOccurrenceWithStatus(
+        bill: com.example.jizhang.data.recurring.RecurringBill,
+        due: Long,
+        ledgerId: Long,
+        categoryId: Long,
+        occurredAt: Long,
+        note: String,
+        automatic: Boolean
+    ): PostOccurrenceResult = database.withTransaction {
         val key = "${bill.id}:$due"
-        recordDao.getOccurrence(key)?.let { return@withTransaction it }
+        recordDao.getOccurrence(key)?.let { return@withTransaction PostOccurrenceResult(it, inserted = false) }
         val now = System.currentTimeMillis()
-        val record = RecordEntity(ledgerId = ledgerId, categoryId = categoryId, amountCents = bill.amountCents,
-            type = bill.type, occurredAt = occurredAt, note = note, createdAt = now, updatedAt = now,
-            recurringOccurrence = key, recurringAuto = automatic)
-        record.copy(id = recordDao.insert(record))
+        val record = RecordEntity(
+            ledgerId = ledgerId,
+            categoryId = categoryId,
+            amountCents = bill.amountCents,
+            type = bill.type,
+            occurredAt = occurredAt,
+            note = note,
+            createdAt = now,
+            updatedAt = now,
+            recurringOccurrence = key,
+            recurringAuto = automatic
+        )
+        PostOccurrenceResult(record.copy(id = recordDao.insert(record)), inserted = true)
     }
 
     fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?): Flow<List<RecordWithCategoryAndTags>> =
@@ -139,5 +177,25 @@ class RecordRepo(
         to: Long?,
         keyword: String?
     ): Flow<List<RecordWithCategoryAndTags>> =
-        recordDao.searchRecords(ledgerId, categoryId, tagId, type, minAmount, maxAmount, from, to, keyword)
+        recordDao.searchRecords(
+            ledgerId = ledgerId,
+            categoryId = categoryId,
+            tagId = tagId,
+            type = type,
+            minAmount = minAmount,
+            maxAmount = maxAmount,
+            from = from,
+            to = to,
+            keyword = escapeLikeKeyword(keyword)
+        )
+
+    companion object {
+        internal fun escapeLikeKeyword(keyword: String?): String? {
+            val trimmed = keyword?.trim()?.ifEmpty { null } ?: return null
+            return trimmed
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+        }
+    }
 }

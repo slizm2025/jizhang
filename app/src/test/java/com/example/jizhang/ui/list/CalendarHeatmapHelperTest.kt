@@ -72,6 +72,9 @@ class CalendarHeatmapHelperTest {
     @Test
     fun formatCompactExpense_formatsCleanlyForNarrowCells() {
         assertEquals("", CalendarHeatmapHelper.formatCompactExpense(0L))
+        assertEquals("0.01", CalendarHeatmapHelper.formatCompactExpense(1L))
+        assertEquals("0.09", CalendarHeatmapHelper.formatCompactExpense(9L))
+        assertEquals("0.5", CalendarHeatmapHelper.formatCompactExpense(50L))
         assertEquals("9.5", CalendarHeatmapHelper.formatCompactExpense(9_50L))
         assertEquals("25", CalendarHeatmapHelper.formatCompactExpense(25_00L))
         assertEquals("128", CalendarHeatmapHelper.formatCompactExpense(128_90L))

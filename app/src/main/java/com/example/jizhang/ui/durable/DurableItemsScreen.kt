@@ -637,7 +637,7 @@ private fun DurableItemCard(
                                 icon = Icons.Default.VerifiedUser
                             )
                             WarrantyState.EXPIRING_SOON -> MiniPill(
-                                text = "将过保 ${metrics.warrantyDaysRemaining}天",
+                                text = if (metrics.warrantyDaysRemaining == 0L) "今日过保" else "将过保 ${metrics.warrantyDaysRemaining}天",
                                 color = HoneyAmber,
                                 icon = Icons.Default.VerifiedUser
                             )
@@ -866,12 +866,12 @@ private fun DurableItemEditorDialog(
     }
     var priceText by remember {
         mutableStateOf(
-            initialItem?.purchasePriceCents?.takeIf { it > 0L }?.let { Money.formatCents(it) }.orEmpty()
+            initialItem?.purchasePriceCents?.takeIf { it > 0L }?.let { Money.formatCentsPlain(it) }.orEmpty()
         )
     }
     var extraCostText by remember {
         mutableStateOf(
-            initialItem?.extraCostCents?.takeIf { it > 0L }?.let { Money.formatCents(it) }.orEmpty()
+            initialItem?.extraCostCents?.takeIf { it > 0L }?.let { Money.formatCentsPlain(it) }.orEmpty()
         )
     }
     var purchaseDate by remember {
@@ -1222,7 +1222,16 @@ private fun DurableItemEditorDialog(
                         Toast.makeText(context, "请输入有效的购入金额", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
-                    val extraCents = parseYuanToCents(extraCostText) ?: 0L
+                    val extraCents = if (extraCostText.isBlank()) {
+                        0L
+                    } else {
+                        val parsedExtra = parseYuanToCents(extraCostText)
+                        if (parsedExtra == null) {
+                            Toast.makeText(context, "请输入有效的附加花费金额", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        parsedExtra
+                    }
                     val parsedUses = useCountText.toIntOrNull()?.coerceAtLeast(1) ?: 1
                     val saved = (initialItem ?: DurableItem(
                         name = trimmedName,
@@ -1309,8 +1318,9 @@ private fun RetireDurableDialog(
     var retiredDate by remember { mutableStateOf(today) }
     var showRetireDatePicker by remember { mutableStateOf(false) }
     var resaleText by remember {
-        mutableStateOf(item.resalePriceCents.takeIf { it > 0L }?.let { Money.formatCents(it) }.orEmpty())
+        mutableStateOf(item.resalePriceCents.takeIf { it > 0L }?.let { Money.formatCentsPlain(it) }.orEmpty())
     }
+    val context = LocalContext.current
 
     val previewCents = parseYuanToCents(resaleText) ?: 0L
     val previewMetrics = remember(item, retiredDate, previewCents) {
@@ -1386,7 +1396,17 @@ private fun RetireDurableDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(retiredDate.toEpochDay(), previewCents)
+                    val resaleCents = if (resaleText.isBlank()) {
+                        0L
+                    } else {
+                        val parsedResale = parseYuanToCents(resaleText)
+                        if (parsedResale == null) {
+                            Toast.makeText(context, "请输入有效的回血金额", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        parsedResale
+                    }
+                    onConfirm(retiredDate.toEpochDay(), resaleCents)
                 },
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -1411,10 +1431,10 @@ private fun RetireDurableDialog(
     }
 }
 
-private fun parseYuanToCents(raw: String): Long? {
-    val cleaned = raw.trim().replace(",", "")
-    if (cleaned.isEmpty()) return null
-    val value = cleaned.toDoubleOrNull() ?: return null
-    if (value < 0.0) return null
-    return (value * 100.0).roundToLong()
+internal fun parseYuanToCents(raw: String): Long? {
+    val cents = Money.parseToCentsOrNull(raw) ?: return null
+    if (cents < 0L || cents > MAX_DURABLE_AMOUNT_CENTS) return null
+    return cents
 }
+
+private const val MAX_DURABLE_AMOUNT_CENTS = 100_000_000_00L // 上限 1 亿元，避免大件总成本求和溢出

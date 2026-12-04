@@ -238,5 +238,13 @@ class CsvExportTest {
         assertEquals("\"with\nnewline\"", CsvExport.escapeCsv("with\nnewline"))
         assertEquals("\"with\rcarriage_return\"", CsvExport.escapeCsv("with\rcarriage_return"))
         assertEquals("\"mixed,with\r\nand\"\"quotes\"\"\"", CsvExport.escapeCsv("mixed,with\r\nand\"quotes\""))
+
+        // Excel 公式注入中和
+        assertEquals("'=SUM(A1:A10)", CsvExport.escapeCsvText("=SUM(A1:A10)"))
+        assertEquals("'+cmd|' /C calc'!A0", CsvExport.escapeCsvText("+cmd|' /C calc'!A0"))
+        assertEquals("'-2+3", CsvExport.escapeCsvText("-2+3"))
+        assertEquals("'@SUM(1+1)", CsvExport.escapeCsvText("@SUM(1+1)"))
+        assertEquals("\"'=1,2\"", CsvExport.escapeCsvText("=1,2"))
+        assertEquals("普通备注", CsvExport.escapeCsvText("普通备注"))
     }
 }

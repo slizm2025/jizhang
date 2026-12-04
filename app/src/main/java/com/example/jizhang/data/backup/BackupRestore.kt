@@ -15,8 +15,19 @@ data class RestoreOutcome(
     val cleanupWarning: String? = null
 )
 
+class PartialRestoreException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 object BackupRestore {
     private val mutex = Mutex()
+
+    /**
+     * 跨模块共享的数据快照/恢复互斥锁（叶级锁），用于隔离：
+     * - 全量恢复（Room + DataStore）
+     * - 本地导出与快照轮换
+     * - 云同步快照采集
+     * - 周期账单读写与自动入账
+     */
+    suspend fun <T> withExclusiveAccess(block: suspend () -> T): T = mutex.withLock { block() }
 
     suspend fun fromJson(
         context: Context,
@@ -62,11 +73,12 @@ object BackupRestore {
             }
 
             try {
-                userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
-            } catch (e: CancellationException) {
-                throw e
+                // 数据库事务已提交，附加设置恢复放在 NonCancellable 中防止退出页面造成双存储分裂
+                withContext(NonCancellable) {
+                    userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
+                }
             } catch (e: Exception) {
-                throw IllegalStateException("流水已恢复，附加数据恢复失败。可在本地快照中回滚：${snapshot.name}", e)
+                throw PartialRestoreException("流水已恢复，但附加设置恢复失败。可在本地快照中回滚：${snapshot.name}", e)
             }
 
             // Cleanup errors must not turn an already committed restore into a failure.

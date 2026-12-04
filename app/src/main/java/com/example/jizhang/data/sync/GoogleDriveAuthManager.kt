@@ -15,6 +15,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -50,14 +51,14 @@ class GoogleDriveAuthManager(
         private const val CACHE_TTL_MS = 40 * 60 * 1000L
     }
 
-    @Volatile
-    private var cachedToken: String? = null
+    private data class CachedTokenSnapshot(
+        val token: String,
+        val email: String,
+        val cachedAtMs: Long
+    )
 
     @Volatile
-    private var cachedEmail: String = ""
-
-    @Volatile
-    private var cachedAtMs: Long = 0L
+    private var tokenCache: CachedTokenSnapshot? = null
 
     fun isPlayServicesAvailable(): Boolean {
         return runCatching {
@@ -115,6 +116,8 @@ class GoogleDriveAuthManager(
                 }
                 else -> GoogleAuthStepResult.Error("未能获取 Google 授权令牌，请重试")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             GoogleAuthStepResult.Error(formatAuthError(e))
         }
@@ -141,6 +144,8 @@ class GoogleDriveAuthManager(
             } else {
                 GoogleAuthStepResult.Error("Google 授权未返回有效令牌，请重试")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             GoogleAuthStepResult.Error(formatAuthError(e))
         }
@@ -155,15 +160,15 @@ class GoogleDriveAuthManager(
         }
 
         val now = System.currentTimeMillis()
-        val existing = cachedToken
+        val snapshot = tokenCache
         val targetEmail = config.googleAccountEmail.trim().lowercase()
-        val emailMatches = if (targetEmail.isNotEmpty()) {
-            cachedEmail == targetEmail
+        val emailMatches = snapshot != null && if (targetEmail.isNotEmpty()) {
+            snapshot.email == targetEmail
         } else {
-            cachedEmail.isEmpty()
+            snapshot.email.isEmpty()
         }
-        if (!existing.isNullOrBlank() && emailMatches && (now - cachedAtMs) < CACHE_TTL_MS) {
-            return Result.success(existing)
+        if (snapshot != null && snapshot.token.isNotBlank() && emailMatches && (now - snapshot.cachedAtMs) < CACHE_TTL_MS) {
+            return Result.success(snapshot.token)
         }
 
         if (!isPlayServicesAvailable()) {
@@ -186,20 +191,26 @@ class GoogleDriveAuthManager(
             updateCachedToken(token, config.googleAccountEmail)
             token
         }.recoverCatching { err ->
+            if (err is CancellationException) throw err
             if (err is GoogleAuthRequiredException) throw err
             throw IOException(formatAuthError(err), err)
         }
     }
 
     override fun updateCachedToken(accessToken: String?, accountEmail: String) {
-        cachedToken = accessToken
-        cachedEmail = accountEmail.trim().lowercase()
-        cachedAtMs = if (accessToken.isNullOrBlank()) 0L else System.currentTimeMillis()
+        tokenCache = if (accessToken.isNullOrBlank()) {
+            null
+        } else {
+            CachedTokenSnapshot(
+                token = accessToken,
+                email = accountEmail.trim().lowercase(),
+                cachedAtMs = System.currentTimeMillis()
+            )
+        }
     }
 
     override fun invalidateCachedToken() {
-        cachedToken = null
-        cachedAtMs = 0L
+        tokenCache = null
     }
 
     private fun formatAuthError(error: Throwable): String {

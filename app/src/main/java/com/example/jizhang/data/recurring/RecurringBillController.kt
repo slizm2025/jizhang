@@ -1,5 +1,6 @@
 package com.example.jizhang.data.recurring
 
+import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
@@ -31,7 +32,8 @@ class RecurringBillController(
     }
 
     private data class BatchOutcome(
-        val postedCount: Int,
+        val newlyInsertedCount: Int,
+        val advancedCount: Int,
         val hitPerBillLimit: Boolean
     )
 
@@ -58,99 +60,124 @@ class RecurringBillController(
     suspend fun processDueAutoBills(
         today: LocalDate = LocalDate.now(DateRange.zoneId)
     ): Int = mutex.withLock {
-        var total = 0
+        var totalInserted = 0
+        var totalAdvanced = 0
         var shouldContinue: Boolean
         do {
-            val remainingBudget = MAX_TOTAL_AUTO_POSTS_PER_RUN - total
+            val remainingBudget = MAX_TOTAL_AUTO_POSTS_PER_RUN - totalAdvanced
             if (remainingBudget <= 0) break
             val outcome = processDueBatch(today, remainingBudget)
-            total += outcome.postedCount
-            shouldContinue = outcome.hitPerBillLimit && outcome.postedCount > 0 && total < MAX_TOTAL_AUTO_POSTS_PER_RUN
+            totalInserted += outcome.newlyInsertedCount
+            totalAdvanced += outcome.advancedCount
+            shouldContinue = outcome.hitPerBillLimit && outcome.advancedCount > 0 && totalAdvanced < MAX_TOTAL_AUTO_POSTS_PER_RUN
         } while (shouldContinue)
-        if (total > 0) {
-            _lastAutoInsertedNotice.value = "已自动入账 $total 笔到期周期账单"
+        if (totalInserted > 0) {
+            _lastAutoInsertedNotice.value = "已自动入账 $totalInserted 笔到期周期账单"
             ServiceLocator.notifyCloudDataChangedIfInitialized()
         }
-        total
+        totalInserted
     }
 
-    private suspend fun processDueBatch(today: LocalDate, maxPostsInBatch: Int): BatchOutcome {
-        val currentBills = userPreferences.recurringBills.first()
-        if (currentBills.isEmpty()) return BatchOutcome(0, false)
+    private suspend fun processDueBatch(today: LocalDate, maxPostsInBatch: Int): BatchOutcome =
+        BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            if (currentBills.isEmpty()) return@withExclusiveAccess BatchOutcome(0, 0, false)
 
-        val todayEpoch = today.toEpochDay()
-        val hasCandidate = currentBills.any {
-            it.enabled && it.autoRecord && it.nextDueEpochDay <= todayEpoch && it.amountCents > 0L
-        }
-        if (!hasCandidate) return BatchOutcome(0, false)
+            val todayEpoch = today.toEpochDay()
+            val hasCandidate = currentBills.any {
+                it.enabled && it.autoRecord && it.nextDueEpochDay <= todayEpoch && it.amountCents > 0L
+            }
+            if (!hasCandidate) return@withExclusiveAccess BatchOutcome(0, 0, false)
 
-        val activeLedgers = ledgerRepo.activeLedgers.first()
-        val allCategories = categoryRepo.allCategories.first()
-        if (activeLedgers.isEmpty() || allCategories.isEmpty()) return BatchOutcome(0, false)
+            val activeLedgers = ledgerRepo.activeLedgers.first()
+            val allCategories = categoryRepo.allCategories.first()
+            if (activeLedgers.isEmpty() || allCategories.isEmpty()) return@withExclusiveAccess BatchOutcome(0, 0, false)
 
-        var insertedCount = 0
-        var changed = false
-        var hitPerBillLimit = false
+            var insertedCount = 0
+            var advancedCount = 0
+            var changed = false
+            var hitPerBillLimit = false
 
-        val updatedBills = currentBills.map { bill ->
-            if (!bill.enabled || !bill.autoRecord || bill.nextDueEpochDay > todayEpoch || bill.amountCents <= 0L) {
-                bill
-            } else {
-                val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers)
-                val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories)
-                if (targetLedgerId == null || targetCategoryId == null) {
+            val updatedBills = currentBills.map { bill ->
+                if (!bill.enabled || !bill.autoRecord || bill.nextDueEpochDay > todayEpoch || bill.amountCents <= 0L) {
                     bill
                 } else {
-                    var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-                    var catchUp = 0
-                    var lastTriggered = bill.lastTriggeredEpochDay
-                    var addedCount = 0
-                    var addedAmount = 0L
-
-                    while (!cursor.isAfter(today) && catchUp < MAX_CATCH_UP_PER_BILL && insertedCount < maxPostsInBatch) {
-                        val occurredAt = computeOccurredAtMillis(cursor, today)
-                        val note = buildRecordNote(bill, isAuto = true)
-                        val posted = recordRepo.postOccurrence(bill, cursor.toEpochDay(), targetLedgerId,
-                            targetCategoryId, occurredAt, note, automatic = true)
-                        addedAmount += posted.amountCents
-                        insertedCount++
-                        addedCount++
-                        lastTriggered = cursor.toEpochDay()
-                        cursor = RecurringScheduleCalculator.advanceDate(
-                            current = cursor,
-                            frequency = bill.frequency,
-                            interval = bill.interval,
-                            anchorDayOfMonth = bill.anchorDayOfMonth
-                        )
-                        catchUp++
-                    }
-
-                    if (!cursor.isAfter(today) && catchUp >= MAX_CATCH_UP_PER_BILL) {
-                        hitPerBillLimit = true
-                    }
-
-                    if (addedCount > 0) {
-                        changed = true
-                        bill.copy(
-                            ledgerId = targetLedgerId,
-                            categoryId = targetCategoryId,
-                            nextDueEpochDay = cursor.toEpochDay(),
-                            lastTriggeredEpochDay = lastTriggered,
-                            recordedCount = bill.recordedCount + addedCount,
-                            recordedTotalCents = bill.recordedTotalCents + addedAmount
-                        )
-                    } else {
+                    val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers)
+                    val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories)
+                    if (targetLedgerId == null || targetCategoryId == null) {
                         bill
+                    } else {
+                        var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+                        var catchUp = 0
+                        var lastTriggered = bill.lastTriggeredEpochDay
+                        var addedCount = 0
+                        var addedAmount = 0L
+                        var advancedAny = false
+
+                        while (!cursor.isAfter(today) && catchUp < MAX_CATCH_UP_PER_BILL && advancedCount < maxPostsInBatch) {
+                            val cursorEpoch = cursor.toEpochDay()
+                            val occurredAt = computeOccurredAtMillis(cursor, today)
+                            val note = buildRecordNote(bill, isAuto = true)
+                            val res = recordRepo.postOccurrenceWithStatus(
+                                bill = bill,
+                                due = cursorEpoch,
+                                ledgerId = targetLedgerId,
+                                categoryId = targetCategoryId,
+                                occurredAt = occurredAt,
+                                note = note,
+                                automatic = true
+                            )
+                            val posted = res.record
+                            val notYetCounted = res.inserted ||
+                                bill.lastTriggeredEpochDay == null ||
+                                cursorEpoch > bill.lastTriggeredEpochDay
+                            if (res.inserted) {
+                                insertedCount++
+                            }
+                            if (notYetCounted) {
+                                addedAmount += posted.amountCents
+                                addedCount++
+                            }
+                            advancedCount++
+                            advancedAny = true
+                            if (lastTriggered == null || cursorEpoch > lastTriggered) {
+                                lastTriggered = cursorEpoch
+                            }
+                            cursor = RecurringScheduleCalculator.advanceDate(
+                                current = cursor,
+                                frequency = bill.frequency,
+                                interval = bill.interval,
+                                anchorDayOfMonth = bill.anchorDayOfMonth
+                            )
+                            catchUp++
+                        }
+
+                        if (!cursor.isAfter(today) && catchUp >= MAX_CATCH_UP_PER_BILL) {
+                            hitPerBillLimit = true
+                        }
+
+                        if (advancedAny) {
+                            changed = true
+                            bill.copy(
+                                ledgerId = targetLedgerId,
+                                categoryId = targetCategoryId,
+                                nextDueEpochDay = cursor.toEpochDay(),
+                                lastTriggeredEpochDay = lastTriggered,
+                                recordedCount = bill.recordedCount + addedCount,
+                                recordedTotalCents = bill.recordedTotalCents + addedAmount
+                            )
+                        } else {
+                            bill
+                        }
                     }
                 }
             }
-        }
 
-        if (changed) {
-            userPreferences.saveRecurringBills(updatedBills)
+            if (changed) {
+                userPreferences.saveRecurringBills(updatedBills)
+            }
+            BatchOutcome(insertedCount, advancedCount, hitPerBillLimit)
         }
-        return BatchOutcome(insertedCount, hitPerBillLimit)
-    }
 
     /**
      * 手动确认入账一笔周期账单（支持到期确认，也支持用户提前手动记一笔并推进下一周期）。
@@ -160,105 +187,153 @@ class RecurringBillController(
         today: LocalDate = LocalDate.now(DateRange.zoneId),
         expectedDue: Long? = null
     ): Boolean = mutex.withLock {
-        val currentBills = userPreferences.recurringBills.first()
-        val bill = currentBills.find { it.id == billId } ?: return@withLock false
-        if (bill.amountCents <= 0L || (expectedDue != null && bill.nextDueEpochDay != expectedDue)) return@withLock false
+        val confirmed = BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            val bill = currentBills.find { it.id == billId } ?: return@withExclusiveAccess false
+            if (bill.amountCents <= 0L || (expectedDue != null && bill.nextDueEpochDay != expectedDue)) return@withExclusiveAccess false
 
-        val activeLedgers = ledgerRepo.activeLedgers.first()
-        val allCategories = categoryRepo.allCategories.first()
-        val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers) ?: return@withLock false
-        val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories) ?: return@withLock false
+            val activeLedgers = ledgerRepo.activeLedgers.first()
+            val allCategories = categoryRepo.allCategories.first()
+            val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers) ?: return@withExclusiveAccess false
+            val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories) ?: return@withExclusiveAccess false
 
-        val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-        val recordDate = if (dueDate.isAfter(today)) today else dueDate
-        val occurredAt = computeOccurredAtMillis(recordDate, today)
+            val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+            val recordDate = if (dueDate.isAfter(today)) today else dueDate
+            val occurredAt = computeOccurredAtMillis(recordDate, today)
 
-        val posted = recordRepo.postOccurrence(bill, bill.nextDueEpochDay, targetLedgerId, targetCategoryId,
-            occurredAt, buildRecordNote(bill, isAuto = false), automatic = false)
+            val dueEpoch = bill.nextDueEpochDay
+            val res = recordRepo.postOccurrenceWithStatus(
+                bill = bill,
+                due = dueEpoch,
+                ledgerId = targetLedgerId,
+                categoryId = targetCategoryId,
+                occurredAt = occurredAt,
+                note = buildRecordNote(bill, isAuto = false),
+                automatic = false
+            )
+            val posted = res.record
+            val notYetCounted = res.inserted ||
+                bill.lastTriggeredEpochDay == null ||
+                dueEpoch > bill.lastTriggeredEpochDay
 
-        val nextDate = RecurringScheduleCalculator.advanceDate(
-            current = dueDate,
-            frequency = bill.frequency,
-            interval = bill.interval,
-            anchorDayOfMonth = bill.anchorDayOfMonth
-        )
-        val updated = currentBills.map {
-            if (it.id == billId) {
-                it.copy(
-                    ledgerId = targetLedgerId,
-                    categoryId = targetCategoryId,
-                    nextDueEpochDay = nextDate.toEpochDay(),
-                    lastTriggeredEpochDay = DateRange.toLocalDate(posted.occurredAt).toEpochDay(),
-                    recordedCount = it.recordedCount + 1,
-                    recordedTotalCents = it.recordedTotalCents + posted.amountCents
-                )
-            } else {
-                it
+            val nextDate = RecurringScheduleCalculator.advanceDate(
+                current = dueDate,
+                frequency = bill.frequency,
+                interval = bill.interval,
+                anchorDayOfMonth = bill.anchorDayOfMonth
+            )
+            val updated = currentBills.map {
+                if (it.id == billId) {
+                    val triggeredDay = DateRange.toLocalDate(posted.occurredAt).toEpochDay()
+                    it.copy(
+                        ledgerId = targetLedgerId,
+                        categoryId = targetCategoryId,
+                        nextDueEpochDay = nextDate.toEpochDay(),
+                        lastTriggeredEpochDay = maxOf(it.lastTriggeredEpochDay ?: triggeredDay, triggeredDay),
+                        recordedCount = it.recordedCount + if (notYetCounted) 1 else 0,
+                        recordedTotalCents = it.recordedTotalCents + if (notYetCounted) posted.amountCents else 0L
+                    )
+                } else {
+                    it
+                }
             }
+            userPreferences.saveRecurringBills(updated)
+            true
         }
-        userPreferences.saveRecurringBills(updated)
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
-        true
+        if (confirmed) ServiceLocator.notifyCloudDataChangedIfInitialized()
+        confirmed
     }
 
     /**
      * 跳过本期周期账单（不生成流水，直接把下次到期日推进一个周期）。
      */
     suspend fun skipCurrentCycle(billId: String, expectedDue: Long): Boolean = mutex.withLock {
-        val currentBills = userPreferences.recurringBills.first()
-        val bill = currentBills.find { it.id == billId } ?: return@withLock false
-        if (bill.nextDueEpochDay != expectedDue) return@withLock false
-        val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-        val nextDate = RecurringScheduleCalculator.advanceDate(
-            current = dueDate,
-            frequency = bill.frequency,
-            interval = bill.interval,
-            anchorDayOfMonth = bill.anchorDayOfMonth
-        )
-        val updated = currentBills.map {
-            if (it.id == billId) it.copy(nextDueEpochDay = nextDate.toEpochDay()) else it
+        val skipped = BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            val bill = currentBills.find { it.id == billId } ?: return@withExclusiveAccess false
+            if (bill.nextDueEpochDay != expectedDue) return@withExclusiveAccess false
+            val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+            val nextDate = RecurringScheduleCalculator.advanceDate(
+                current = dueDate,
+                frequency = bill.frequency,
+                interval = bill.interval,
+                anchorDayOfMonth = bill.anchorDayOfMonth
+            )
+            val updated = currentBills.map {
+                if (it.id == billId) it.copy(nextDueEpochDay = nextDate.toEpochDay()) else it
+            }
+            userPreferences.saveRecurringBills(updated)
+            true
         }
-        userPreferences.saveRecurringBills(updated)
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
-        true
+        if (skipped) ServiceLocator.notifyCloudDataChangedIfInitialized()
+        skipped
     }
 
     suspend fun upsertBill(bill: RecurringBill, originalDue: Long? = null) = mutex.withLock {
-        val currentBills = userPreferences.recurringBills.first()
-        val exists = currentBills.any { it.id == bill.id }
-        val updated = if (exists) {
-            currentBills.map { current ->
-                if (current.id != bill.id) current else {
-                    val keepSchedule = originalDue == bill.nextDueEpochDay
-                    bill.copy(
-                        nextDueEpochDay = if (keepSchedule) current.nextDueEpochDay else bill.nextDueEpochDay,
-                        anchorDayOfMonth = if (keepSchedule) current.anchorDayOfMonth else bill.anchorDayOfMonth,
-                        recordedCount = current.recordedCount,
-                        recordedTotalCents = current.recordedTotalCents,
-                        lastTriggeredEpochDay = current.lastTriggeredEpochDay
-                    )
+        BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            val exists = currentBills.any { it.id == bill.id }
+            val updated = if (exists) {
+                currentBills.map { current ->
+                    if (current.id != bill.id) current else {
+                        val keepSchedule = originalDue == bill.nextDueEpochDay
+                        bill.copy(
+                            nextDueEpochDay = if (keepSchedule) current.nextDueEpochDay else bill.nextDueEpochDay,
+                            anchorDayOfMonth = if (keepSchedule) current.anchorDayOfMonth else bill.anchorDayOfMonth,
+                            recordedCount = current.recordedCount,
+                            recordedTotalCents = current.recordedTotalCents,
+                            lastTriggeredEpochDay = current.lastTriggeredEpochDay
+                        )
+                    }
                 }
+            } else {
+                currentBills + bill
             }
-        } else {
-            currentBills + bill
+            userPreferences.saveRecurringBills(updated)
         }
-        userPreferences.saveRecurringBills(updated)
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
-    suspend fun toggleEnabled(billId: String, enabled: Boolean) = mutex.withLock {
-        val currentBills = userPreferences.recurringBills.first()
-        val updated = currentBills.map {
-            if (it.id == billId) it.copy(enabled = enabled) else it
+    suspend fun toggleEnabled(
+        billId: String,
+        enabled: Boolean,
+        today: LocalDate = LocalDate.now(DateRange.zoneId)
+    ) = mutex.withLock {
+        BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            val todayEpoch = today.toEpochDay()
+            val updated = currentBills.map { bill ->
+                if (bill.id != billId) {
+                    bill
+                } else if (enabled && !bill.enabled && bill.nextDueEpochDay < todayEpoch) {
+                    // 恢复长期暂停的周期账单时，跳过暂停期间已错过的历史周期，避免瞬间补扣大量旧账单
+                    var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+                    var guard = 0
+                    while (cursor.isBefore(today) && guard < 4000) {
+                        cursor = RecurringScheduleCalculator.advanceDate(
+                            current = cursor,
+                            frequency = bill.frequency,
+                            interval = bill.interval,
+                            anchorDayOfMonth = bill.anchorDayOfMonth
+                        )
+                        guard++
+                    }
+                    bill.copy(enabled = true, nextDueEpochDay = cursor.toEpochDay())
+                } else {
+                    bill.copy(enabled = enabled)
+                }
+            }
+            userPreferences.saveRecurringBills(updated)
         }
-        userPreferences.saveRecurringBills(updated)
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
     suspend fun deleteBill(billId: String) = mutex.withLock {
-        val currentBills = userPreferences.recurringBills.first()
-        val updated = currentBills.filterNot { it.id == billId }
-        userPreferences.saveRecurringBills(updated)
+        BackupRestore.withExclusiveAccess {
+            val currentBills = userPreferences.recurringBills.first()
+            val updated = currentBills.filterNot { it.id == billId }
+            userPreferences.saveRecurringBills(updated)
+        }
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 

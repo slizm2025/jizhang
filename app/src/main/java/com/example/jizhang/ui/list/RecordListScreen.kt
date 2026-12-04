@@ -119,6 +119,7 @@ fun RecordListScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val screenScope = rememberCoroutineScope()
     val autoNotice by ServiceLocator.recurringController.lastAutoInsertedNotice.collectAsState()
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
@@ -809,8 +810,7 @@ fun RecordListScreen(
                         fontWeight = FontWeight.Bold
                     )
                     if (record.type == RecordType.EXPENSE) {
-                        val copyContext = LocalContext.current
-                        val copyScope = rememberCoroutineScope()
+                        val copyContext = LocalContext.current.applicationContext
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -818,7 +818,7 @@ fun RecordListScreen(
                                 .appleClickable(role = Role.Button, pressedScale = 0.96f) {
                                     val title = record.note.trim().ifEmpty { record.categoryName }
                                     selectedRecordForAction = null
-                                    copyScope.launch {
+                                    screenScope.launch {
                                         ServiceLocator.durableController.addCopyFromRecord(
                                             suggestedName = title,
                                             amountCents = record.amountCents,
@@ -992,7 +992,11 @@ private fun IdentityProfileStrip(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "日均 ¥${Money.formatCents(status.dailyAvailableCents)}",
+                            text = if (status.remainingDays > 0) {
+                                "日均 ¥${Money.formatCents(status.dailyAvailableCents)}"
+                            } else {
+                                "本月已结"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1052,7 +1056,7 @@ private fun IdentityProfileStrip(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents)}",
+                        text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents + breakdown.otherDeductionCents)}",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -185,17 +185,21 @@ object BehaviorInsightsCalculator {
         var lateNightImpulseCount = 0
         var lateNightImpulseCents = 0L
         var validTimeTotalCents = 0L
+        val observedWeekdayDates = HashSet<LocalDate>()
+        val observedWeekendDates = HashSet<LocalDate>()
 
         for (rec in expenses) {
             val zdt = Instant.ofEpochMilli(rec.occurredAt).atZone(zoneId)
             val dow = zdt.dayOfWeek
             if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
                 weekendTotal += rec.amountCents
+                observedWeekendDates.add(zdt.toLocalDate())
             } else {
                 weekdayTotal += rec.amountCents
+                observedWeekdayDates.add(zdt.toLocalDate())
             }
 
-            // 过滤 00:00:00 整点或周期自动入账，防止房租/订阅被误判为「深夜冲动消费」
+            // 过滤周期自动入账，防止房租/订阅被误判为「深夜冲动消费」
             if (rec.recurringAuto ?: isLegacyAutoEntry(rec.note)) {
                 continue
             }
@@ -228,13 +232,15 @@ object BehaviorInsightsCalculator {
             }
         }
 
-        // 计算周期内截至今日已历经的工作日与周末天数，确保日均对比公平
-        val (weekdayDays, weekendDays) = countElapsedWeekdaysAndWeekends(
+        // 计算周期内截至今日已历经的工作日与周末天数；若当月提前记了未来周末/工作日账单，至少按实际记账天数兜底避免「0天·¥0/天」
+        val (elapsedWeekdays, elapsedWeekends) = countElapsedWeekdaysAndWeekends(
             periodFromMillis = periodFromMillis,
             periodToMillis = periodToMillis,
             today = today,
             zoneId = zoneId
         )
+        val weekdayDays = maxOf(elapsedWeekdays, observedWeekdayDates.size)
+        val weekendDays = maxOf(elapsedWeekends, observedWeekendDates.size)
 
         val weekdayDailyAvg = if (weekdayDays > 0) (weekdayTotal.toDouble() / weekdayDays).roundToLong() else 0L
         val weekendDailyAvg = if (weekendDays > 0) (weekendTotal.toDouble() / weekendDays).roundToLong() else 0L
@@ -250,8 +256,9 @@ object BehaviorInsightsCalculator {
             TimeSlotBucket("深夜", "22–05", nightCount, nightCents, if (validTimeTotalCents > 0L) nightCents / denom * 100f else 0f, isLateNight = true)
         )
 
-        val lateShare = if (totalExpenseCents > 0L) {
-            (lateNightImpulseCents.toFloat() / totalExpenseCents.toFloat()) * 100f
+        // 与四时段分布图统一分母口径（剔除周期自动入账后的有效消费总额）
+        val lateShare = if (validTimeTotalCents > 0L) {
+            (lateNightImpulseCents.toFloat() / validTimeTotalCents.toFloat()) * 100f
         } else 0f
 
         return TimePatternInsight(
@@ -272,7 +279,7 @@ object BehaviorInsightsCalculator {
     private fun isLegacyAutoEntry(note: String): Boolean {
         val trimmed = note.trim()
         val isRecurringAutoTag = trimmed.startsWith("[周期]") || trimmed.startsWith("[自动]") || trimmed.startsWith("周期自动")
-        return isRecurringAutoTag || trimmed.endsWith("[周期自动]")
+        return isRecurringAutoTag || trimmed.endsWith("[周期自动]") || trimmed.endsWith("[周期账单]")
     }
 
     internal fun countElapsedWeekdaysAndWeekends(

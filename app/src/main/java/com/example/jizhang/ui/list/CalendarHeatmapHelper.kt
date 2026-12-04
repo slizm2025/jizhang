@@ -171,8 +171,13 @@ object CalendarHeatmapHelper {
             cents % 100L == 0L -> "${cents / 100L}"
             else -> {
                 val yuan = cents / 100L
-                val tenths = (cents % 100L) / 10L
-                if (tenths == 0L) "$yuan" else "$yuan.$tenths"
+                val rem = cents % 100L
+                val tenths = rem / 10L
+                when {
+                    yuan == 0L && tenths == 0L -> "0.0$rem"
+                    tenths == 0L -> "$yuan"
+                    else -> "$yuan.$tenths"
+                }
             }
         }
     }

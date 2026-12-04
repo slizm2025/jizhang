@@ -1,5 +1,6 @@
 package com.example.jizhang.data.sync
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -110,7 +111,7 @@ class GoogleDriveClient(
                     displayName = parsed.user?.displayName?.trim().orEmpty()
                 )
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun testConnection(config: WebDavConfig): Result<String> = withContext(Dispatchers.IO) {
@@ -177,10 +178,12 @@ class GoogleDriveClient(
     override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
         withFreshToken(config) { token ->
             val folder = resolveFolderId(config, token, createIfMissing = false) ?: return@withFreshToken
-            val id = findFileIdInFolder(token, folder, fileName) ?: return@withFreshToken
-            val req = Request.Builder().url("$apiBaseUrl/files/$id").header("Authorization", "Bearer $token").delete().build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful && resp.code != 404) throw buildHttpException(resp.code, resp.body?.string().orEmpty(), "清理旧备份失败")
+            val ids = findAllFileIdsInFolder(token, folder, fileName)
+            for (id in ids) {
+                val req = Request.Builder().url("$apiBaseUrl/files/$id").header("Authorization", "Bearer $token").delete().build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 404) throw buildHttpException(resp.code, resp.body?.string().orEmpty(), "清理旧备份失败")
+                }
             }
         }
     }
@@ -192,11 +195,13 @@ class GoogleDriveClient(
         val firstToken = tokenProvider.getAccessToken(config).getOrElse { return Result.failure(it) }
         return try {
             Result.success(block(firstToken))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: UnauthorizedDriveException) {
             // 令牌过期：清除缓存后静默刷新并重试一次
             tokenProvider.invalidateCachedToken()
             val refreshed = tokenProvider.getAccessToken(config).getOrElse { return Result.failure(it) }
-            runCatching { block(refreshed) }
+            runCatching { block(refreshed) }.onFailure { if (it is CancellationException) throw it }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -256,17 +261,25 @@ class GoogleDriveClient(
     }
 
     private fun findFileIdInFolder(token: String, folderId: String, fileName: String): String? {
+        return findAllFileIdsInFolder(token, folderId, fileName).firstOrNull()
+    }
+
+    private fun findAllFileIdsInFolder(token: String, folderId: String, fileName: String): List<String> {
         val query = "name='${escapeDriveQuery(fileName)}' and '$folderId' in parents and mimeType!='$FOLDER_MIME_TYPE' and trashed=false"
-        return queryFirstFileId(token, query)
+        return queryFileIds(token, query)
     }
 
     private fun queryFirstFileId(token: String, query: String): String? {
+        return queryFileIds(token, query).firstOrNull()
+    }
+
+    private fun queryFileIds(token: String, query: String): List<String> {
         val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("spaces", "drive")
             .addQueryParameter("fields", "files(id,name,modifiedTime)")
             .addQueryParameter("orderBy", "modifiedTime desc")
-            .addQueryParameter("pageSize", "5")
+            .addQueryParameter("pageSize", "20")
             .build()
         val req = Request.Builder()
             .url(url)
@@ -279,7 +292,7 @@ class GoogleDriveClient(
                 throw buildHttpException(resp.code, bodyStr, "检索 Google 云盘文件失败")
             }
             val parsed = json.decodeFromString<DriveFileListResponse>(bodyStr)
-            return parsed.files.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+            return parsed.files.mapNotNull { it.id.takeIf(String::isNotBlank) }
         }
     }
 

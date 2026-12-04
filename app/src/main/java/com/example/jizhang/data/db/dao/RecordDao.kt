@@ -186,7 +186,7 @@ interface RecordDao {
           AND (:maxAmount IS NULL OR r.amountCents <= :maxAmount)
           AND (:from IS NULL OR r.occurredAt >= :from)
           AND (:to IS NULL OR r.occurredAt < :to)
-          AND (:keyword IS NULL OR r.note LIKE '%' || :keyword || '%' OR c.name LIKE '%' || :keyword || '%' OR p.name LIKE '%' || :keyword || '%')
+          AND (:keyword IS NULL OR r.note LIKE '%' || :keyword || '%' ESCAPE '\' OR c.name LIKE '%' || :keyword || '%' ESCAPE '\' OR p.name LIKE '%' || :keyword || '%' ESCAPE '\')
         ORDER BY r.occurredAt DESC
     """)
     fun searchRecords(

@@ -54,4 +54,22 @@ class CategoryRepoOrderTest {
         assertEquals(listOf("晚餐", "早餐", "午餐"), afterSubs.map { it.name })
         assertEquals(listOf(0, 1, 2), afterSubs.map { it.sortOrder })
     }
+
+    @Test
+    fun hideCategoryRejectsHidingLastActivePrimaryAndLedgerGuardKeepsLastActiveLedger() = runBlocking {
+        val onlyPrimary = repo.addCategory(null, "唯一支出", "🍜", 0xFF266A46.toInt(), RecordType.EXPENSE)
+        val hideLast = runCatching { repo.hideCategory(onlyPrimary) }
+        org.junit.Assert.assertTrue("禁止隐藏最后一个活跃一级分类", hideLast.isFailure)
+
+        val secondPrimary = repo.addCategory(null, "交通", "🚇", 0xFF266A46.toInt(), RecordType.EXPENSE)
+        repo.hideCategory(onlyPrimary)
+        org.junit.Assert.assertEquals(listOf(secondPrimary), repo.getPrimaryCategories(RecordType.EXPENSE).first().map { it.id })
+
+        val ledgerRepo = LedgerRepo(db.ledgerDao(), db)
+        val l1 = ledgerRepo.createLedger("日常", "📖", 0)
+        val l2 = ledgerRepo.createLedger("旅行", "✈️", 0)
+        org.junit.Assert.assertTrue(ledgerRepo.archiveLedgerGuarded(l1, true))
+        org.junit.Assert.assertFalse("禁止归档最后一个活跃账本", ledgerRepo.archiveLedgerGuarded(l2, true))
+        org.junit.Assert.assertEquals(listOf(l2), ledgerRepo.activeLedgers.first().map { it.id })
+    }
 }

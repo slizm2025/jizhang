@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface UpdatePhase {
     data object Idle : UpdatePhase
@@ -72,6 +75,8 @@ class UpdateController(
     private var hasAttemptedAutoCheckThisSession = false
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
+    private val downloadFileMutex = Mutex()
+    private val downloadGeneration = AtomicLong(0L)
 
     init {
         scope.launch {
@@ -116,16 +121,26 @@ class UpdateController(
                         result.release.versionCode == ignoredCode &&
                         !result.release.mandatory
                     if (!isIgnored) {
-                        _uiState.update {
-                            it.copy(
-                                phase = UpdatePhase.Available(result.release),
-                                showDialog = true
-                            )
+                        _uiState.update { state ->
+                            if (state.phase is UpdatePhase.Downloading || state.phase is UpdatePhase.ReadyToInstall) {
+                                state
+                            } else {
+                                state.copy(
+                                    phase = UpdatePhase.Available(result.release),
+                                    showDialog = true
+                                )
+                            }
                         }
                     }
                 }
                 is UpdateCheckResult.UpToDate -> {
-                    _uiState.update { it.copy(phase = UpdatePhase.UpToDate) }
+                    _uiState.update { state ->
+                        if (state.phase is UpdatePhase.Downloading || state.phase is UpdatePhase.ReadyToInstall) {
+                            state
+                        } else {
+                            state.copy(phase = UpdatePhase.UpToDate)
+                        }
+                    }
                 }
                 is UpdateCheckResult.Error -> {
                     // 静默检查遇到离线或网络波动不打扰用户
@@ -182,6 +197,7 @@ class UpdateController(
     fun startDownload(context: Context, release: AppReleaseInfo) {
         if (downloadJob?.isActive == true) return
         val appContext = context.applicationContext
+        val generation = downloadGeneration.incrementAndGet()
         downloadJob = scope.launch {
             _uiState.update {
                 it.copy(
@@ -191,19 +207,25 @@ class UpdateController(
             }
             val mirror = userPreferences.updateMirrorPrefix.first()
             try {
-                val apkFile = AppUpdateManager.downloadApk(
-                    context = appContext,
-                    release = release,
-                    mirrorPrefix = mirror
-                ) { downloaded, total ->
-                    _uiState.update { state ->
-                        if (state.phase is UpdatePhase.Downloading) {
-                            state.copy(phase = UpdatePhase.Downloading(release, downloaded, total))
-                        } else {
-                            state
+                // 通过 downloadFileMutex 串行化缓存目录读写，防止前一次已取消但尚未退出 I/O 的任务误删新 .part 文件
+                val apkFile = downloadFileMutex.withLock {
+                    AppUpdateManager.downloadApk(
+                        context = appContext,
+                        release = release,
+                        mirrorPrefix = mirror
+                    ) { downloaded, total ->
+                        if (downloadGeneration.get() == generation) {
+                            _uiState.update { state ->
+                                if (state.phase is UpdatePhase.Downloading) {
+                                    state.copy(phase = UpdatePhase.Downloading(release, downloaded, total))
+                                } else {
+                                    state
+                                }
+                            }
                         }
                     }
                 }
+                if (downloadGeneration.get() != generation) return@launch
                 val canInstall = AppUpdateManager.canRequestPackageInstalls(appContext)
                 _uiState.update {
                     it.copy(
@@ -216,19 +238,27 @@ class UpdateController(
                     )
                 }
                 if (canInstall) {
-                    appContext.startActivity(AppUpdateManager.createInstallIntent(appContext, apkFile))
+                    runCatching {
+                        appContext.startActivity(AppUpdateManager.createInstallIntent(appContext, apkFile))
+                    }.onFailure {
+                        _toastMessage.tryEmit("安装包已就绪，请点击「立即安装」继续")
+                    }
                 }
             } catch (_: CancellationException) {
-                _uiState.update {
-                    it.copy(phase = UpdatePhase.Available(release), showDialog = false)
+                if (downloadGeneration.get() == generation) {
+                    _uiState.update {
+                        it.copy(phase = UpdatePhase.Available(release), showDialog = false)
+                    }
+                    _toastMessage.tryEmit("已取消下载")
                 }
-                _toastMessage.tryEmit("已取消下载")
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        phase = UpdatePhase.Error(e.message ?: "下载安装包失败", release),
-                        showDialog = true
-                    )
+                if (downloadGeneration.get() == generation) {
+                    _uiState.update {
+                        it.copy(
+                            phase = UpdatePhase.Error(e.message ?: "下载安装包失败", release),
+                            showDialog = true
+                        )
+                    }
                 }
             }
         }
@@ -250,14 +280,22 @@ class UpdateController(
             _uiState.update {
                 it.copy(phase = current.copy(needsUnknownSourcesPermission = true))
             }
-            appContext.startActivity(AppUpdateManager.createUnknownSourcesSettingsIntent(appContext))
-            _toastMessage.tryEmit("请先开启「允许安装未知应用」，返回后再点立即安装")
+            runCatching {
+                appContext.startActivity(AppUpdateManager.createUnknownSourcesSettingsIntent(appContext))
+                _toastMessage.tryEmit("请先开启「允许安装未知应用」，返回后再点立即安装")
+            }.onFailure {
+                _toastMessage.tryEmit("无法打开系统授权页，请在系统设置中手动允许安装未知应用")
+            }
             return
         }
         _uiState.update {
             it.copy(phase = current.copy(needsUnknownSourcesPermission = false))
         }
-        appContext.startActivity(AppUpdateManager.createInstallIntent(appContext, current.apkFile))
+        runCatching {
+            appContext.startActivity(AppUpdateManager.createInstallIntent(appContext, current.apkFile))
+        }.onFailure {
+            _toastMessage.tryEmit("唤起系统安装器失败：${it.message ?: "请检查系统安装权限"}")
+        }
     }
 
     fun dismissDialog() {
@@ -294,7 +332,7 @@ class UpdateController(
         scope.launch {
             val normalized = UpdateUrlResolver.normalizeMirrorPrefix(rawPrefix)
             if (rawPrefix.isNotBlank() && normalized.isEmpty()) {
-                _toastMessage.tryEmit("加速地址需以 https:// 或 http:// 开头")
+                _toastMessage.tryEmit("加速地址需为合法的 https:// 链接")
                 return@launch
             }
             userPreferences.setUpdateMirrorPrefix(normalized)

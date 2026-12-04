@@ -170,4 +170,125 @@ class CloudBackupMigrationTest {
         prefs.updateDurableItems { it.add(item) }
         assertEquals(listOf(item), prefs.durableItems.first())
     }
+
+    @Test fun restoringLegacyBackupResetsStaleRecurringBillsAndDurableItems() = runBlocking {
+        prefs.saveDurableItems(listOf(item))
+        prefs.saveRecurringBills(
+            listOf(
+                com.example.jizhang.data.recurring.RecurringBill(
+                    id = "stale-bill",
+                    title = "旧订阅",
+                    ledgerId = 999L,
+                    categoryId = 999L,
+                    amountCents = 1900L,
+                    type = 0,
+                    nextDueEpochDay = 100L,
+                    anchorDayOfMonth = 1
+                )
+            )
+        )
+        val canonical = """{"schemaVersion":1,"exportedAt":0,"appVersion":"","ledgers":[{"id":1,"name":"旧账本","icon":"A","colorArgb":-1,"archived":false,"sortOrder":0,"createdAt":1}],"categories":[{"id":2,"parentId":null,"name":"旧分类","icon":"B","colorArgb":-1,"type":0,"sortOrder":0,"hidden":false,"isPreset":false}],"tags":[],"records":[],"recordTags":[],"budgets":[],"userProfile":null,"recurringBills":null,"durableItems":null}"""
+        com.example.jizhang.data.backup.BackupRestore.fromJson(
+            RuntimeEnvironment.getApplication(),
+            db,
+            canonical,
+            prefs
+        ).getOrThrow()
+
+        assertTrue(prefs.durableItems.first().isEmpty())
+        assertTrue(prefs.recurringBills.first().isEmpty())
+    }
+
+    @Test fun localSecretCipherEncryptsCredentialsAtRestAndReadsLegacyPlaintext() = runBlocking {
+        val keyGen = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        LocalSecretCipher.testKeyOverride = keyGen.generateKey()
+        try {
+            val context = RuntimeEnvironment.getApplication()
+            prefs.saveWebDavConfig(encrypted)
+            val rawStored = context.dataStore.data.first()[UserPreferences.KEY_WEBDAV_CONFIG_JSON].orEmpty()
+            assertFalse("Password must not be stored in plaintext", rawStored.contains("\"test\""))
+            assertFalse("Passphrase must not be stored in plaintext", rawStored.contains("test-passphrase"))
+            assertTrue(rawStored.contains(LocalSecretCipher.PREFIX))
+
+            val restored = prefs.webDavConfig.first()
+            assertEquals("test", restored.password)
+            assertEquals("test-passphrase", restored.encryptPassphrase)
+
+            // 兼容旧版明文存储自动读取
+            val legacyPlain = """{"provider":"WEBDAV","serverUrl":"https://test.invalid","username":"u","password":"legacy-pwd","encryptEnabled":true,"encryptPassphrase":"legacy-pass"}"""
+            context.dataStore.edit { it[UserPreferences.KEY_WEBDAV_CONFIG_JSON] = legacyPlain }
+            val migrated = prefs.webDavConfig.first()
+            assertEquals("legacy-pwd", migrated.password)
+            assertEquals("legacy-pass", migrated.encryptPassphrase)
+        } finally {
+            LocalSecretCipher.testKeyOverride = null
+        }
+    }
+
+    @Test fun debouncedNotifyDuringActiveUploadNeverCancelsInFlightSyncAndQueuesFollowUp() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val firstPutEntered = CompletableDeferred<Unit>()
+        val releaseFirstPut = CompletableDeferred<Unit>()
+        var metaPutCount = 0
+        var dataPutCancelled = false
+
+        val slowTransport = object : WebDavTransport {
+            override suspend fun testConnection(config: WebDavConfig) = Result.success("ok")
+            override suspend fun ensureDirectory(config: WebDavConfig) = Result.success(Unit)
+            override suspend fun getFile(config: WebDavConfig, fileName: String) = Result.success(files[fileName])
+            override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String): Result<Unit> {
+                if (fileName == PLAIN_DATA_FILE_NAME && !firstPutEntered.isCompleted) {
+                    firstPutEntered.complete(Unit)
+                    try {
+                        releaseFirstPut.await()
+                    } catch (e: CancellationException) {
+                        dataPutCancelled = true
+                        throw e
+                    }
+                }
+                if (fileName == META_FILE_NAME) metaPutCount++
+                files[fileName] = content
+                return Result.success(Unit)
+            }
+            override suspend fun deleteFile(config: WebDavConfig, fileName: String) = Result.success(Unit)
+        }
+
+        prefs.saveWebDavConfig(config.copy(autoSyncEnabled = true, syncWifiOnly = false))
+        val fastDebounceController = WebDavSyncController(
+            appContext = context,
+            database = db,
+            userPreferences = prefs,
+            transport = slowTransport,
+            scope = scope,
+            debounceDelayMs = 40L
+        )
+
+        // 第 1 次改动触发自动同步，并在数据上传阶段挂起
+        fastDebounceController.notifyLocalDataChanged()
+        withTimeout(5000) { firstPutEntered.await() }
+
+        // 上传中途再次写入本地数据并触发防抖通知
+        prefs.saveDurableItems(listOf(item))
+        fastDebounceController.notifyLocalDataChanged()
+        delay(120L)
+
+        // 放行第 1 次上传，验证未被取消且自动补跑第 2 次同步包含最新耐用品数据
+        releaseFirstPut.complete(Unit)
+        withTimeout(5000) {
+            while (metaPutCount < 2) {
+                delay(20L)
+            }
+        }
+        assertFalse("In-flight sync must not be cancelled by subsequent debounce", dataPutCancelled)
+        assertEquals(2L, remoteMeta().revision)
+    }
+
+    @Test fun backupRestoreRejectsOrphanedRecordCategoryAndEmptyBackup() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val emptyBackup = """{"schemaVersion":1,"exportedAt":0,"appVersion":"","ledgers":[],"categories":[],"tags":[],"records":[],"recordTags":[],"budgets":[]}"""
+        assertTrue(com.example.jizhang.data.backup.BackupRestore.fromJson(context, db, emptyBackup, prefs).isFailure)
+
+        val orphanRecord = """{"schemaVersion":1,"exportedAt":0,"appVersion":"","ledgers":[{"id":1,"name":"日常","icon":"A","colorArgb":-1,"archived":false,"sortOrder":0,"createdAt":1}],"categories":[],"tags":[],"records":[{"id":3,"ledgerId":1,"categoryId":999,"amountCents":100,"type":0,"occurredAt":4,"note":"orphan","imagePath":null,"createdAt":5,"updatedAt":6}],"recordTags":[],"budgets":[]}"""
+        assertTrue(com.example.jizhang.data.backup.BackupRestore.fromJson(context, db, orphanRecord, prefs).isFailure)
+    }
 }

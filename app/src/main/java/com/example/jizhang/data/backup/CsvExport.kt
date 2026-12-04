@@ -39,7 +39,7 @@ object CsvExport {
             for (record in records) {
                 val dateStr = escapeCsv(DateRange.formatDate(record.occurredAt))
                 val timeStr = escapeCsv(DateRange.formatTime(record.occurredAt))
-                val ledgerName = escapeCsv(ledgers[record.ledgerId]?.name ?: "未知账本")
+                val ledgerName = escapeCsvText(ledgers[record.ledgerId]?.name ?: "未知账本")
 
                 val category = categories[record.categoryId]
                 val (rawPrimaryName, rawSubName) = if (category != null) {
@@ -52,8 +52,8 @@ object CsvExport {
                 } else {
                     Pair("未知分类", "")
                 }
-                val primaryName = escapeCsv(rawPrimaryName)
-                val subName = escapeCsv(rawSubName)
+                val primaryName = escapeCsvText(rawPrimaryName)
+                val subName = escapeCsvText(rawSubName)
 
                 val typeStr = escapeCsv(when (record.type) {
                     RecordType.EXPENSE -> "支出"
@@ -62,10 +62,10 @@ object CsvExport {
                 })
 
                 val amountStr = escapeCsv(Money.formatCentsPlain(record.amountCents))
-                val noteEscaped = escapeCsv(record.note)
+                val noteEscaped = escapeCsvText(record.note)
 
                 val tagList = recordTags[record.id]?.mapNotNull { tags[it.tagId]?.name } ?: emptyList()
-                val tagStr = escapeCsv(tagList.joinToString(";"))
+                val tagStr = escapeCsvText(tagList.joinToString(";"))
 
                 sb.append("$dateStr,$timeStr,$ledgerName,$primaryName,$subName,$typeStr,$amountStr,$noteEscaped,$tagStr\n")
             }
@@ -82,10 +82,25 @@ object CsvExport {
         val recordTags: Map<Long, List<RecordTagEntity>>
     )
 
+    /**
+     * 对用户可控文本列（备注、账本/分类/标签名）防御 Excel/LibreOffice 公式注入：
+     * 若首字符为 =, +, -, @, \t, \r，则前置单引号中和公式语义，再执行标准 RFC 4180 转义。
+     */
+    internal fun escapeCsvText(value: String): String {
+        val neutralized = if (value.isNotEmpty() && value[0] in FORMULA_TRIGGER_CHARS) {
+            "'$value"
+        } else {
+            value
+        }
+        return escapeCsv(neutralized)
+    }
+
     internal fun escapeCsv(value: String): String {
         if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
             return "\"${value.replace("\"", "\"\"")}\""
         }
         return value
     }
+
+    private val FORMULA_TRIGGER_CHARS = charArrayOf('=', '+', '-', '@', '\t', '\r')
 }

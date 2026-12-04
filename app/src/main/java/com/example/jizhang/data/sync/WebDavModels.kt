@@ -173,9 +173,9 @@ object WebDavSyncPlanner {
             return SyncDecision.CONFLICT
         }
 
-        // 5. 云端版本号未前进：只有本机改过 -> 上传本机
+        // 5. 云端版本号未前进：若本机改过 -> 上传本机；若本机未改但远端摘要与本机不一致（步骤 2 已排除一致）-> 冲突保护
         if (remoteMeta.revision == lastSyncedRevision) {
-            return if (localChanged) SyncDecision.UPLOAD_LOCAL else SyncDecision.ALREADY_IN_SYNC
+            return if (localChanged) SyncDecision.UPLOAD_LOCAL else SyncDecision.CONFLICT
         }
 
         // 6. 云端版本号更新且本机未改动 -> 拉取云端

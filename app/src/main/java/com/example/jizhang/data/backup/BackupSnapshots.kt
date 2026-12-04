@@ -141,17 +141,31 @@ object BackupSnapshots {
                 f.isFile && f.name.startsWith(PREFIX) && f.name.endsWith(SUFFIX)
             } ?: throw IOException("无法列出快照目录")
 
+            // 清理因进程异常终止遗留的孤立临时快照文件（超过 5 分钟未重命名的 .tmp-snapshot-*.tmp）
+            val orphanCutoffMs = System.currentTimeMillis() - 5 * 60 * 1000L
+            dir.listFiles { f ->
+                f.isFile && f.name.startsWith(".tmp-snapshot-") && f.name.endsWith(".tmp")
+            }?.forEach { tmpFile ->
+                if (tmpFile.canonicalFile.parentFile == canonicalDir && tmpFile.lastModified() < orphanCutoffMs) {
+                    tmpFile.delete()
+                }
+            }
+
             // 即使系统时间回拨，也必须保留受保护的快照文件
             val olderFiles = files.filter {
                 it.canonicalFile.parentFile == canonicalDir && it.canonicalFile != canonicalProtected
             }.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name })
 
+            val failedNames = mutableListOf<String>()
             olderFiles.drop(MAX_SNAPSHOTS - 1).forEach { oldFile ->
                 if (oldFile.canonicalFile.parentFile == canonicalDir) {
                     if (!oldFile.delete()) {
-                        throw IOException("删除旧快照失败: ${oldFile.name}")
+                        failedNames.add(oldFile.name)
                     }
                 }
+            }
+            if (failedNames.isNotEmpty()) {
+                throw IOException("删除旧快照失败: ${failedNames.joinToString(", ")}")
             }
         }
 

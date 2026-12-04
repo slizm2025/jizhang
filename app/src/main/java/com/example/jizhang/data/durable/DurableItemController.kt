@@ -5,6 +5,7 @@ import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -18,12 +19,18 @@ class DurableItemController(
 
     suspend fun upsertItem(item: DurableItem) {
         val now = System.currentTimeMillis()
+        val clampedRetired = if (item.status == DurableStatus.RETIRED) {
+            item.retiredEpochDay?.coerceAtLeast(item.purchaseEpochDay)
+        } else {
+            null
+        }
         val normalized = item.copy(
             name = item.name.trim(),
             note = item.note.trim(),
             purchasePriceCents = item.purchasePriceCents.coerceAtLeast(0L),
             extraCostCents = item.extraCostCents.coerceAtLeast(0L),
-            resalePriceCents = item.resalePriceCents.coerceAtLeast(0L),
+            resalePriceCents = if (item.status == DurableStatus.RETIRED) item.resalePriceCents.coerceAtLeast(0L) else 0L,
+            retiredEpochDay = clampedRetired,
             useCount = item.useCount.coerceAtLeast(1),
             updatedAt = now
         )
@@ -35,8 +42,13 @@ class DurableItemController(
     }
 
     suspend fun deleteItem(id: String) {
-        userPreferences.updateDurableItems { items -> items.removeAll { it.id == id } }
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
+        var removed = false
+        userPreferences.updateDurableItems { items ->
+            removed = items.removeAll { it.id == id }
+        }
+        if (removed) {
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
+        }
     }
 
     suspend fun incrementUseCount(id: String, delta: Int = 1) {
@@ -49,14 +61,19 @@ class DurableItemController(
     suspend fun retireItem(
         id: String,
         retiredEpochDay: Long,
-        resalePriceCents: Long
+        resalePriceCents: Long,
+        today: LocalDate = LocalDate.now(DateRange.zoneId)
     ) {
-        updateItem(id) { item -> item.copy(
-            status = DurableStatus.RETIRED,
-            retiredEpochDay = retiredEpochDay.coerceAtLeast(item.purchaseEpochDay),
-            resalePriceCents = resalePriceCents.coerceAtLeast(0L),
-            updatedAt = System.currentTimeMillis()
-        ) }
+        val todayEpoch = today.toEpochDay()
+        updateItem(id) { item ->
+            val maxRetire = maxOf(todayEpoch, item.purchaseEpochDay)
+            item.copy(
+                status = DurableStatus.RETIRED,
+                retiredEpochDay = retiredEpochDay.coerceIn(item.purchaseEpochDay, maxRetire),
+                resalePriceCents = resalePriceCents.coerceAtLeast(0L),
+                updatedAt = System.currentTimeMillis()
+            )
+        }
     }
 
     suspend fun reactivateItem(id: String) {
@@ -69,11 +86,17 @@ class DurableItemController(
     }
 
     private suspend fun updateItem(id: String, transform: (DurableItem) -> DurableItem) {
+        var modified = false
         userPreferences.updateDurableItems { items ->
             val index = items.indexOfFirst { it.id == id }
-            if (index >= 0) items[index] = transform(items[index])
+            if (index >= 0) {
+                items[index] = transform(items[index])
+                modified = true
+            }
         }
-        ServiceLocator.notifyCloudDataChangedIfInitialized()
+        if (modified) {
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
+        }
     }
 
     /**

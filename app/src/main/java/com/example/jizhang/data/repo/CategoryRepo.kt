@@ -61,9 +61,19 @@ class CategoryRepo(
         categoryDao.updateAll(updated)
     }
 
-    // 软删除决策：只置 hidden = true，不物理删除
+    // 软删除决策：只置 hidden = true，不物理删除；若为该类型最后一个活跃一级分类则拒绝隐藏
     suspend fun hideCategory(id: Long) {
-        categoryDao.hideCategoryAndChildren(id)
+        val op: suspend () -> Unit = {
+            val target = categoryDao.getCategoryById(id)
+            if (target != null && target.parentId == null && !target.hidden) {
+                require(categoryDao.countActivePrimaryByType(target.type) > 1) {
+                    "至少需要保留一个可用的一级分类"
+                }
+            }
+            categoryDao.hideCategoryAndChildren(id)
+        }
+        val db = database
+        if (db != null) db.withTransaction { op() } else op()
     }
 
     suspend fun countRecordsForCategory(categoryId: Long): Int {

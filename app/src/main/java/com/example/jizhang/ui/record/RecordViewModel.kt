@@ -133,22 +133,25 @@ class RecordViewModel(
     }
 
     fun setType(type: Int) {
-        if (_uiState.value.isLoading) return
         typeJob?.cancel()
         _uiState.update { it.copy(isLoading = true) }
         typeJob = viewModelScope.launch {
-            val retainedId = originalRecord?.takeIf { it.type == type }?.categoryId
-            val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), type, retainedId)
-            val defaultCategory = categories.find { it.id == _uiState.value.selectedCategoryId }
-                ?: RecordFormOptions.defaultCategory(categories)
-            _uiState.update {
-                it.copy(
-                    type = type,
-                    categories = categories,
-                    selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
-                    selectedCategoryId = defaultCategory?.id ?: 0L,
-                    isLoading = false
-                )
+            try {
+                val retainedId = originalRecord?.takeIf { it.type == type }?.categoryId
+                val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), type, retainedId)
+                val defaultCategory = categories.find { it.id == _uiState.value.selectedCategoryId }
+                    ?: RecordFormOptions.defaultCategory(categories)
+                _uiState.update {
+                    it.copy(
+                        type = type,
+                        categories = categories,
+                        selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
+                        selectedCategoryId = defaultCategory?.id ?: 0L,
+                        isLoading = false
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

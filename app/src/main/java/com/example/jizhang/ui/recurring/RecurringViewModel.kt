@@ -226,12 +226,17 @@ class RecurringViewModel(
 
     fun toggleEnabled(bill: RecurringBill, enabled: Boolean) {
         viewModelScope.launch {
-            controller.toggleEnabled(bill.id, enabled)
+            val today = LocalDate.now(DateRange.zoneId)
+            val skippedPausedCycles = enabled && !bill.enabled && bill.nextDueEpochDay < today.toEpochDay()
+            controller.toggleEnabled(bill.id, enabled, today)
             if (enabled && bill.autoRecord) {
-                val autoCount = controller.processDueAutoBills()
-                if (autoCount > 0) {
-                    _message.emit("已重新启用并自动入账 $autoCount 笔")
+                val autoCount = controller.processDueAutoBills(today)
+                when {
+                    autoCount > 0 -> _message.emit("已重新启用并自动入账 $autoCount 笔")
+                    skippedPausedCycles -> _message.emit("已恢复「${bill.title}」（已跳过暂停期间）")
                 }
+            } else if (skippedPausedCycles) {
+                _message.emit("已恢复「${bill.title}」（已跳过暂停期间）")
             }
         }
     }

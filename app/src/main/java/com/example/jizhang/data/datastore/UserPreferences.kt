@@ -12,9 +12,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.jizhang.data.durable.DurableItem
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.data.recurring.RecurringBill
+import com.example.jizhang.data.sync.LocalSecretCipher
 import com.example.jizhang.data.sync.WebDavConfig
 import com.example.jizhang.data.sync.WebDavSyncState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -43,7 +45,7 @@ class UserPreferences(private val context: Context) {
 
     val currentLedgerId: Flow<Long?> = context.dataStore.data.map { prefs ->
         prefs[KEY_CURRENT_LEDGER_ID]
-    }
+    }.distinctUntilChanged()
 
     val lastBackupTime: Flow<Long> = context.dataStore.data.map { prefs ->
         prefs[KEY_LAST_BACKUP_TIME] ?: 0L
@@ -100,8 +102,13 @@ class UserPreferences(private val context: Context) {
         if (raw.isNullOrBlank()) {
             WebDavConfig()
         } else {
-            runCatching { profileJson.decodeFromString<WebDavConfig>(raw) }
-                .getOrDefault(WebDavConfig())
+            runCatching {
+                val decoded = profileJson.decodeFromString<WebDavConfig>(raw)
+                decoded.copy(
+                    password = LocalSecretCipher.decrypt(decoded.password),
+                    encryptPassphrase = LocalSecretCipher.decrypt(decoded.encryptPassphrase)
+                )
+            }.getOrDefault(WebDavConfig())
         }
     }
 
@@ -193,14 +200,18 @@ class UserPreferences(private val context: Context) {
 
     suspend fun restoreSettings(profile: UserProfile?, bills: List<RecurringBill>?, items: List<DurableItem>?) {
         context.dataStore.edit { prefs ->
-            profile?.let { prefs[KEY_USER_PROFILE_JSON] = profileJson.encodeToString(it) }
-            bills?.let { prefs[KEY_RECURRING_BILLS_JSON] = profileJson.encodeToString(it) }
-            items?.let { prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(it) }
+            prefs[KEY_USER_PROFILE_JSON] = profileJson.encodeToString(profile ?: UserProfile())
+            prefs[KEY_RECURRING_BILLS_JSON] = profileJson.encodeToString(bills ?: emptyList())
+            prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(items ?: emptyList())
         }
     }
 
     suspend fun saveWebDavConfig(config: WebDavConfig) {
-        val serialized = profileJson.encodeToString(config)
+        val protectedConfig = config.copy(
+            password = LocalSecretCipher.encrypt(config.password),
+            encryptPassphrase = LocalSecretCipher.encrypt(config.encryptPassphrase)
+        )
+        val serialized = profileJson.encodeToString(protectedConfig)
         context.dataStore.edit { prefs ->
             prefs[KEY_WEBDAV_CONFIG_JSON] = serialized
         }

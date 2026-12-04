@@ -27,7 +27,7 @@ sealed class Screen(val route: String) {
             keyword: String? = null
         ): String {
             val encodedKeyword = if (!keyword.isNullOrBlank()) {
-                java.net.URLEncoder.encode(keyword, "UTF-8")
+                java.net.URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
             } else {
                 ""
             }

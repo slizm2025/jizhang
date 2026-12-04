@@ -243,10 +243,10 @@ fun BudgetScreen(
 
             // 月度总预算卡片（带 3D 预算守护盾与范围徽标，省去冗长全账本说明）
             item {
-                val scopeLabel = if (uiState.currentLedgerId == null) {
-                    "全局"
-                } else {
-                    uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本"
+                val scopeLabel = when {
+                    uiState.currentLedgerId == null -> "全局"
+                    uiState.totalBudgetLedgerId == 0L -> "继承全局"
+                    else -> uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本"
                 }
                 AppleCard {
                     Column(modifier = Modifier.padding(20.dp)) {

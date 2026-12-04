@@ -64,7 +64,7 @@ class ProfileViewModel(
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
-    private val _message = MutableSharedFlow<String>()
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val message: SharedFlow<String> = _message.asSharedFlow()
 
     init {
@@ -131,6 +131,7 @@ class ProfileViewModel(
         viewModelScope.launch {
             val profile = toProfile(_uiState.value)
             userPreferences.saveUserProfile(profile)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
             _uiState.update { it.copy(isFirstSetup = false) }
             val label = if (profile.mode == UserIdentityMode.STUDENT) "学生模式" else "职场模式"
             _message.emit("已保存为「$label」")
@@ -139,25 +140,39 @@ class ProfileViewModel(
 
     fun syncAllowanceToMonthlyBudget() {
         viewModelScope.launch {
-            val state = _uiState.value
-            val allowanceCents = Money.parseToCents(state.allowanceInput)
-            if (allowanceCents <= 0L) {
-                _message.emit("请先输入有效的每月生活费金额")
-                return@launch
+            if (_uiState.value.isSubmitting) return@launch
+            _uiState.update { it.copy(isSubmitting = true) }
+            try {
+                val state = _uiState.value
+                val allowanceCents = Money.parseToCents(state.allowanceInput)
+                if (allowanceCents <= 0L) {
+                    _message.emit("请先输入有效的每月生活费金额")
+                    return@launch
+                }
+                val ledgers = ledgerRepo.activeLedgers.first()
+                val savedLedgerId = userPreferences.currentLedgerId.first()
+                val effectiveLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
+                val ymInt = DateRange.currentYearMonthInt()
+                budgetRepo.setBudget(
+                    ledgerId = effectiveLedgerId ?: 0L,
+                    categoryId = 0L,
+                    yearMonth = ymInt,
+                    amountCents = allowanceCents
+                )
+                userPreferences.saveUserProfile(toProfile(state))
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
+                _uiState.update { it.copy(isFirstSetup = false) }
+                val scopeLabel = if (effectiveLedgerId == null) {
+                    "全部账本"
+                } else {
+                    ledgers.find { it.id == effectiveLedgerId }?.name ?: "当前账本"
+                }
+                _message.emit("已将 ¥${Money.formatCents(allowanceCents)} 设为「$scopeLabel」本月总预算")
+            } catch (e: Exception) {
+                _message.emit("同步预算失败: ${e.message}")
+            } finally {
+                _uiState.update { it.copy(isSubmitting = false) }
             }
-            val ledgers = ledgerRepo.activeLedgers.first()
-            val savedLedgerId = userPreferences.currentLedgerId.first()
-            val effectiveLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
-            val ymInt = DateRange.currentYearMonthInt()
-            budgetRepo.setBudget(
-                ledgerId = effectiveLedgerId ?: 0L,
-                categoryId = 0L,
-                yearMonth = ymInt,
-                amountCents = allowanceCents
-            )
-            userPreferences.saveUserProfile(toProfile(state))
-            _uiState.update { it.copy(isFirstSetup = false) }
-            _message.emit("已将 ¥${Money.formatCents(allowanceCents)} 设为本月总预算")
         }
     }
 
@@ -200,6 +215,7 @@ class ProfileViewModel(
                     )
                     val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
                     userPreferences.saveUserProfile(savedProfile)
+                    ServiceLocator.notifyCloudDataChangedIfInitialized()
                     _uiState.update { it.copy(isFirstSetup = false, lastAutoRecordedYm = ymInt) }
                     _message.emit("已入账${ymLabel}生活费 ¥${Money.formatCents(amountCents)}")
                 } else {
@@ -235,6 +251,7 @@ class ProfileViewModel(
                     )
                     val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
                     userPreferences.saveUserProfile(savedProfile)
+                    ServiceLocator.notifyCloudDataChangedIfInitialized()
                     _uiState.update { it.copy(isFirstSetup = false, lastAutoRecordedYm = ymInt) }
                     _message.emit("已入账${ymLabel}实发工资 ¥${Money.formatCents(breakdown.netSalaryCents)}")
                 }
@@ -287,7 +304,7 @@ class ProfileViewModel(
         return UserProfile(
             mode = state.mode,
             monthlyAllowanceCents = Money.parseToCents(state.allowanceInput).coerceAtLeast(0L),
-            allowanceDayOfMonth = state.allowanceDayInput.toIntOrNull()?.coerceIn(1, 28) ?: 1,
+            allowanceDayOfMonth = state.allowanceDayInput.toIntOrNull()?.coerceIn(1, 31) ?: 1,
             grossSalaryCents = Money.parseToCents(state.grossSalaryInput).coerceAtLeast(0L),
             socialSecurityBaseCents = if (state.socialBaseInput.isBlank()) 0L else Money.parseToCents(state.socialBaseInput).coerceAtLeast(0L),
             pensionRatePercent = state.pensionRateInput.toDoubleOrNull()?.coerceIn(0.0, 50.0) ?: 0.0,
@@ -297,7 +314,7 @@ class ProfileViewModel(
             housingFundRatePercent = state.housingFundRateInput.toDoubleOrNull()?.coerceIn(0.0, 24.0) ?: 0.0,
             specialAdditionalDeductionCents = Money.parseToCents(state.specialDeductionInput).coerceAtLeast(0L),
             otherDeductionCents = Money.parseToCents(state.otherDeductionInput).coerceAtLeast(0L),
-            salaryDayOfMonth = state.salaryDayInput.toIntOrNull()?.coerceIn(1, 28) ?: 10,
+            salaryDayOfMonth = state.salaryDayInput.toIntOrNull()?.coerceIn(1, 31) ?: 10,
             lastAutoRecordedYm = state.lastAutoRecordedYm
         )
     }

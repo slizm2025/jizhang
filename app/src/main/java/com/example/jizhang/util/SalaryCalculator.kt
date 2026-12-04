@@ -36,6 +36,21 @@ object SalaryCalculator {
      */
     fun calculate(profile: UserProfile): SalaryBreakdown {
         val gross = profile.grossSalaryCents.coerceAtLeast(0L)
+        if (gross == 0L) {
+            return SalaryBreakdown(
+                grossSalaryCents = 0L,
+                baseCents = 0L,
+                pensionCents = 0L,
+                medicalCents = 0L,
+                unemploymentCents = 0L,
+                housingFundCents = 0L,
+                totalSocialAndFundCents = 0L,
+                taxableIncomeCents = 0L,
+                personalTaxCents = 0L,
+                otherDeductionCents = 0L,
+                netSalaryCents = 0L
+            )
+        }
         val base = if (profile.socialSecurityBaseCents > 0L) profile.socialSecurityBaseCents else gross
 
         val pension = percentOf(base, profile.pensionRatePercent)
@@ -103,12 +118,13 @@ object SalaryCalculator {
         val safeAllowance = allowanceCents.coerceAtLeast(0L)
         val remaining = safeAllowance - spentCents
         val totalDaysInMonth = targetYearMonth.lengthOfMonth()
+        val currentYm = YearMonth.from(today)
         val remainingDays = when {
-            targetYearMonth == YearMonth.from(today) -> (totalDaysInMonth - today.dayOfMonth + 1).coerceAtLeast(1)
-            targetYearMonth.isAfter(YearMonth.from(today)) -> totalDaysInMonth
-            else -> 1
+            targetYearMonth == currentYm -> (totalDaysInMonth - today.dayOfMonth + 1).coerceAtLeast(1)
+            targetYearMonth.isAfter(currentYm) -> totalDaysInMonth
+            else -> 0
         }
-        val daily = if (remaining > 0L) remaining / remainingDays else 0L
+        val daily = if (remaining > 0L && remainingDays > 0) remaining / remainingDays else 0L
         return StudentBudgetStatus(
             allowanceCents = safeAllowance,
             spentCents = spentCents,
