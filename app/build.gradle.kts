@@ -14,12 +14,24 @@ android {
         applicationId = "com.example.jizhang"
         minSdk = 31
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.2"
+        versionCode = 7
+        versionName = "1.2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            val ciKeystorePath = System.getenv("CI_DEBUG_KEYSTORE_PATH")
+            if (!ciKeystorePath.isNullOrBlank()) {
+                storeFile = file(ciKeystorePath)
+                storePassword = System.getenv("CI_DEBUG_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("CI_DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("CI_DEBUG_KEY_PASSWORD") ?: "android"
+            }
         }
     }
 

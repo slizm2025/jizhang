@@ -33,17 +33,29 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore consistent debug keystore (optional secret)
+      - name: Restore & verify consistent debug keystore
+        id: keystore
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
-            mkdir -p "$HOME/.android"
-            echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Restored consistent debug.keystore from GitHub Secrets."
-          else
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 secret is not configured; using ephemeral runner debug.keystore."
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 secret is missing! Refusing to publish an incompatible ephemeral-signed APK."
+            exit 1
           fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/debug.keystore"
+          echo "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_PATH"
+          mkdir -p "$HOME/.android"
+          cp "$KEYSTORE_PATH" "$HOME/.android/debug.keystore"
+
+          KEYSTORE_SHA256=$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias androiddebugkey -storepass android -keypass android \
+            | grep -i "SHA256:" | head -n1 | sed -E 's/.*SHA256:\s*//I' | tr -d ':' | tr 'A-F' 'a-f')
+          if [ -z "$KEYSTORE_SHA256" ]; then
+            echo "::error::Decoded ANDROID_DEBUG_KEYSTORE_BASE64 is not a valid Android debug keystore."
+            exit 1
+          fi
+          echo "Restored debug.keystore SHA-256: ${KEYSTORE_SHA256}"
+          echo "path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${KEYSTORE_SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Extract version metadata from app/build.gradle.kts
         id: version
@@ -64,9 +76,25 @@ jobs:
           echo "Parsed versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, tag=${TAG_NAME}"
 
       - name: Run unit tests & assemble debug APK
+        env:
+          CI_DEBUG_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
         run: |
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Verify APK signing certificate matches restored keystore
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.keystore.outputs.sha256 }}
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n1)
+          ACTUAL_CERT_SHA256=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk \
+            | grep -i "SHA-256 digest:" | head -n1 | awk '{print $NF}' | tr 'A-F' 'a-f')
+          echo "Expected cert SHA-256: ${EXPECTED_CERT_SHA256}"
+          echo "Actual   cert SHA-256: ${ACTUAL_CERT_SHA256}"
+          if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK signing certificate mismatch! Refusing to publish."
+            exit 1
+          fi
 
       - name: Prepare release APK & latest.json manifest
         id: package
