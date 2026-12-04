@@ -7,6 +7,7 @@ import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
@@ -22,9 +23,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
+
+enum class ListViewMode {
+    LIST,
+    CALENDAR
+}
 
 data class DayGroupRecords(
     val dateStr: String,
@@ -41,11 +48,14 @@ data class ListUiState(
     val dayGroups: List<DayGroupRecords> = emptyList(),
     val sortedRecords: List<RecordWithCategoryAndTags> = emptyList(),
     val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC,
+    val viewMode: ListViewMode = ListViewMode.LIST,
     val monthExpenseCents: Long = 0L,
     val monthIncomeCents: Long = 0L,
     val unbackedDays: Int = 0,
     val showBackupBanner: Boolean = false,
-    val userProfile: UserProfile = UserProfile()
+    val userProfile: UserProfile = UserProfile(),
+    val pendingRecurringCount: Int = 0,
+    val activeRecurringCount: Int = 0
 )
 
 class ListViewModel(
@@ -57,6 +67,7 @@ class ListViewModel(
 
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
     private val _sortOrder = MutableStateFlow(RecordSortOrder.TIME_DESC)
+    private val _viewMode = MutableStateFlow(ListViewMode.LIST)
     private val _uiState = MutableStateFlow(ListUiState())
     val uiState: StateFlow<ListUiState> = _uiState.asStateFlow()
 
@@ -88,12 +99,20 @@ class ListViewModel(
                 QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner)
             }.flatMapLatest { params ->
                 val (from, to) = DateRange.getMonthRange(params.ym)
+                val controlsFlow = combine(_sortOrder, _viewMode, userPreferences.recurringBills) { sortOrder, viewMode, bills ->
+                    Triple(sortOrder, viewMode, bills)
+                }
                 combine(
                     recordRepo.getRecordsByRange(from, to, params.ledgerId),
                     statsRepo.getSummaryByRange(from, to, params.ledgerId),
-                    _sortOrder,
+                    controlsFlow,
                     userPreferences.userProfile
-                ) { records, summary, sortOrder, profile ->
+                ) { records, summary, controls, profile ->
+                    val (sortOrder, viewMode, recurringBills) = controls
+                    val recurringSummary = RecurringScheduleCalculator.calculateSummary(
+                        bills = recurringBills,
+                        today = LocalDate.now(DateRange.zoneId)
+                    )
                     val sorted = RecordSortOrder.sortRecords(records, sortOrder)
                     val dayGroups = groupRecordsByDay(records)
                     ListUiState(
@@ -103,11 +122,14 @@ class ListViewModel(
                         dayGroups = dayGroups,
                         sortedRecords = sorted,
                         sortOrder = sortOrder,
+                        viewMode = viewMode,
                         monthExpenseCents = summary?.expenseCents ?: 0L,
                         monthIncomeCents = summary?.incomeCents ?: 0L,
                         unbackedDays = params.unbackedDays,
                         showBackupBanner = params.showBanner,
-                        userProfile = profile
+                        userProfile = profile,
+                        pendingRecurringCount = recurringSummary.duePendingCount,
+                        activeRecurringCount = recurringSummary.activeCount
                     )
                 }
             }.collect { newState ->
@@ -150,6 +172,10 @@ class ListViewModel(
 
     fun selectSortOrder(order: RecordSortOrder) {
         _sortOrder.value = order
+    }
+
+    fun selectViewMode(mode: ListViewMode) {
+        _viewMode.value = mode
     }
 
     fun deleteRecord(id: Long) {

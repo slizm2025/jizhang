@@ -3,9 +3,14 @@ package com.example.jizhang.ui.nav
 sealed class Screen(val route: String) {
     data object FluidSplash : Screen("fluid_splash")
     data object List : Screen("list")
-    data object AddRecord : Screen("add_record?recordId={recordId}") {
-        fun createRoute(recordId: Long? = null): String =
-            if (recordId != null) "add_record?recordId=$recordId" else "add_record"
+    data object AddRecord : Screen("add_record?recordId={recordId}&epochDay={epochDay}") {
+        fun createRoute(recordId: Long? = null, epochDay: Long? = null): String {
+            val params = buildList {
+                if (recordId != null) add("recordId=$recordId")
+                if (epochDay != null) add("epochDay=$epochDay")
+            }
+            return if (params.isEmpty()) "add_record" else "add_record?${params.joinToString("&")}"
+        }
     }
     data object Stats : Screen("stats")
     data object Budget : Screen("budget")
@@ -18,4 +23,5 @@ sealed class Screen(val route: String) {
     }
     data object Settings : Screen("settings")
     data object Profile : Screen("profile")
+    data object RecurringBills : Screen("recurring_bills")
 }

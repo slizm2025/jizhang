@@ -1,5 +1,6 @@
 package com.example.jizhang.ui.list
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -31,9 +32,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
@@ -51,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +67,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +79,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AnimatedAmountDisplay
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
@@ -87,15 +94,18 @@ import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.BudgetGreen
 import com.example.jizhang.ui.theme.BudgetRed
 import com.example.jizhang.ui.theme.BudgetYellow
+import com.example.jizhang.ui.theme.ClayCoral
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
 import com.example.jizhang.util.SalaryCalculator
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun RecordListScreen(
     onNavigateToAddRecord: (Long?) -> Unit,
+    onNavigateToAddRecordForDate: (LocalDate) -> Unit = { onNavigateToAddRecord(null) },
     onNavigateToStats: () -> Unit,
     onNavigateToBudget: () -> Unit,
     onNavigateToLedgerManage: () -> Unit,
@@ -103,13 +113,23 @@ fun RecordListScreen(
     onNavigateToSearch: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToProfile: () -> Unit = {},
+    onNavigateToRecurring: () -> Unit = {},
     viewModel: ListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val autoNotice by ServiceLocator.recurringController.lastAutoInsertedNotice.collectAsState()
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showMonthPicker by remember { mutableStateOf(false) }
     var showSortDropdown by remember { mutableStateOf(false) }
     var selectedRecordForAction by remember { mutableStateOf<RecordWithCategoryAndTags?>(null) }
+
+    LaunchedEffect(autoNotice) {
+        autoNotice?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            ServiceLocator.recurringController.clearAutoInsertedNotice()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -301,25 +321,63 @@ fun RecordListScreen(
                         }
 
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                                .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToBudget() }
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "分类预算",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (uiState.pendingRecurringCount > 0) {
+                                            ClayCoral.copy(alpha = 0.14f)
+                                        } else {
+                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                                        }
+                                    )
+                                    .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToRecurring() }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Autorenew,
+                                    contentDescription = null,
+                                    tint = if (uiState.pendingRecurringCount > 0) ClayCoral else MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (uiState.pendingRecurringCount > 0) {
+                                        "周期(${uiState.pendingRecurringCount})"
+                                    } else {
+                                        "周期订阅"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (uiState.pendingRecurringCount > 0) ClayCoral else MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToBudget() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "分类预算",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
 
@@ -415,7 +473,7 @@ fun RecordListScreen(
                 }
             }
 
-            // 列表排序控制条
+            // 视图切换（列表 / 月历热力图）与排序控制条
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -430,78 +488,157 @@ fun RecordListScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Box {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 列表 / 月历紧凑切换胶囊
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surface)
                             .border(
                                 0.75.dp,
-                                if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                },
+                                MaterialTheme.colorScheme.outlineVariant,
                                 RoundedCornerShape(10.dp)
                             )
-                            .appleClickable(role = Role.DropdownList, pressedScale = 0.95f) {
-                                showSortDropdown = true
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = "排序方式",
-                            modifier = Modifier.size(14.dp),
-                            tint = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = uiState.sortOrder.shortLabel,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val listSelected = uiState.viewMode == ListViewMode.LIST
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (listSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .appleClickable(role = Role.Tab, pressedScale = 0.95f) {
+                                    viewModel.selectViewMode(ListViewMode.LIST)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "列表视图",
+                                modifier = Modifier.size(13.dp),
+                                tint = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "列表",
+                                fontSize = 11.sp,
+                                fontWeight = if (listSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (listSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        val calSelected = uiState.viewMode == ListViewMode.CALENDAR
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (calSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .appleClickable(role = Role.Tab, pressedScale = 0.95f) {
+                                    viewModel.selectViewMode(ListViewMode.CALENDAR)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "月历视图",
+                                modifier = Modifier.size(13.dp),
+                                tint = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "月历",
+                                fontSize = 11.sp,
+                                fontWeight = if (calSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (calSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
-                    AppleDropdownMenu(
-                        expanded = showSortDropdown,
-                        onDismissRequest = { showSortDropdown = false }
-                    ) {
-                        RecordSortOrder.entries.forEach { order ->
-                            AppleDropdownMenuItem(
-                                text = order.label,
-                                isSelected = uiState.sortOrder == order,
-                                onClick = {
-                                    viewModel.selectSortOrder(order)
-                                    showSortDropdown = false
+                    if (uiState.viewMode == ListViewMode.LIST) {
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(
+                                        0.75.dp,
+                                        if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .appleClickable(role = Role.DropdownList, pressedScale = 0.95f) {
+                                        showSortDropdown = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "排序方式",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = uiState.sortOrder.shortLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            AppleDropdownMenu(
+                                expanded = showSortDropdown,
+                                onDismissRequest = { showSortDropdown = false }
+                            ) {
+                                RecordSortOrder.entries.forEach { order ->
+                                    AppleDropdownMenuItem(
+                                        text = order.label,
+                                        isSelected = uiState.sortOrder == order,
+                                        onClick = {
+                                            viewModel.selectSortOrder(order)
+                                            showSortDropdown = false
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
             }
 
-            // 流水列表：按时间时按日分组，按金额排序时跨日严格排序展示
+            // 流水列表 / 月历热力图切换
             val isReducedMotion = LocalReducedMotion.current
             AnimatedContent(
-                targetState = Pair(uiState.sortOrder, uiState.sortedRecords),
+                targetState = Triple(uiState.viewMode, uiState.sortOrder, uiState.sortedRecords),
                 transitionSpec = {
                     if (isReducedMotion) {
                         fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
@@ -521,8 +658,16 @@ fun RecordListScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 label = "RecordListTransition"
-            ) { (sortOrder, sortedRecords) ->
-                if (sortedRecords.isEmpty()) {
+            ) { (viewMode, sortOrder, sortedRecords) ->
+                if (viewMode == ListViewMode.CALENDAR) {
+                    CalendarBillView(
+                        yearMonth = uiState.currentYearMonth,
+                        records = sortedRecords,
+                        onEditRecord = { recordId -> onNavigateToAddRecord(recordId) },
+                        onLongClickRecord = { record -> selectedRecordForAction = record },
+                        onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }
+                    )
+                } else if (sortedRecords.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -807,7 +952,7 @@ private fun IdentityProfileStrip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecordRowItem(
+internal fun RecordRowItem(
     record: RecordWithCategoryAndTags,
     showDatePrefix: Boolean,
     onClick: () -> Unit,

@@ -85,6 +85,7 @@ import java.util.Calendar
 @Composable
 fun AddRecordScreen(
     recordId: Long? = null,
+    initialEpochDay: Long? = null,
     onNavigateBack: () -> Unit,
     viewModel: RecordViewModel = viewModel()
 ) {
@@ -93,9 +94,11 @@ fun AddRecordScreen(
     var isKeyboardMinimized by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
 
-    LaunchedEffect(recordId) {
+    LaunchedEffect(recordId, initialEpochDay) {
         if (recordId != null && recordId > 0) {
             viewModel.loadRecordForEdit(recordId)
+        } else if (initialEpochDay != null && initialEpochDay > 0) {
+            viewModel.setInitialDateEpochDay(initialEpochDay)
         }
     }
 

@@ -1,0 +1,250 @@
+package com.example.jizhang.ui.recurring
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.entity.CategoryEntity
+import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.recurring.CountdownBadge
+import com.example.jizhang.data.recurring.RecurrenceFrequency
+import com.example.jizhang.data.recurring.RecurringBill
+import com.example.jizhang.data.recurring.RecurringBillController
+import com.example.jizhang.data.recurring.RecurringScheduleCalculator
+import com.example.jizhang.data.recurring.RecurringSummary
+import com.example.jizhang.data.repo.CategoryRepo
+import com.example.jizhang.data.repo.LedgerRepo
+import com.example.jizhang.di.ServiceLocator
+import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.LedgerSelection
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+data class RecurringBillDisplayItem(
+    val bill: RecurringBill,
+    val categoryName: String,
+    val parentCategoryName: String?,
+    val categoryIcon: String,
+    val categoryColor: Int,
+    val ledgerName: String,
+    val monthlyNormalizedCents: Long,
+    val countdown: CountdownBadge,
+    val nextDueDateText: String,
+    val isPendingConfirm: Boolean,
+    val frequencyLabel: String
+)
+
+enum class RecurringFilterType(val label: String) {
+    ALL("全部"),
+    EXPENSE("固定支出"),
+    INCOME("固定收入")
+}
+
+data class RecurringUiState(
+    val summary: RecurringSummary = RecurringSummary(),
+    val items: List<RecurringBillDisplayItem> = emptyList(),
+    val filterType: RecurringFilterType = RecurringFilterType.ALL,
+    val ledgers: List<LedgerEntity> = emptyList(),
+    val categories: List<CategoryEntity> = emptyList(),
+    val defaultLedgerId: Long = 0L
+) {
+    val filteredItems: List<RecurringBillDisplayItem>
+        get() = when (filterType) {
+            RecurringFilterType.ALL -> items
+            RecurringFilterType.EXPENSE -> items.filter { it.bill.type == RecordType.EXPENSE }
+            RecurringFilterType.INCOME -> items.filter { it.bill.type == RecordType.INCOME }
+        }
+
+    val pendingItems: List<RecurringBillDisplayItem>
+        get() = filteredItems.filter { it.isPendingConfirm }
+
+    val activeUpcomingItems: List<RecurringBillDisplayItem>
+        get() = filteredItems.filter { it.bill.enabled && !it.isPendingConfirm }
+
+    val pausedItems: List<RecurringBillDisplayItem>
+        get() = filteredItems.filter { !it.bill.enabled }
+}
+
+class RecurringViewModel(
+    private val controller: RecurringBillController = ServiceLocator.recurringController,
+    private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo,
+    private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+) : ViewModel() {
+
+    private val _filterType = MutableStateFlow(RecurringFilterType.ALL)
+    private val _uiState = MutableStateFlow(RecurringUiState())
+    val uiState: StateFlow<RecurringUiState> = _uiState.asStateFlow()
+
+    private val _message = MutableSharedFlow<String>()
+    val message: SharedFlow<String> = _message.asSharedFlow()
+
+    private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+    init {
+        observeData()
+        viewModelScope.launch {
+            val autoCount = controller.processDueAutoBills()
+            if (autoCount > 0) {
+                _message.emit("已自动入账 $autoCount 笔到期周期账单")
+                controller.clearAutoInsertedNotice()
+            }
+        }
+    }
+
+    private fun observeData() {
+        viewModelScope.launch {
+            combine(
+                controller.bills,
+                categoryRepo.allCategories,
+                ledgerRepo.activeLedgers,
+                userPreferences.currentLedgerId,
+                _filterType
+            ) { bills, categories, ledgers, savedLedgerId, filterType ->
+                val today = LocalDate.now(DateRange.zoneId)
+                val todayEpoch = today.toEpochDay()
+                val categoryMap = categories.associateBy { it.id }
+                val ledgerMap = ledgers.associateBy { it.id }
+                val sorted = RecurringScheduleCalculator.sortBillsForDisplay(bills, todayEpoch)
+                val summary = RecurringScheduleCalculator.calculateSummary(bills, today)
+                val defaultLedgerId = LedgerSelection.forNewRecord(savedLedgerId, ledgers)
+
+                val displayItems = sorted.map { bill ->
+                    val cat = categoryMap[bill.categoryId]
+                    val parentCat = cat?.parentId?.let { categoryMap[it] }
+                    val ledger = ledgerMap[bill.ledgerId]
+                    val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+                    val dow = dueDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
+                    val days = RecurringScheduleCalculator.daysUntilDue(bill.nextDueEpochDay, todayEpoch)
+                    val isPending = bill.enabled && !bill.autoRecord && days <= 0L
+
+                    RecurringBillDisplayItem(
+                        bill = bill,
+                        categoryName = cat?.name ?: "未分类",
+                        parentCategoryName = parentCat?.name,
+                        categoryIcon = cat?.icon ?: "🔄",
+                        categoryColor = cat?.colorArgb ?: 0xFF266A46.toInt(),
+                        ledgerName = ledger?.name ?: "默认账本",
+                        monthlyNormalizedCents = RecurringScheduleCalculator.monthlyNormalizedCents(
+                            bill.amountCents,
+                            bill.frequency,
+                            bill.interval
+                        ),
+                        countdown = RecurringScheduleCalculator.formatCountdown(
+                            nextDueEpochDay = bill.nextDueEpochDay,
+                            todayEpochDay = todayEpoch,
+                            autoRecord = bill.autoRecord
+                        ),
+                        nextDueDateText = "${dueDate.format(dateFormatter)} $dow",
+                        isPendingConfirm = isPending,
+                        frequencyLabel = bill.frequency.describe(bill.interval)
+                    )
+                }
+
+                RecurringUiState(
+                    summary = summary,
+                    items = displayItems,
+                    filterType = filterType,
+                    ledgers = ledgers,
+                    categories = categories.filter { !it.hidden },
+                    defaultLedgerId = defaultLedgerId
+                )
+            }.collect { state ->
+                _uiState.value = state
+            }
+        }
+    }
+
+    fun selectFilter(filter: RecurringFilterType) {
+        _filterType.value = filter
+    }
+
+    fun saveBill(bill: RecurringBill, isNew: Boolean) {
+        viewModelScope.launch {
+            controller.upsertBill(bill)
+            val autoCount = if (bill.enabled && bill.autoRecord) {
+                controller.processDueAutoBills()
+            } else {
+                0
+            }
+            val msg = when {
+                autoCount > 0 -> "已保存，并自动入账 $autoCount 笔到期账单"
+                isNew -> "已添加周期账单「${bill.title}」"
+                else -> "已更新「${bill.title}」"
+            }
+            _message.emit(msg)
+        }
+    }
+
+    fun confirmBill(bill: RecurringBill) {
+        viewModelScope.launch {
+            val ok = controller.confirmBillOnce(bill.id)
+            if (ok) {
+                _message.emit("已入账「${bill.title}」，并推进至下个周期")
+            } else {
+                _message.emit("入账失败，请检查账本或分类配置")
+            }
+        }
+    }
+
+    fun skipCycle(bill: RecurringBill) {
+        viewModelScope.launch {
+            val ok = controller.skipCurrentCycle(bill.id)
+            if (ok) {
+                _message.emit("已跳过「${bill.title}」本期")
+            }
+        }
+    }
+
+    fun toggleEnabled(bill: RecurringBill, enabled: Boolean) {
+        viewModelScope.launch {
+            controller.toggleEnabled(bill.id, enabled)
+            if (enabled && bill.autoRecord) {
+                val autoCount = controller.processDueAutoBills()
+                if (autoCount > 0) {
+                    _message.emit("已重新启用并自动入账 $autoCount 笔")
+                }
+            }
+        }
+    }
+
+    fun deleteBill(bill: RecurringBill) {
+        viewModelScope.launch {
+            controller.deleteBill(bill.id)
+            _message.emit("已删除「${bill.title}」")
+        }
+    }
+
+    /**
+     * 为快捷模板智能匹配现有分类（如 AI / VPS / 居住 / 薪资）。
+     */
+    fun findSuggestedCategoryId(type: Int, keywords: List<String>): Long {
+        val active = _uiState.value.categories.filter { it.type == type }
+        for (keyword in keywords) {
+            val matchSub = active.firstOrNull {
+                it.parentId != null && it.name.contains(keyword, ignoreCase = true)
+            }
+            if (matchSub != null) return matchSub.id
+            val matchPrimary = active.firstOrNull {
+                it.parentId == null && it.name.contains(keyword, ignoreCase = true)
+            }
+            if (matchPrimary != null) {
+                val firstChild = active.firstOrNull { it.parentId == matchPrimary.id }
+                return firstChild?.id ?: matchPrimary.id
+            }
+        }
+        return active.firstOrNull { it.parentId != null }?.id
+            ?: active.firstOrNull()?.id
+            ?: 0L
+    }
+}

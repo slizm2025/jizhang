@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.recurring.RecurringBill
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -26,6 +27,7 @@ class UserPreferences(private val context: Context) {
         val KEY_IGNORED_UPDATE_VERSION_CODE = intPreferencesKey("ignored_update_version_code")
         val KEY_LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val KEY_UPDATE_MIRROR_PREFIX = stringPreferencesKey("update_mirror_prefix")
+        val KEY_RECURRING_BILLS_JSON = stringPreferencesKey("recurring_bills_json")
 
         private val profileJson = Json {
             ignoreUnknownKeys = true
@@ -65,6 +67,16 @@ class UserPreferences(private val context: Context) {
 
     val updateMirrorPrefix: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_UPDATE_MIRROR_PREFIX] ?: ""
+    }
+
+    val recurringBills: Flow<List<RecurringBill>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_RECURRING_BILLS_JSON]
+        if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            runCatching { profileJson.decodeFromString<List<RecurringBill>>(raw) }
+                .getOrDefault(emptyList())
+        }
     }
 
     suspend fun setCurrentLedgerId(id: Long?) {
@@ -111,6 +123,13 @@ class UserPreferences(private val context: Context) {
     suspend fun setUpdateMirrorPrefix(prefix: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_UPDATE_MIRROR_PREFIX] = prefix.trim()
+        }
+    }
+
+    suspend fun saveRecurringBills(bills: List<RecurringBill>) {
+        val serialized = profileJson.encodeToString(bills)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_RECURRING_BILLS_JSON] = serialized
         }
     }
 }

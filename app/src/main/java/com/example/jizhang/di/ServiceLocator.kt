@@ -3,6 +3,7 @@ package com.example.jizhang.di
 import android.content.Context
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.recurring.RecurringBillController
 import com.example.jizhang.data.repo.BudgetRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -52,6 +53,15 @@ object ServiceLocator {
 
     val updateController: UpdateController by lazy {
         UpdateController(userPreferences)
+    }
+
+    val recurringController: RecurringBillController by lazy {
+        RecurringBillController(
+            userPreferences = userPreferences,
+            recordRepo = recordRepo,
+            ledgerRepo = ledgerRepo,
+            categoryRepo = categoryRepo
+        )
     }
 
     fun init(context: Context) {

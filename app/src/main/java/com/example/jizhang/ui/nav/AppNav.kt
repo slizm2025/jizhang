@@ -20,6 +20,7 @@ import com.example.jizhang.ui.ledger.LedgerManageScreen
 import com.example.jizhang.ui.list.RecordListScreen
 import com.example.jizhang.ui.profile.ProfileScreen
 import com.example.jizhang.ui.record.AddRecordScreen
+import com.example.jizhang.ui.recurring.RecurringBillsScreen
 import com.example.jizhang.ui.search.SearchScreen
 import com.example.jizhang.ui.settings.SettingsScreen
 import com.example.jizhang.ui.splash.FluidSplashScreen
@@ -76,11 +77,15 @@ fun AppNav(
             }
         ) {
             LaunchedEffect(Unit) {
+                ServiceLocator.recurringController.processDueAutoBills()
                 ServiceLocator.updateController.maybeAutoCheckOnLaunch()
             }
             RecordListScreen(
                 onNavigateToAddRecord = { recordId ->
-                    navController.navigate(Screen.AddRecord.createRoute(recordId))
+                    navController.navigate(Screen.AddRecord.createRoute(recordId = recordId))
+                },
+                onNavigateToAddRecordForDate = { date ->
+                    navController.navigate(Screen.AddRecord.createRoute(epochDay = date.toEpochDay()))
                 },
                 onNavigateToStats = {
                     navController.navigate(Screen.Stats.route)
@@ -102,6 +107,9 @@ fun AppNav(
                 },
                 onNavigateToProfile = {
                     navController.navigate(Screen.Profile.route)
+                },
+                onNavigateToRecurring = {
+                    navController.navigate(Screen.RecurringBills.route)
                 }
             )
         }
@@ -111,6 +119,10 @@ fun AppNav(
             route = Screen.AddRecord.route,
             arguments = listOf(
                 navArgument("recordId") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("epochDay") {
                     type = NavType.LongType
                     defaultValue = -1L
                 }
@@ -129,8 +141,10 @@ fun AppNav(
             }
         ) { backStackEntry ->
             val recordId = backStackEntry.arguments?.getLong("recordId")?.takeIf { it > 0 }
+            val epochDay = backStackEntry.arguments?.getLong("epochDay")?.takeIf { it > 0 }
             AddRecordScreen(
                 recordId = recordId,
+                initialEpochDay = epochDay,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -188,12 +202,19 @@ fun AppNav(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToLedgerManage = { navController.navigate(Screen.LedgerManage.route) },
                 onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) },
-                onNavigateToProfile = { navController.navigate(Screen.Profile.route) }
+                onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
+                onNavigateToRecurring = { navController.navigate(Screen.RecurringBills.route) }
             )
         }
 
         composable(Screen.Profile.route) {
             ProfileScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.RecurringBills.route) {
+            RecurringBillsScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

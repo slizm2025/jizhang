@@ -13,8 +13,11 @@ import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.evaluateSimpleExpression
+import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.LedgerSelection
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -174,6 +177,18 @@ class RecordViewModel(
 
     fun setOccurredAt(time: Long) {
         _uiState.update { it.copy(occurredAt = time) }
+    }
+
+    fun setInitialDateEpochDay(epochDay: Long) {
+        if (_uiState.value.editingRecordId != null) return
+        val date = LocalDate.ofEpochDay(epochDay)
+        val today = LocalDate.now(DateRange.zoneId)
+        val millis = if (date == today) {
+            System.currentTimeMillis()
+        } else {
+            date.atTime(LocalTime.of(12, 0)).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+        }
+        _uiState.update { it.copy(occurredAt = millis) }
     }
 
     fun setNote(note: String) {

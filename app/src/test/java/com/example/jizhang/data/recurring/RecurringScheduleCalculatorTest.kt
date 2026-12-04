@@ -1,0 +1,140 @@
+package com.example.jizhang.data.recurring
+
+import com.example.jizhang.data.db.entity.RecordType
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.LocalDate
+
+class RecurringScheduleCalculatorTest {
+
+    @Test
+    fun advanceDate_preservesMonthEndAnchorAcrossShortMonths() {
+        val jan31 = LocalDate.of(2026, 1, 31)
+        val feb = RecurringScheduleCalculator.advanceDate(jan31, RecurrenceFrequency.MONTHLY, 1, anchorDayOfMonth = 31)
+        assertEquals(LocalDate.of(2026, 2, 28), feb)
+
+        val mar = RecurringScheduleCalculator.advanceDate(feb, RecurrenceFrequency.MONTHLY, 1, anchorDayOfMonth = 31)
+        assertEquals(LocalDate.of(2026, 3, 31), mar)
+
+        val apr = RecurringScheduleCalculator.advanceDate(mar, RecurrenceFrequency.MONTHLY, 1, anchorDayOfMonth = 31)
+        assertEquals(LocalDate.of(2026, 4, 30), apr)
+    }
+
+    @Test
+    fun advanceDate_handlesLeapYearYearlyAndMultiInterval() {
+        val feb29 = LocalDate.of(2024, 2, 29)
+        val nextYear = RecurringScheduleCalculator.advanceDate(feb29, RecurrenceFrequency.YEARLY, 1, anchorDayOfMonth = 29)
+        assertEquals(LocalDate.of(2025, 2, 28), nextYear)
+
+        val nextLeap = RecurringScheduleCalculator.advanceDate(feb29, RecurrenceFrequency.YEARLY, 4, anchorDayOfMonth = 29)
+        assertEquals(LocalDate.of(2028, 2, 29), nextLeap)
+
+        val biWeekly = RecurringScheduleCalculator.advanceDate(LocalDate.of(2026, 12, 1), RecurrenceFrequency.WEEKLY, 2)
+        assertEquals(LocalDate.of(2026, 12, 15), biWeekly)
+    }
+
+    @Test
+    fun monthlyNormalizedCents_normalizesAllFrequencies() {
+        // 每年 ¥120.00 -> 每月 ¥10.00
+        assertEquals(10_00L, RecurringScheduleCalculator.monthlyNormalizedCents(120_00L, RecurrenceFrequency.YEARLY, 1))
+        // 每 3 个月 ¥90.00 -> 每月 ¥30.00
+        assertEquals(30_00L, RecurringScheduleCalculator.monthlyNormalizedCents(90_00L, RecurrenceFrequency.MONTHLY, 3))
+        // 每日 ¥10.00 -> 每月 ¥300.00
+        assertEquals(300_00L, RecurringScheduleCalculator.monthlyNormalizedCents(10_00L, RecurrenceFrequency.DAILY, 1))
+        // 每周 ¥70.00 -> 约 4.348 周/月 -> 约 ¥304.38
+        val weeklyMonthly = RecurringScheduleCalculator.monthlyNormalizedCents(70_00L, RecurrenceFrequency.WEEKLY, 1)
+        assertEquals(304_38L, weeklyMonthly)
+    }
+
+    @Test
+    fun calculateSummary_computesMonthlyCostUpcoming30DaysAndPendingCount() {
+        val today = LocalDate.of(2026, 12, 4)
+        val bills = listOf(
+            // 月付 AI 订阅，3天后到期
+            RecurringBill(
+                id = "ai",
+                title = "Claude Pro",
+                type = RecordType.EXPENSE,
+                amountCents = 145_00L,
+                ledgerId = 1L,
+                categoryId = 10L,
+                frequency = RecurrenceFrequency.MONTHLY,
+                nextDueEpochDay = today.plusDays(3).toEpochDay(),
+                autoRecord = true,
+                enabled = true
+            ),
+            // 年付 VPS，逾期1天且需手动确认
+            RecurringBill(
+                id = "vps",
+                title = "VPS 年付",
+                type = RecordType.EXPENSE,
+                amountCents = 120_00L,
+                ledgerId = 1L,
+                categoryId = 11L,
+                frequency = RecurrenceFrequency.YEARLY,
+                nextDueEpochDay = today.minusDays(1).toEpochDay(),
+                autoRecord = false,
+                enabled = true
+            ),
+            // 月度生活费入账，10天后到账
+            RecurringBill(
+                id = "allowance",
+                title = "生活费",
+                type = RecordType.INCOME,
+                amountCents = 2000_00L,
+                ledgerId = 1L,
+                categoryId = 20L,
+                frequency = RecurrenceFrequency.MONTHLY,
+                nextDueEpochDay = today.plusDays(10).toEpochDay(),
+                autoRecord = true,
+                enabled = true
+            ),
+            // 已暂停的订阅，不应计入汇总
+            RecurringBill(
+                id = "paused",
+                title = "已停用服务",
+                type = RecordType.EXPENSE,
+                amountCents = 99_00L,
+                ledgerId = 1L,
+                categoryId = 10L,
+                frequency = RecurrenceFrequency.MONTHLY,
+                nextDueEpochDay = today.plusDays(1).toEpochDay(),
+                autoRecord = false,
+                enabled = false
+            )
+        )
+
+        val summary = RecurringScheduleCalculator.calculateSummary(bills, today)
+        assertEquals(3, summary.activeCount)
+        assertEquals(2, summary.enabledExpenseCount)
+        assertEquals(1, summary.enabledIncomeCount)
+        // 月均固定支出 = 145 + 120/12 = 155 元
+        assertEquals(155_00L, summary.monthlyNormalizedExpenseCents)
+        assertEquals(2000_00L, summary.monthlyNormalizedIncomeCents)
+        // 未来30天预计支出：AI 在 +3 天发生 1 次（VPS 已逾期在 yesterday，下次在明年）
+        assertEquals(145_00L, summary.upcoming30DaysExpenseCents)
+        assertEquals(2000_00L, summary.upcoming30DaysIncomeCents)
+        assertEquals(1, summary.duePendingCount)
+        assertEquals(1, summary.dueSoonCount)
+    }
+
+    @Test
+    fun formatCountdown_distinguishesPendingAutoAndSoon() {
+        val today = LocalDate.of(2026, 12, 4).toEpochDay()
+        val overdueManual = RecurringScheduleCalculator.formatCountdown(today - 2, today, autoRecord = false)
+        assertEquals(CountdownUrgency.OVERDUE_PENDING, overdueManual.urgency)
+        assertEquals("已到期 2 天 · 待确认", overdueManual.text)
+
+        val todayAuto = RecurringScheduleCalculator.formatCountdown(today, today, autoRecord = true)
+        assertEquals(CountdownUrgency.DUE_TODAY, todayAuto.urgency)
+        assertEquals("今天自动入账", todayAuto.text)
+
+        val in5Days = RecurringScheduleCalculator.formatCountdown(today + 5, today, autoRecord = true)
+        assertEquals(CountdownUrgency.SOON, in5Days.urgency)
+        assertEquals("5 天后", in5Days.text)
+
+        val in20Days = RecurringScheduleCalculator.formatCountdown(today + 20, today, autoRecord = true)
+        assertEquals(CountdownUrgency.NORMAL, in20Days.urgency)
+        assertEquals("20 天后", in20Days.text)
+    }
+}
