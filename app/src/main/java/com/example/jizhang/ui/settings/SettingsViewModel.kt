@@ -66,18 +66,27 @@ class SettingsViewModel(
         }
     }
 
-    fun loadSnapshots(context: Context) {
-        viewModelScope.launch { refreshSnapshots(context) }
+    fun loadSnapshots(context: Context, showFeedback: Boolean = false) {
+        viewModelScope.launch {
+            val count = refreshSnapshots(context)
+            if (showFeedback && count != null) {
+                _message.emit(
+                    if (count > 0) "已检索到 $count 份本地安全快照" else "当前暂无本地安全快照"
+                )
+            }
+        }
     }
 
-    private suspend fun refreshSnapshots(context: Context) {
-        try {
+    private suspend fun refreshSnapshots(context: Context): Int? {
+        return try {
             val list = BackupSnapshots.listSnapshots(context)
             _uiState.update { it.copy(snapshots = list) }
+            list.size
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _message.emit("加载本地快照失败: ${e.message}")
+            null
         }
     }
 
@@ -92,7 +101,7 @@ class SettingsViewModel(
         SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
     /**
-     * 导出 JSON 到用户通过系统文件选择器指定的位置。
+     * 导出 JSON 到用户通过系统文件选择器指定的位置，并同步保存最新本地安全快照且刷新列表。
      */
     fun exportJsonTo(context: Context, uri: Uri) {
         viewModelScope.launch {
@@ -101,17 +110,34 @@ class SettingsViewModel(
                 return@launch
             }
             try {
-                _uiState.value = _uiState.value.copy(isExporting = true)
+                _uiState.update { it.copy(isExporting = true) }
                 val jsonString = JsonBackup.createBackupJson(database)
                 writeTextToUri(context, uri, jsonString)
                 userPreferences.setLastBackupTime(System.currentTimeMillis())
-                _message.emit("JSON 备份已导出")
+
+                // 导出成功后自动写入一份最新本地安全快照，并立即重新检索快照目录刷新 UI
+                val snapshotError = try {
+                    val savedSnapshot = BackupSnapshots.saveSnapshot(context, jsonString)
+                    BackupSnapshots.pruneSnapshots(context, savedSnapshot)
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.message ?: e.javaClass.simpleName
+                }
+                refreshSnapshots(context)
+
+                if (snapshotError == null) {
+                    _message.emit("JSON 备份已导出，并同步更新本地安全快照")
+                } else {
+                    _message.emit("JSON 备份已导出（本地快照同步失败: $snapshotError）")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _message.emit("备份失败: ${e.message}")
             } finally {
-                _uiState.value = _uiState.value.copy(isExporting = false)
+                _uiState.update { it.copy(isExporting = false) }
                 opMutex.unlock()
             }
         }
@@ -124,16 +150,17 @@ class SettingsViewModel(
                 return@launch
             }
             try {
-                _uiState.value = _uiState.value.copy(isExporting = true)
+                _uiState.update { it.copy(isExporting = true) }
                 val csvContent = CsvExport.exportToCsv(database)
                 writeTextToUri(context, uri, csvContent)
+                refreshSnapshots(context)
                 _message.emit("CSV 已导出")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _message.emit("CSV 导出失败: ${e.message}")
             } finally {
-                _uiState.value = _uiState.value.copy(isExporting = false)
+                _uiState.update { it.copy(isExporting = false) }
                 opMutex.unlock()
             }
         }

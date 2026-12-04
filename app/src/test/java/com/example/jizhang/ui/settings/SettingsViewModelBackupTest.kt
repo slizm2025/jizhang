@@ -1,6 +1,7 @@
 package com.example.jizhang.ui.settings
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import com.example.jizhang.data.backup.BackupSnapshots
@@ -26,7 +27,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -90,5 +93,40 @@ class SettingsViewModelBackupTest {
         assertTrue(withTimeout(10000) { undone.await() }.startsWith("快照恢复成功"))
         withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
         assertEquals("current", database.ledgerDao().getLedgerById(1)?.name)
+    }
+
+    @Test fun exportJsonAutomaticallyUpdatesAndPrunesLocalSnapshots() = runBlocking {
+        val dir = BackupSnapshots.getSnapshotDir(context).apply { mkdirs() }
+        // 预先放入 3 份旧快照
+        val oldFiles = (1..3).map { i ->
+            File(dir, "snapshot-20250101-00000$i.json").apply {
+                writeText("{\"old\":$i}")
+                setLastModified(1000L * i)
+            }
+        }
+        viewModel.loadSnapshots(context)
+        val before = withTimeout(10000) { viewModel.uiState.first { it.snapshots.size == 3 } }
+        assertEquals("snapshot-20250101-000003.json", before.snapshots.first().fileName)
+
+        // 导出 JSON 备份到外部 SAF Uri（使用 Robolectric ShadowContentResolver 模拟输出流）
+        val exportUri = Uri.parse("content://com.example.jizhang.test/backup.json")
+        val exportedBytes = ByteArrayOutputStream()
+        Shadows.shadowOf(context.contentResolver).registerOutputStream(exportUri, exportedBytes)
+
+        val exportMsg = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.exportJsonTo(context, exportUri)
+
+        val msg = withTimeout(10000) { exportMsg.await() }
+        assertTrue("Actual msg: $msg", msg.contains("JSON 备份已导出"))
+        assertTrue("Actual msg: $msg", msg.contains("本地安全快照"))
+
+        val after = withTimeout(10000) {
+            viewModel.uiState.first { !it.isExporting && it.snapshots.firstOrNull()?.fileName != "snapshot-20250101-000003.json" }
+        }
+        assertEquals(3, after.snapshots.size)
+        // 最旧的 000001 已被轮换淘汰，最新导出的快照置顶
+        assertTrue(after.snapshots.none { it.fileName == oldFiles[0].name })
+        assertEquals(exportedBytes.toString(Charsets.UTF_8.name()), after.snapshots.first().file.readText())
+        Unit
     }
 }
