@@ -64,8 +64,10 @@ object CuteIconCatalog {
         CuteIconEntry("art:afternoon_tea", "下午茶", "饮食", R.drawable.ic_sub_afternoon_tea, bgCoral),
         CuteIconEntry("art:coffee_tea", "咖啡奶茶", "饮食", R.drawable.ic_sub_coffee_tea, bgWarm),
         CuteIconEntry("art:drinks", "烟酒饮料", "饮食", R.drawable.ic_sub_drinks, bgMint),
+        CuteIconEntry("art:milk", "牛奶", "饮食", R.drawable.ic_sub_milk, bgSky),
         CuteIconEntry("art:groceries", "食材", "饮食", R.drawable.ic_sub_groceries, bgMint),
         CuteIconEntry("art:fruit_snack", "水果零食", "饮食", R.drawable.ic_sub_fruit_snack, bgCoral),
+        CuteIconEntry("art:snack", "零食", "饮食", R.drawable.ic_sub_snack, bgWarm),
         CuteIconEntry("art:bbq_night", "夜宵烧烤", "饮食", R.drawable.ic_sub_bbq_night, bgCoral),
         CuteIconEntry("art:hotpot", "火锅聚餐", "饮食", R.drawable.ic_sub_hotpot, bgCoral),
         CuteIconEntry("art:bread_dessert", "面包甜点", "饮食", R.drawable.ic_sub_bread_dessert, bgCoral),
@@ -73,6 +75,7 @@ object CuteIconCatalog {
         // ===== 交通出行 =====
         CuteIconEntry("art:transport", "交通", "出行", R.drawable.ic_art_transport, bgMint),
         CuteIconEntry("art:subway", "地铁公交", "出行", R.drawable.ic_sub_subway, bgMint),
+        CuteIconEntry("art:bus", "大巴", "出行", R.drawable.ic_sub_bus, bgMint),
         CuteIconEntry("art:taxi", "打车", "出行", R.drawable.ic_sub_taxi, bgWarm),
         CuteIconEntry("art:fuel", "加油", "出行", R.drawable.ic_sub_fuel, bgMint),
         CuteIconEntry("art:ev_charge", "充电", "出行", R.drawable.ic_sub_ev_charge, bgMint),
@@ -82,6 +85,8 @@ object CuteIconCatalog {
         CuteIconEntry("art:flight", "机票", "出行", R.drawable.ic_sub_flight, bgSky),
         CuteIconEntry("art:bike", "共享单车", "出行", R.drawable.ic_sub_bike, bgMint),
         CuteIconEntry("art:hotel", "住宿酒店", "出行", R.drawable.ic_sub_hotel, bgMint),
+        CuteIconEntry("art:travel_primary", "旅游出行", "出行", R.drawable.ic_art_ledger_travel, bgWarm),
+        CuteIconEntry("art:souvenir", "纪念品", "出行", R.drawable.ic_sub_souvenir, bgWarm),
 
         // ===== 购物服饰 =====
         CuteIconEntry("art:shopping", "购物", "购物", R.drawable.ic_art_shopping, bgCoral),
@@ -91,12 +96,17 @@ object CuteIconCatalog {
         CuteIconEntry("art:digital", "数码", "购物", R.drawable.ic_sub_digital, bgSky),
         CuteIconEntry("art:appliance", "家电", "购物", R.drawable.ic_sub_appliance, bgMint),
         CuteIconEntry("art:furniture", "家具", "购物", R.drawable.ic_sub_furniture, bgWarm),
+        CuteIconEntry("art:beauty_primary", "美妆", "购物", R.drawable.ic_art_beauty, bgCoral),
         CuteIconEntry("art:beauty", "美妆护肤", "购物", R.drawable.ic_sub_beauty, bgCoral),
         CuteIconEntry("art:haircut", "理发美容", "购物", R.drawable.ic_sub_haircut, bgCoral),
         CuteIconEntry("art:express", "快递寄件", "购物", R.drawable.ic_sub_express, bgWarm),
 
         // ===== 居家生活 =====
         CuteIconEntry("art:housing", "居住", "居家", R.drawable.ic_art_housing, bgWarm),
+        CuteIconEntry("art:daily", "日常", "居家", R.drawable.ic_art_daily, bgWarm),
+        CuteIconEntry("art:shower", "洗澡", "居家", R.drawable.ic_sub_shower, bgSky),
+        CuteIconEntry("art:laundry", "洗衣机", "居家", R.drawable.ic_sub_laundry, bgMint),
+        CuteIconEntry("art:telecom", "通讯", "居家", R.drawable.ic_durable_phone, bgMint),
         CuteIconEntry("art:rent", "房租", "居家", R.drawable.ic_sub_rent, bgWarm),
         CuteIconEntry("art:mortgage", "房贷", "居家", R.drawable.ic_sub_mortgage, bgMint),
         CuteIconEntry("art:water", "水费", "居家", R.drawable.ic_sub_water, bgSky),
@@ -110,6 +120,7 @@ object CuteIconCatalog {
         // ===== 医疗健康 =====
         CuteIconEntry("art:medical", "医疗", "医疗", R.drawable.ic_art_medical, bgCoral),
         CuteIconEntry("art:clinic", "门诊", "医疗", R.drawable.ic_sub_clinic, bgMint),
+        CuteIconEntry("art:hospital", "住院", "医疗", R.drawable.ic_sub_hospital, bgMint),
         CuteIconEntry("art:medicine", "药品", "医疗", R.drawable.ic_sub_medicine, bgCoral),
         CuteIconEntry("art:checkup", "体检", "医疗", R.drawable.ic_sub_checkup, bgCoral),
         CuteIconEntry("art:dental", "牙科", "医疗", R.drawable.ic_sub_dental, bgSky),
@@ -123,6 +134,7 @@ object CuteIconCatalog {
         CuteIconEntry("art:show", "演出", "娱乐", R.drawable.ic_sub_show, bgCoral),
         CuteIconEntry("art:travel", "旅游", "娱乐", R.drawable.ic_sub_travel, bgWarm),
         CuteIconEntry("art:fitness", "运动健身", "娱乐", R.drawable.ic_sub_fitness, bgMint),
+        CuteIconEntry("art:membership_primary", "会员租用", "娱乐", R.drawable.ic_art_membership, bgMint),
         CuteIconEntry("art:membership", "订阅会员", "娱乐", R.drawable.ic_sub_membership, bgWarm),
         CuteIconEntry("art:ktv", "K歌聚会", "娱乐", R.drawable.ic_sub_ktv, bgLav),
         CuteIconEntry("art:camera", "摄影爱好", "娱乐", R.drawable.ic_sub_camera, bgMint),
@@ -130,6 +142,7 @@ object CuteIconCatalog {
         // ===== 人情社交 =====
         CuteIconEntry("art:gift", "人情", "社交", R.drawable.ic_art_gift, bgCoral),
         CuteIconEntry("art:redpacket", "红包", "社交", R.drawable.ic_sub_redpacket, bgCoral),
+        CuteIconEntry("art:donation", "捐款", "社交", R.drawable.ic_sub_donation, bgCoral),
         CuteIconEntry("art:gift_box", "礼物", "社交", R.drawable.ic_sub_gift_box, bgCoral),
         CuteIconEntry("art:treat", "请客", "社交", R.drawable.ic_sub_treat, bgWarm),
         CuteIconEntry("art:parents", "孝敬父母", "社交", R.drawable.ic_sub_parents, bgCoral),
@@ -183,6 +196,7 @@ object CuteIconCatalog {
 
         // ===== 收入 / 账本 / 其他 =====
         CuteIconEntry("art:income", "收入", "收入账本", R.drawable.ic_art_income, bgMint),
+        CuteIconEntry("art:savings", "存小荷包", "收入账本", R.drawable.ic_art_savings, bgWarm),
         CuteIconEntry("art:salary", "工资", "收入账本", R.drawable.ic_sub_salary, bgMint),
         CuteIconEntry("art:bonus", "奖金", "收入账本", R.drawable.ic_sub_bonus, bgWarm),
         CuteIconEntry("art:parttime", "兼职", "收入账本", R.drawable.ic_sub_parttime, bgMint),
@@ -213,8 +227,20 @@ object CuteIconCatalog {
     fun isCustomKey(icon: String?): Boolean = icon?.startsWith(KEY_PREFIX) == true
 
     private val legacyPresetEmojis: Set<String> = setOf(
-        "🍜", "🚗", "🛍", "🛒", "🏠", "🏥", "💊", "🎮", "🎬", "🎁", "📚", "🐾", "👶", "⛽", "🔧", "📦", "💰",
-        "📖", "🔨", "✈", "📝", "🎓", "💼", "🍽", "🚙", "🏡", "💵", "💸"
+        // 旧版预置一级与二级默认 Emoji（去掉 \uFE0F 变体选择符以统一匹配）
+        "🍜", "🍚", "🥐", "🍱", "🍲", "☕", "🧃", "🥦", "🍺", "🍎", "🍓", "🍰", "🍔", "🥛", "🍪", "🍿", "🥤", "🧋", "🍦", "🍩",
+        "🚗", "🚕", "🚌", "🚇", "🚄", "✈", "🚲", "🛵", "⛽", "🅿", "🛣", "🚢", "🚙",
+        "🛒", "🛍", "🧴", "👔", "👗", "📱", "💻", "📺", "🛋", "💄", "👟", "⌚", "💐", "🌸", "🌻",
+        "🏠", "🏡", "🔑", "🏦", "🏢", "⚡", "💧", "🔥", "📶", "🧹", "🛏", "🚪", "🪴", "🚿", "🛁", "🫧", "🧺", "🧼", "📞", "☎", "🏨",
+        "💊", "🩺", "📋", "🦷", "🏥", "🛡", "🩹", "💉", "🧬", "🧪", "🩻",
+        "🎮", "🎬", "🎟", "🏖", "🏋", "🎵", "🎧", "📷", "⚽", "🏸", "🎨", "🎪", "🗺", "🧳", "🏝", "⛱",
+        "🎁", "🧧", "🍻", "💌", "🎉", "🎈", "🎂", "💍", "🤝", "🎀", "❤", "🩷", "🤲", "🏮", "🔮",
+        "📚", "📖", "🎓", "📜", "✏", "📐", "💼", "📝", "📊", "📁", "🗂",
+        "🐾", "🐱", "🐶", "🥫", "✂", "👶", "🍼", "🧸", "👕", "🧩", "🚼",
+        "🔧", "🛢", "📑", "🎫", "📦", "🏷", "💰", "💵", "💸", "💳", "📈", "🏆", "⏱", "🧾", "🔄", "🏧", "🪙", "💎", "🔒",
+        "🔨", "🍽", "👑", "🏅", "🐷", "👛", "🪞",
+        "📅", "📆", "🗓", "📓", "📔", "📒", "🌺", "🌷", "🌹", "💅", "🌼", "🌟", "⭐", "💛", "🤑", "🌞",
+        "💕", "💖", "🙏", "🍀", "🌿", "🍃", "🚑", "🎐", "🎎"
     )
 
     private fun normalizeEmoji(raw: String): String = raw.trim().replace("\uFE0F", "")
@@ -239,7 +265,12 @@ object CuteIconCatalog {
         }
 
         val name = categoryName.trim()
+        val isPrimary = parentCategoryName == null
         val key = when {
+            // 同名一级分类优先匹配 3D 泥塑主图标
+            name == "美妆" && isPrimary -> "art:beauty_primary"
+            name == "旅游" && isPrimary -> "art:travel_primary"
+            name.contains("会员") && isPrimary -> "art:membership_primary"
             // 区分宠物医疗 vs 医疗一级分类
             name == "医疗" && parentCategoryName == "宠物" -> "art:pet_med"
             name == "美容" && parentCategoryName == "宠物" -> "art:pet_groom"
@@ -270,6 +301,7 @@ object CuteIconCatalog {
     private val exactNameToKey: Map<String, String> = mapOf(
         // 一级分类
         "餐饮" to "art:food",
+        "日常" to "art:daily",
         "交通" to "art:transport",
         "购物" to "art:shopping",
         "居住" to "art:housing",
@@ -280,6 +312,13 @@ object CuteIconCatalog {
         "宠物" to "art:pet",
         "育儿" to "art:baby",
         "汽车" to "art:car",
+        "通讯" to "art:telecom",
+        "通信" to "art:telecom",
+        "会员租用" to "art:membership_primary",
+        "存小荷包" to "art:savings",
+        "小荷包" to "art:savings",
+        "储蓄" to "art:savings",
+        "存钱" to "art:savings",
         "其他" to "art:other",
         "收入" to "art:income",
 
@@ -293,19 +332,26 @@ object CuteIconCatalog {
         "奶茶" to "art:coffee_tea",
         "咖啡" to "art:coffee_tea",
         "烟酒饮料" to "art:drinks",
+        "饮料" to "art:drinks",
+        "牛奶" to "art:milk",
+        "鲜奶" to "art:milk",
         "食材" to "art:groceries",
         "水果零食" to "art:fruit_snack",
         "水果" to "art:fruit_snack",
-        "零食" to "art:fruit_snack",
+        "零食" to "art:snack",
         "夜宵烧烤" to "art:bbq_night",
         "夜宵" to "art:bbq_night",
         "火锅聚餐" to "art:hotpot",
         "火锅" to "art:hotpot",
         "面包甜点" to "art:bread_dessert",
         "甜点" to "art:bread_dessert",
+        "甜品" to "art:bread_dessert",
 
-        // 交通二级
+        // 交通与旅游二级
         "地铁公交" to "art:subway",
+        "大巴" to "art:bus",
+        "长途大巴" to "art:bus",
+        "客车" to "art:bus",
         "打车" to "art:taxi",
         "加油" to "art:fuel",
         "新能源充电" to "art:ev_charge",
@@ -317,23 +363,35 @@ object CuteIconCatalog {
         "机票" to "art:flight",
         "共享单车" to "art:bike",
         "住宿酒店" to "art:hotel",
+        "酒店住宿" to "art:hotel",
         "酒店" to "art:hotel",
+        "门票" to "art:show",
+        "纪念品" to "art:souvenir",
+        "伴手礼" to "art:souvenir",
 
-        // 购物二级
+        // 购物与美妆二级
         "日用品" to "art:daily_goods",
+        "洗护" to "art:daily_goods",
         "服饰" to "art:clothes",
+        "鞋服" to "art:clothes",
         "鞋包配饰" to "art:shoes_bag",
         "数码" to "art:digital",
         "家电" to "art:appliance",
         "家具" to "art:furniture",
         "美妆" to "art:beauty",
         "美妆护肤" to "art:beauty",
+        "化妆品" to "art:beauty",
+        "鲜花" to "art:plant",
         "理发美容" to "art:haircut",
         "理发" to "art:haircut",
         "快递寄件" to "art:express",
         "快递" to "art:express",
 
-        // 居住二级
+        // 居家、日常与通讯二级
+        "洗澡" to "art:shower",
+        "淋浴" to "art:shower",
+        "洗衣机" to "art:laundry",
+        "洗衣" to "art:laundry",
         "房租" to "art:rent",
         "房贷" to "art:mortgage",
         "水费" to "art:water",
@@ -341,12 +399,14 @@ object CuteIconCatalog {
         "燃气" to "art:gas",
         "物业" to "art:property",
         "宽带话费" to "art:broadband",
+        "宽带" to "art:broadband",
         "话费" to "art:broadband",
         "家政保洁" to "art:housekeeping",
         "绿植花艺" to "art:plant",
 
         // 医疗二级
         "门诊" to "art:clinic",
+        "住院" to "art:hospital",
         "药品" to "art:medicine",
         "体检" to "art:checkup",
         "牙科" to "art:dental",
@@ -367,6 +427,9 @@ object CuteIconCatalog {
 
         // 人情二级
         "红包" to "art:redpacket",
+        "捐款" to "art:donation",
+        "公益" to "art:donation",
+        "慈善" to "art:donation",
         "礼物" to "art:gift_box",
         "请客" to "art:treat",
         "孝敬父母" to "art:parents",
@@ -462,10 +525,27 @@ object CuteIconCatalog {
             lower.contains("ssl") || name.contains("证书") -> "art:vps_ssl"
             lower.contains("vps") || name.contains("服务器") -> "art:vps"
             name.contains("奶茶") || name.contains("咖啡") || name.contains("拿铁") || name.contains("美式") || name.contains("瑞幸") -> "art:coffee_tea"
-            name.contains("水果") || name.contains("零食") -> "art:fruit_snack"
+            name.contains("牛奶") || name.contains("鲜奶") || name.contains("酸奶") -> "art:milk"
+            name.contains("零食") -> "art:snack"
+            name.contains("水果") -> "art:fruit_snack"
+            name.contains("饮料") || name.contains("饮品") -> "art:drinks"
             name.contains("夜宵") || name.contains("烧烤") -> "art:bbq_night"
             name.contains("火锅") -> "art:hotpot"
-            name.contains("甜点") || name.contains("蛋糕") || name.contains("面包") -> "art:bread_dessert"
+            name.contains("甜点") || name.contains("甜品") || name.contains("蛋糕") || name.contains("面包") -> "art:bread_dessert"
+            name.contains("洗澡") || name.contains("淋浴") || name.contains("洗浴") -> "art:shower"
+            name.contains("洗衣") -> "art:laundry"
+            name.contains("洗护") -> "art:daily_goods"
+            name.contains("鞋服") || name.contains("衣服") -> "art:clothes"
+            name.contains("化妆") || name.contains("护肤") -> "art:beauty"
+            name.contains("宽带") || name.contains("话费") -> "art:broadband"
+            name.contains("通讯") || name.contains("通信") -> "art:telecom"
+            name.contains("租用") -> "art:membership_primary"
+            name.contains("荷包") || name.contains("存钱") || name.contains("储蓄") -> "art:savings"
+            name.contains("大巴") -> "art:bus"
+            name.contains("住院") -> "art:hospital"
+            name.contains("捐款") || name.contains("捐赠") || name.contains("公益") -> "art:donation"
+            name.contains("门票") -> "art:show"
+            name.contains("纪念品") || name.contains("伴手礼") -> "art:souvenir"
             name.contains("快递") || name.contains("邮费") -> "art:express"
             name.contains("理发") || name.contains("剪头") -> "art:haircut"
             name.contains("充电") -> "art:ev_charge"
