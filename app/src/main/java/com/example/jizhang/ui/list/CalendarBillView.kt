@@ -1,9 +1,11 @@
 package com.example.jizhang.ui.list
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,14 +32,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -52,12 +64,14 @@ import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.appleClickable
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.ui.theme.Moonleaf
 import com.example.jizhang.ui.theme.TeaLeaf
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
 
 private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
 
@@ -91,8 +105,14 @@ fun CalendarBillView(
         selectedRecords.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val showTodayJump = yearMonth != currentYm || selectedDate != today
     var dragAccumulated by remember(yearMonth) { mutableFloatStateOf(0f) }
+    var filteredHeatLevel by remember(yearMonth) { mutableStateOf<SpendHeatLevel?>(null) }
+    val allMonthCells = remember(grid) { grid.weeks.flatten().filterNotNull() }
+    val matchedFilterCount = remember(allMonthCells, filteredHeatLevel) {
+        filteredHeatLevel?.let { lvl -> allMonthCells.count { it.heatLevel == lvl } } ?: 0
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -236,6 +256,19 @@ fun CalendarBillView(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // 当月每日支出迷你波形（可点/划动与下方日期双向联动）
+                    if (allMonthCells.any { it.expenseCents > 0L }) {
+                        CalendarDailySparkline(
+                            cells = allMonthCells,
+                            selectedDate = selectedDate,
+                            onSelectDate = { d ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectDate(d)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
                     // 星期栏
                     Row(modifier = Modifier.fillMaxWidth()) {
                         WEEKDAY_LABELS.forEach { label ->
@@ -266,6 +299,8 @@ fun CalendarBillView(
                                         CalendarDayTile(
                                             cell = cell,
                                             isSelected = cell.date == selectedDate,
+                                            isFilterMatch = filteredHeatLevel != null && cell.heatLevel == filteredHeatLevel,
+                                            isFilterDimmed = filteredHeatLevel != null && cell.heatLevel != filteredHeatLevel,
                                             isDark = isDark,
                                             modifier = Modifier.weight(1f),
                                             onClick = { onSelectDate(cell.date) }
@@ -278,16 +313,16 @@ fun CalendarBillView(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 底部纯图形热力图例（零文字负担）
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HeatmapLegendRow(isDark = isDark)
-                    }
+                    // 底部可点热力筛选图例（点击任意档位高亮整月对应日期）
+                    HeatmapLegendRow(
+                        isDark = isDark,
+                        selectedLevel = filteredHeatLevel,
+                        matchedCount = matchedFilterCount,
+                        onToggleLevel = { lvl ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            filteredHeatLevel = if (filteredHeatLevel == lvl) null else lvl
+                        }
+                    )
                 }
             }
         }
@@ -410,6 +445,8 @@ fun CalendarBillView(
 private fun CalendarDayTile(
     cell: CalendarDayCell,
     isSelected: Boolean,
+    isFilterMatch: Boolean = false,
+    isFilterDimmed: Boolean = false,
     isDark: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -417,11 +454,13 @@ private fun CalendarDayTile(
     val bgColor = heatTileColor(cell.heatLevel, isDark)
     val borderColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
+        isFilterMatch -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
         cell.isToday -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
         else -> Color.Transparent
     }
     val borderWidth = when {
-        isSelected -> 1.5.dp
+        isSelected -> 1.6.dp
+        isFilterMatch -> 1.4.dp
         cell.isToday -> 1.dp
         else -> 0.dp
     }
@@ -435,6 +474,7 @@ private fun CalendarDayTile(
     Box(
         modifier = modifier
             .height(52.dp)
+            .alpha(if (isFilterDimmed) 0.22f else 1f)
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .then(
@@ -509,37 +549,166 @@ private fun CalendarDayTile(
 }
 
 @Composable
-private fun HeatmapLegendRow(isDark: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+private fun CalendarDailySparkline(
+    cells: List<CalendarDayCell>,
+    selectedDate: LocalDate,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    if (cells.size < 2) return
+    val teaColors = LocalTeaColors.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val maxExp = remember(cells) { cells.maxOfOrNull { it.expenseCents }?.coerceAtLeast(1L) ?: 1L }
+    val selectedIdx = remember(cells, selectedDate) {
+        cells.indexOfFirst { it.date == selectedDate }.coerceAtLeast(0)
+    }
+
+    fun pickDate(xPx: Float, widthPx: Float) {
+        if (widthPx <= 0f) return
+        val norm = (xPx / widthPx).coerceIn(0f, 1f)
+        val idx = (norm * (cells.size - 1)).roundToInt().coerceIn(0, cells.lastIndex)
+        onSelectDate(cells[idx].date)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_cal_zero_leaf),
-            contentDescription = "零消费",
-            modifier = Modifier.size(13.dp),
-            contentScale = ContentScale.Fit
-        )
-        listOf(
-            SpendHeatLevel.ZERO_SPEND,
-            SpendHeatLevel.LOW,
-            SpendHeatLevel.MEDIUM,
-            SpendHeatLevel.HIGH,
-            SpendHeatLevel.PEAK
-        ).forEach { level ->
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(heatTileColor(level, isDark))
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(cells) {
+                    detectTapGestures { offset -> pickDate(offset.x, size.width.toFloat()) }
+                }
+                .pointerInput(cells) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        pickDate(change.position.x, size.width.toFloat())
+                    }
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            val stepX = w / (cells.size - 1).coerceAtLeast(1)
+            val points = cells.mapIndexed { idx, cell ->
+                val ratio = (cell.expenseCents.toFloat() / maxExp).coerceIn(0f, 1f)
+                Offset(idx * stepX, h - ratio * (h - 4.dp.toPx()) - 2.dp.toPx())
+            }
+
+            val linePath = Path().apply {
+                moveTo(points[0].x, points[0].y)
+                for (i in 1 until points.size) {
+                    lineTo(points[i].x, points[i].y)
+                }
+            }
+            val areaPath = Path().apply {
+                moveTo(points[0].x, h)
+                lineTo(points[0].x, points[0].y)
+                for (i in 1 until points.size) {
+                    lineTo(points[i].x, points[i].y)
+                }
+                lineTo(points.last().x, h)
+                close()
+            }
+
+            drawPath(
+                path = areaPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.22f), Color.Transparent),
+                    startY = 0f,
+                    endY = h
+                )
             )
+            drawPath(
+                path = linePath,
+                color = primaryColor,
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            val anchor = points[selectedIdx.coerceIn(0, points.lastIndex)]
+            drawCircle(color = teaColors.expense.copy(alpha = 0.25f), radius = 6.dp.toPx(), center = anchor)
+            drawCircle(color = surfaceColor, radius = 3.5.dp.toPx(), center = anchor)
+            drawCircle(color = teaColors.expense, radius = 3.5.dp.toPx(), center = anchor, style = Stroke(width = 1.6.dp.toPx()))
         }
-        Image(
-            painter = painterResource(id = R.drawable.ic_cal_heat_spark),
-            contentDescription = "高消费",
-            modifier = Modifier.size(13.dp),
-            contentScale = ContentScale.Fit
-        )
+    }
+}
+
+@Composable
+private fun HeatmapLegendRow(
+    isDark: Boolean,
+    selectedLevel: SpendHeatLevel?,
+    matchedCount: Int,
+    onToggleLevel: (SpendHeatLevel) -> Unit
+) {
+    val levels = listOf(
+        SpendHeatLevel.ZERO_SPEND to "零",
+        SpendHeatLevel.LOW to "轻",
+        SpendHeatLevel.MEDIUM to "中",
+        SpendHeatLevel.HIGH to "高",
+        SpendHeatLevel.PEAK to "峰"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selectedLevel != null) {
+            Text(
+                text = "共 $matchedCount 天",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        } else {
+            Spacer(modifier = Modifier.width(1.dp))
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            levels.forEach { (level, shortLbl) ->
+                val active = selectedLevel == level
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            else Color.Transparent
+                        )
+                        .border(
+                            width = if (active) 1.dp else 0.6.dp,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(7.dp)
+                        )
+                        .appleClickable(role = Role.RadioButton, pressedScale = 0.94f) {
+                            onToggleLevel(level)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(heatTileColor(level, isDark))
+                    )
+                    Text(
+                        text = shortLbl,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

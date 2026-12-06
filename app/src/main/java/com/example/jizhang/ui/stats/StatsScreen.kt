@@ -853,195 +853,33 @@ fun StatsScreen(
                 }
             }
 
-            // 2. 主视觉签名：多维环形统计罗盘 (Signature Category Ring Dial)
+            // 2. 主视觉签名：径向弹射环盘 ↔ 矩形树图双视图
             item {
-                AppleCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (uiState.selectedType == RecordType.EXPENSE) "支出结构分布" else "收入来源构成",
-                                fontSize = 16.sp,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (uiState.categoryRanks.isNotEmpty()) {
-                                Text(
-                                    text = "${uiState.categoryRanks.size} 个分类",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        if (uiState.totalAmountCents > 0) {
-                            Box(modifier = Modifier.size(210.dp), contentAlignment = Alignment.Center) {
-                                val baseTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                                val ranks = uiState.categoryRanks
-                                val totalCents = uiState.totalAmountCents
-                                val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId }
-
-                                Canvas(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .semantics(mergeDescendants = true) {
-                                            contentDescription = buildString {
-                                                append(if (uiState.selectedType == RecordType.EXPENSE) "月度支出分类占比。" else "月度收入分类占比。")
-                                                ranks.take(8).forEach { item ->
-                                                    val percent = (item.totalCents.toDouble() / totalCents) * 100
-                                                    append("${item.categoryName} ${String.format(Locale.getDefault(), "%.1f", percent)}%。")
-                                                }
-                                            }
-                                        }
-                                        .pointerInput(ranks, totalCents) {
-                                            detectTapGestures { offset ->
-                                                val dx = offset.x - size.width / 2f
-                                                val dy = offset.y - size.height / 2f
-                                                val radius = kotlin.math.sqrt(dx * dx + dy * dy)
-                                                val strokePx = 28.dp.toPx()
-                                                val outer = minOf(size.width, size.height) / 2f
-                                                val inner = outer - strokePx
-                                                if (radius in inner..outer) {
-                                                    var angle = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
-                                                    if (angle < 0) angle += 360f
-                                                    var accumulated = 0f
-                                                    val tapped = ranks.firstOrNull { item ->
-                                                        accumulated += (item.totalCents.toFloat() / totalCents) * 360f
-                                                        angle <= accumulated
-                                                    }
-                                                    if (tapped != null) {
-                                                        selectedHighlightCatId = if (selectedHighlightCatId == tapped.categoryId) null else tapped.categoryId
-                                                    }
-                                                } else {
-                                                    selectedHighlightCatId = null
-                                                }
-                                            }
-                                        }
-                                ) {
-                                    val strokeWidth = 26.dp.toPx()
-                                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                                    val arcTopLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-
-                                    // 底环背景槽
-                                    drawArc(
-                                        color = baseTrackColor,
-                                        startAngle = 0f,
-                                        sweepAngle = 360f,
-                                        useCenter = false,
-                                        topLeft = arcTopLeft,
-                                        size = arcSize,
-                                        style = Stroke(width = strokeWidth)
-                                    )
-
-                                    var startAngle = -90f
-                                    val progress = animationProgress.value
-                                    for (item in ranks) {
-                                        val sweep = (item.totalCents.toFloat() / totalCents) * 360f * progress
-                                        val isHighlighted = selectedHighlightCatId == item.categoryId
-                                        val isDimmed = selectedHighlightCatId != null && !isHighlighted
-                                        val arcColor = Color(item.colorArgb).copy(alpha = if (isDimmed) 0.25f else 1f)
-                                        val actualStroke = if (isHighlighted) strokeWidth + 4.dp.toPx() else strokeWidth
-
-                                        if (sweep > 0.5f) {
-                                            drawArc(
-                                                color = arcColor,
-                                                startAngle = startAngle,
-                                                sweepAngle = (sweep - 1.5f).coerceAtLeast(0.1f),
-                                                useCenter = false,
-                                                topLeft = if (isHighlighted) Offset(actualStroke / 2f - 2.dp.toPx(), actualStroke / 2f - 2.dp.toPx()) else arcTopLeft,
-                                                size = if (isHighlighted) Size(size.width - actualStroke + 4.dp.toPx(), size.height - actualStroke + 4.dp.toPx()) else arcSize,
-                                                style = Stroke(width = actualStroke, cap = StrokeCap.Round)
-                                            )
-                                        }
-                                        startAngle += sweep
-                                    }
-                                }
-
-                                // 环心数据展示
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .padding(horizontal = 24.dp)
-                                        .appleClickable(role = Role.Button, pressedScale = 0.95f) {
-                                            if (highlightCat != null) {
-                                                onNavigateToSearch(highlightCat.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
-                                            }
-                                        }
-                                ) {
-                                    if (highlightCat != null) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            CategoryInlineIcon(
-                                                categoryName = highlightCat.categoryName,
-                                                fallbackEmoji = highlightCat.icon,
-                                                size = 16.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = highlightCat.categoryName,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(highlightCat.colorArgb)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "¥${Money.formatCents(highlightCat.totalCents)}",
-                                            fontSize = 20.sp,
-                                            fontFamily = FontFamily.Serif,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            letterSpacing = (-0.5).sp
-                                        )
-                                        Text(
-                                            text = "占比 ${String.format(Locale.getDefault(), "%.1f", (highlightCat.totalCents.toDouble() / totalCents) * 100)}%",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    } else {
-                                        val periodLabel = when (uiState.granularity) {
-                                            TimeGranularity.DAY -> "今日总"
-                                            TimeGranularity.WEEK -> "本周总"
-                                            TimeGranularity.MONTH -> "月度总"
-                                            TimeGranularity.YEAR -> "年度总"
-                                        }
-                                        Text(
-                                            text = if (uiState.selectedType == RecordType.EXPENSE) "${periodLabel}支出" else "${periodLabel}收入",
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = "¥${Money.formatCents(totalCents)}",
-                                            fontSize = 22.sp,
-                                            fontFamily = FontFamily.Serif,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            letterSpacing = (-0.5).sp
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            EmptyLedgerIllustration(
-                                title = "暂无统计数据",
-                                imageSize = 124.dp,
-                                imageRes = R.drawable.illus_stats_empty,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                CategoryStructureCard(
+                    ranks = uiState.categoryRanks,
+                    totalCents = uiState.totalAmountCents,
+                    selectedType = uiState.selectedType,
+                    granularity = uiState.granularity,
+                    animationProgress = animationProgress.value,
+                    selectedHighlightCatId = selectedHighlightCatId,
+                    onSelectCategory = { selectedHighlightCatId = it },
+                    onDrillDownCategory = { catId ->
+                        onNavigateToSearch(catId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
                     }
+                )
+            }
+
+            // 2.5 茶流 · 交互式资金流向图（总收入 -> 净结余 + 支出大类）
+            if (uiState.selectedType == RecordType.EXPENSE && uiState.periodIncomeCents > 0L && uiState.categoryRanks.isNotEmpty()) {
+                item {
+                    TeaSankeyFlowCard(
+                        periodIncomeCents = uiState.periodIncomeCents,
+                        periodExpenseCents = uiState.periodExpenseCents,
+                        expenseRanks = uiState.categoryRanks,
+                        onDrillDownCategory = { catId ->
+                            onNavigateToSearch(catId, RecordType.EXPENSE, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
+                        }
+                    )
                 }
             }
 
@@ -1109,231 +947,21 @@ fun StatsScreen(
                 }
             }
 
-            // 4. 自适应收支走势图：周模式显示 7 天柱状走势，月模式显示 12 个月平滑贝塞尔曲线
+            // 4. 自适应交互式收支走势图：周模式 7 天可点柱图，月模式 12 个月划动准星曲线/净结余双视图
             if (uiState.granularity == TimeGranularity.WEEK) {
                 item {
-                    AppleCard {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "本周每日收支走势",
-                                    fontSize = 16.sp,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(expenseColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(incomeColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            if (uiState.trendWeekDays.isNotEmpty()) {
-                                val maxVal = uiState.trendWeekDays.maxOfOrNull { Math.max(it.expenseCents, it.incomeCents) } ?: 1L
-                                val maxCents = if (maxVal <= 0L) 1L else maxVal
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(120.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    uiState.trendWeekDays.forEach { dayItem ->
-                                        val expRatio = (dayItem.expenseCents.toFloat() / maxCents).coerceIn(0.04f, 1f)
-                                        val incRatio = (dayItem.incomeCents.toFloat() / maxCents).coerceIn(0.04f, 1f)
-
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                verticalAlignment = Alignment.Bottom,
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                // 支出柱
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(8.dp)
-                                                        .height((80 * expRatio).dp)
-                                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                        .background(if (dayItem.expenseCents > 0) expenseColor else Color.Transparent)
-                                                )
-                                                // 收入柱
-                                                Box(
-                                                    modifier = Modifier
-                                                        .width(8.dp)
-                                                        .height((80 * incRatio).dp)
-                                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                        .background(if (dayItem.incomeCents > 0) incomeColor else Color.Transparent)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = "周${dayItem.dayLabel}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    InteractiveWeeklyTrendCard(
+                        trendWeekDays = uiState.trendWeekDays,
+                        animationProgress = animationProgress.value
+                    )
                 }
             } else if (uiState.granularity == TimeGranularity.MONTH) {
-                // 12-Month Smooth Area Curve
                 item {
-                    AppleCard {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "12 个月收支走势",
-                                    fontSize = 16.sp,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(expenseColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(incomeColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            if (uiState.trendMonths.isNotEmpty()) {
-                                val maxVal = uiState.trendMonths.maxOfOrNull { Math.max(it.expenseCents, it.incomeCents) } ?: 1L
-                                val progress = animationProgress.value
-                                val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-
-                                Canvas(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(145.dp)
-                                ) {
-                                    val w = size.width
-                                    val h = size.height
-                                    val dataCount = uiState.trendMonths.size
-                                    val stepX = w / (dataCount - 1).coerceAtLeast(1)
-                                    val maxCents = if (maxVal <= 0L) 1L else maxVal
-
-                                    // 绘制水平参考虚线
-                                    val dashedEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                                    for (i in 1..3) {
-                                        val y = h * (i / 4f)
-                                        drawLine(
-                                            color = gridLineColor,
-                                            start = Offset(0f, y),
-                                            end = Offset(w, y),
-                                            strokeWidth = 1.dp.toPx(),
-                                            pathEffect = dashedEffect
-                                        )
-                                    }
-
-                                    val expensePoints = uiState.trendMonths.mapIndexed { i, m ->
-                                        val px = i * stepX
-                                        val py = h - ((m.expenseCents.toFloat() / maxCents) * (h * 0.8f) * progress) - 10f
-                                        Offset(px, py)
-                                    }
-
-                                    val incomePoints = uiState.trendMonths.mapIndexed { i, m ->
-                                        val px = i * stepX
-                                        val py = h - ((m.incomeCents.toFloat() / maxCents) * (h * 0.8f) * progress) - 10f
-                                        Offset(px, py)
-                                    }
-
-                                    // 绘制平滑贝塞尔面积与曲线
-                                    fun drawSmoothAreaAndLine(points: List<Offset>, strokeColor: Color) {
-                                        if (points.size < 2) return
-                                        val linePath = Path()
-                                        val areaPath = Path()
-                                        linePath.moveTo(points[0].x, points[0].y)
-                                        areaPath.moveTo(points[0].x, h)
-                                        areaPath.lineTo(points[0].x, points[0].y)
-
-                                        for (i in 0 until points.size - 1) {
-                                            val p0 = points[i]
-                                            val p1 = points[i + 1]
-                                            val cx = (p0.x + p1.x) / 2f
-                                            linePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                                            areaPath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                                        }
-
-                                        areaPath.lineTo(points.last().x, h)
-                                        areaPath.close()
-
-                                        drawPath(
-                                            path = areaPath,
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(strokeColor.copy(alpha = 0.22f * progress), Color.Transparent),
-                                                startY = 0f,
-                                                endY = h
-                                            )
-                                        )
-
-                                        drawPath(
-                                            path = linePath,
-                                            color = strokeColor,
-                                            style = Stroke(
-                                                width = 2.dp.toPx(),
-                                                cap = StrokeCap.Round,
-                                                join = StrokeJoin.Round
-                                            )
-                                        )
-                                    }
-
-                                    drawSmoothAreaAndLine(incomePoints, incomeColor)
-                                    drawSmoothAreaAndLine(expensePoints, expenseColor)
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // X 轴月份简短标签
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    val currentYm = uiState.selectedYearMonth
-                                    val currentKey = "${currentYm.year}${currentYm.monthValue.toString().padStart(2, '0')}"
-
-                                    uiState.trendMonths.forEach { month ->
-                                        val isCurrentMonth = month.ym == currentKey
-                                        Text(
-                                            text = month.ym.takeLast(2).trimStart('0') + "月",
-                                            fontSize = 10.sp,
-                                            fontWeight = if (isCurrentMonth) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isCurrentMonth) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            } else {
-                                Text("暂无走势数据", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    InteractiveMonthlyTrendCard(
+                        trendMonths = uiState.trendMonths,
+                        selectedYearMonth = uiState.selectedYearMonth,
+                        animationProgress = animationProgress.value
+                    )
                 }
             }
 
@@ -1370,14 +998,19 @@ fun StatsScreen(
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
 
+                                val isRowHighlighted = selectedHighlightCatId == item.categoryId
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isRowHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                            else Color.Transparent
+                                        )
                                         .appleClickable(role = Role.Button, pressedScale = 0.98f) {
                                             onNavigateToSearch(item.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
                                         }
-                                        .padding(vertical = 4.dp)
+                                        .padding(horizontal = if (isRowHighlighted) 8.dp else 0.dp, vertical = 6.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
