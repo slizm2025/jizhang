@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -106,6 +107,20 @@ fun ProfileScreen(
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
+                },
+                actions = {
+                    if (!uiState.isFirstSetup) {
+                        TextButton(
+                            onClick = { viewModel.disableIdentityMode(onDisabled = onNavigateBack) }
+                        ) {
+                            Text(
+                                text = "关闭模式",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = ClayCoral
+                            )
+                        }
+                    }
                 }
             )
         }
@@ -164,6 +179,38 @@ fun ProfileScreen(
                             uiState = uiState,
                             viewModel = viewModel
                         )
+                    }
+                }
+            }
+
+            if (!uiState.isFirstSetup) {
+                item {
+                    AppleCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                    viewModel.disableIdentityMode(onDisabled = onNavigateBack)
+                                }
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "关闭身份模式",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ClayCoral
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "关闭后隐藏首页身份栏，已填金额配置会自动保留",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

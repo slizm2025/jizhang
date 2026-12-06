@@ -4,6 +4,7 @@ import android.widget.Toast
 import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -80,9 +83,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.db.entity.RecordType
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import com.example.jizhang.ui.common.AccountIconCatalog
 import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleDropdownMenu
-import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
@@ -324,6 +327,11 @@ fun AddRecordScreen(
                     } else if (uiState.accounts.isNotEmpty()) {
                         val showLegacyUnassignedSlot =
                             uiState.editingRecordId != null && uiState.editingLegacyUnassignedAccount
+                        val duplicateIconKeys = remember(uiState.accounts) {
+                            AccountIconCatalog.duplicateIconKeys(
+                                uiState.accounts.map { it.icon to it.name }
+                            )
+                        }
                         val accountListState = rememberLazyListState()
                         val canScrollRight by remember {
                             derivedStateOf { accountListState.canScrollForward }
@@ -333,7 +341,14 @@ fun AddRecordScreen(
                             val selectedIdx = uiState.accounts.indexOfFirst { it.id == uiState.selectedAccountId }
                             if (selectedIdx >= 0) {
                                 val targetIdx = selectedIdx + if (showLegacyUnassignedSlot) 1 else 0
-                                accountListState.animateScrollToItem(targetIdx)
+                                val layoutInfo = accountListState.layoutInfo
+                                val visibleItem = layoutInfo.visibleItemsInfo.find { it.index == targetIdx }
+                                val isFullyVisible = visibleItem != null &&
+                                    visibleItem.offset >= layoutInfo.viewportStartOffset &&
+                                    (visibleItem.offset + visibleItem.size) <= layoutInfo.viewportEndOffset
+                                if (!isFullyVisible) {
+                                    accountListState.animateScrollToItem(targetIdx)
+                                }
                             }
                         }
 
@@ -345,24 +360,34 @@ fun AddRecordScreen(
                                 state = accountListState,
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(vertical = 2.dp, horizontal = 2.dp)
+                                contentPadding = PaddingValues(
+                                    top = 2.dp,
+                                    bottom = 4.dp,
+                                    start = 2.dp,
+                                    end = 18.dp
+                                )
                             ) {
                                 if (showLegacyUnassignedSlot) {
                                     item(key = "acct_unassigned") {
                                         val isSelected = uiState.selectedAccountId == null
                                         val itemScale by animateFloatAsState(
-                                            targetValue = if (isSelected) 1.04f else 0.96f,
+                                            targetValue = if (isSelected) 1.02f else 0.96f,
                                             animationSpec = tween(160),
                                             label = "acctScaleUnassigned"
                                         )
                                         val itemAlpha by animateFloatAsState(
-                                            targetValue = if (isSelected) 1f else 0.55f,
+                                            targetValue = if (isSelected) 1f else 0.62f,
                                             animationSpec = tween(160),
                                             label = "acctAlphaUnassigned"
                                         )
-                                        Box(
+                                        Row(
                                             modifier = Modifier
-                                                .size(42.dp)
+                                                .height(42.dp)
+                                                .then(
+                                                    if (isSelected) Modifier
+                                                    else Modifier.width(42.dp)
+                                                )
+                                                .animateContentSize(animationSpec = tween(180))
                                                 .scale(itemScale)
                                                 .alpha(itemAlpha)
                                                 .clip(RoundedCornerShape(13.dp))
@@ -378,8 +403,13 @@ fun AddRecordScreen(
                                                 )
                                                 .appleClickable(role = Role.RadioButton, pressedScale = 0.90f) {
                                                     viewModel.setAccountId(null)
-                                                },
-                                            contentAlignment = Alignment.Center
+                                                }
+                                                .padding(
+                                                    start = if (isSelected) 8.dp else 0.dp,
+                                                    end = if (isSelected) 10.dp else 0.dp
+                                                ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Block,
@@ -388,48 +418,114 @@ fun AddRecordScreen(
                                                 tint = if (isSelected) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            if (isSelected) {
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = "未关联",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
 
                                 items(uiState.accounts, key = { it.id }) { acct ->
                                     val isSelected = uiState.selectedAccountId == acct.id
+                                    val resolvedIconKey = AccountIconCatalog.resolve(acct.icon, acct.name).key
+                                    val badgeChar = AccountIconCatalog.badgeInitial(acct.name)
+                                    val showDuplicateBadge =
+                                        !isSelected && resolvedIconKey in duplicateIconKeys && !badgeChar.isNullOrBlank()
                                     val itemScale by animateFloatAsState(
-                                        targetValue = if (isSelected) 1.04f else 0.96f,
+                                        targetValue = if (isSelected) 1.02f else 0.96f,
                                         animationSpec = tween(160),
                                         label = "acctScale_${acct.id}"
                                     )
                                     val itemAlpha by animateFloatAsState(
-                                        targetValue = if (isSelected) 1f else 0.58f,
+                                        targetValue = if (isSelected) 1f else 0.68f,
                                         animationSpec = tween(160),
                                         label = "acctAlpha_${acct.id}"
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .size(42.dp)
                                             .scale(itemScale)
-                                            .alpha(itemAlpha)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .background(
-                                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                                else MaterialTheme.colorScheme.surface
-                                            )
-                                            .border(
-                                                width = if (isSelected) 1.75.dp else 0.75.dp,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.outlineVariant,
-                                                shape = RoundedCornerShape(13.dp)
-                                            )
-                                            .appleClickable(role = Role.RadioButton, pressedScale = 0.90f) {
-                                                viewModel.setAccountId(acct.id)
-                                            },
+                                            .animateContentSize(animationSpec = tween(180)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        AccountInlineIcon(
-                                            icon = acct.icon,
-                                            name = acct.name,
-                                            size = 28.dp
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .height(42.dp)
+                                                .then(
+                                                    if (isSelected) Modifier
+                                                    else Modifier.width(42.dp)
+                                                )
+                                                .alpha(itemAlpha)
+                                                .clip(RoundedCornerShape(13.dp))
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                    else MaterialTheme.colorScheme.surface
+                                                )
+                                                .border(
+                                                    width = if (isSelected) 1.75.dp else 0.75.dp,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.outlineVariant,
+                                                    shape = RoundedCornerShape(13.dp)
+                                                )
+                                                .appleClickable(role = Role.RadioButton, pressedScale = 0.90f) {
+                                                    viewModel.setAccountId(acct.id)
+                                                }
+                                                .padding(
+                                                    start = if (isSelected) 7.dp else 0.dp,
+                                                    end = if (isSelected) 10.dp else 0.dp
+                                                ),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            AccountInlineIcon(
+                                                icon = acct.icon,
+                                                name = acct.name,
+                                                size = 28.dp
+                                            )
+                                            if (isSelected) {
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = acct.name,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.widthIn(max = 112.dp)
+                                                )
+                                            }
+                                        }
+
+                                        if (showDuplicateBadge) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .offset(x = 2.dp, y = 2.dp)
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surface)
+                                                    .border(
+                                                        width = 0.75.dp,
+                                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                                        shape = CircleShape
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = badgeChar.orEmpty(),
+                                                    fontSize = 9.sp,
+                                                    lineHeight = 9.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

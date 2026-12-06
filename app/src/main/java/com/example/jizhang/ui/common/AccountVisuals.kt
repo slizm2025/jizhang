@@ -33,12 +33,17 @@ object AccountIconCatalog {
     private val bgWarm = Color(0xFFFAF3E8)
     private val bgCoral = Color(0xFFFDF0EE)
     private val bgCream = Color(0xFFF7F4EE)
+    private val bgLavender = Color(0xFFF3F0FA)
 
     val allEntries: List<AccountIconEntry> = listOf(
         AccountIconEntry("acct:wechat", "微信", R.drawable.ic_acct_wechat, bgMint, 0xFF34875B.toInt()),
         AccountIconEntry("acct:alipay", "支付宝", R.drawable.ic_acct_alipay, bgSky, 0xFF4A86B8.toInt()),
-        AccountIconEntry("acct:bank_card", "银行卡", R.drawable.ic_acct_bank_card, bgMint, 0xFF266A46.toInt()),
         AccountIconEntry("acct:cash", "现金", R.drawable.ic_acct_cash, bgWarm, 0xFFC98A32.toInt()),
+        AccountIconEntry("acct:bank_card", "茶绿卡", R.drawable.ic_acct_bank_card, bgMint, 0xFF266A46.toInt()),
+        AccountIconEntry("acct:bank_card_coral", "绯红卡", R.drawable.ic_acct_bank_card_coral, bgCoral, 0xFFC85549.toInt()),
+        AccountIconEntry("acct:bank_card_teal", "黛青卡", R.drawable.ic_acct_bank_card_teal, bgSky, 0xFF3B6B6B.toInt()),
+        AccountIconEntry("acct:bank_card_amber", "琥珀卡", R.drawable.ic_acct_bank_card_amber, bgWarm, 0xFFC98A32.toInt()),
+        AccountIconEntry("acct:bank_card_violet", "丁香卡", R.drawable.ic_acct_bank_card_violet, bgLavender, 0xFF7A6B9E.toInt()),
         AccountIconEntry("acct:vault", "定期金库", R.drawable.ic_acct_vault, bgMint, 0xFF3C7A72.toInt()),
         AccountIconEntry("acct:invest", "理财基金", R.drawable.ic_acct_invest, bgWarm, 0xFF4F9A66.toInt()),
         AccountIconEntry("acct:campus_card", "校园交通", R.drawable.ic_acct_campus_card, bgCream, 0xFF549CA8.toInt()),
@@ -73,6 +78,24 @@ object AccountIconCatalog {
             name.contains("定期") || name.contains("金库") || name.contains("存") -> byKey.getValue("acct:vault")
             else -> defaultEntry
         }
+    }
+
+    /**
+     * 找出账户列表中被多个账户共用的图标 key（例如多张银行卡），用于未选中态叠加首字角标区分。
+     */
+    fun duplicateIconKeys(accounts: List<Pair<String?, String?>>): Set<String> {
+        return accounts
+            .groupingBy { (icon, name) -> resolve(icon, name).key }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+    }
+
+    /**
+     * 提取重复图标角标展示的单个首字符（忽略前后空白）。
+     */
+    fun badgeInitial(accountName: String?): String? {
+        return accountName?.trim()?.firstOrNull()?.toString()
     }
 }
 

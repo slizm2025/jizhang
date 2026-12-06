@@ -12,6 +12,9 @@ import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.ui.common.AccountIconCatalog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -261,5 +264,55 @@ class AccountSystemTest {
         } finally {
             upgraded.close()
         }
+    }
+
+    @Test
+    fun duplicateIconKeysAndSingleCharBadgeDistinguishMultipleBankCards() {
+        val accounts = listOf(
+            "acct:wechat" to "微信",
+            "acct:alipay" to "支付宝",
+            "acct:bank_card" to "招商银行",
+            "acct:bank_card" to "工商银行",
+            "acct:cash" to "现金"
+        )
+        val dupKeys = AccountIconCatalog.duplicateIconKeys(accounts)
+        assertEquals(setOf("acct:bank_card"), dupKeys)
+        assertEquals("招", AccountIconCatalog.badgeInitial("招商银行"))
+        assertEquals("工", AccountIconCatalog.badgeInitial(" 工商银行 "))
+        assertNull(AccountIconCatalog.badgeInitial("   "))
+
+        // 选用 5 种不同配色的银行卡图标时，各自独立不触发重复图标角标
+        val distinctBankCards = listOf(
+            "acct:bank_card" to "农行",
+            "acct:bank_card_coral" to "招行",
+            "acct:bank_card_teal" to "建行",
+            "acct:bank_card_amber" to "工行",
+            "acct:bank_card_violet" to "光大"
+        )
+        assertTrue(AccountIconCatalog.duplicateIconKeys(distinctBankCards).isEmpty())
+        assertEquals(16, AccountIconCatalog.allEntries.size)
+    }
+
+    @Test
+    fun disablingIdentityModeResetsModeToUnsetWhilePreservingConfig() = runBlocking {
+        val prefs = UserPreferences(context)
+        val configured = UserProfile(
+            mode = UserIdentityMode.CAREER,
+            monthlyAllowanceCents = 2500_00L,
+            grossSalaryCents = 15000_00L,
+            salaryDayOfMonth = 15
+        )
+        prefs.saveUserProfile(configured)
+        assertEquals(UserIdentityMode.CAREER, prefs.userProfile.first().mode)
+
+        // 手动关闭身份模式后，mode 回到 UNSET，其余已填金额配置完整保留
+        val current = prefs.userProfile.first()
+        prefs.saveUserProfile(current.copy(mode = UserIdentityMode.UNSET))
+
+        val afterDisable = prefs.userProfile.first()
+        assertEquals(UserIdentityMode.UNSET, afterDisable.mode)
+        assertEquals(15000_00L, afterDisable.grossSalaryCents)
+        assertEquals(2500_00L, afterDisable.monthlyAllowanceCents)
+        assertEquals(15, afterDisable.salaryDayOfMonth)
     }
 }

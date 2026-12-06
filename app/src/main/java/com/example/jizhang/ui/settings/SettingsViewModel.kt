@@ -13,6 +13,7 @@ import com.example.jizhang.data.backup.RestoreOutcome
 import com.example.jizhang.data.backup.SnapshotItem
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.di.ServiceLocator
 import kotlinx.coroutines.CancellationException
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -92,6 +94,19 @@ class SettingsViewModel(
                 if (enabled) "已开启账户模式，首页顶栏已显示资产入口"
                 else "已关闭账户模式（历史账户与转账数据已完整保留）"
             )
+        }
+    }
+
+    fun disableIdentityMode() {
+        viewModelScope.launch {
+            val current = userPreferences.userProfile.first()
+            if (current.mode != UserIdentityMode.UNSET) {
+                userPreferences.saveUserProfile(
+                    current.copy(mode = UserIdentityMode.UNSET)
+                )
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
+                _message.emit("已关闭身份模式（已填配置已保留）")
+            }
         }
     }
 

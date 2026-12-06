@@ -207,15 +207,16 @@ fun SettingsScreen(
                     UserIdentityMode.UNSET -> Triple(
                         R.drawable.ic_setting_profile_unset,
                         Color(0xFFEDF6F5),
-                        "学生生活费 / 职场薪资"
+                        "未开启 · 点击配置学生生活费或职场薪资"
                     )
                 }
+                val identityEnabled = profile.mode != UserIdentityMode.UNSET
                 AppleCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .appleClickable(pressedScale = 0.98f) { onNavigateToProfile() }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SettingIconBadge(
@@ -235,7 +236,17 @@ fun SettingsScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = identityEnabled,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    onNavigateToProfile()
+                                } else {
+                                    viewModel.disableIdentityMode()
+                                }
+                            }
+                        )
                     }
                 }
             }

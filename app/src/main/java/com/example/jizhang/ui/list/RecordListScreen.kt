@@ -495,13 +495,14 @@ fun RecordListScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 身份模式状态轻条（学生固定生活费 / 职场五险一金实发薪资）
-                    IdentityProfileStrip(
-                        uiState = uiState,
-                        onClick = onNavigateToProfile
-                    )
+                    // 身份模式状态轻条（仅在用户开启学生/职场模式后展示；手动关闭后保持首页卡片简洁）
+                    if (uiState.userProfile.mode != UserIdentityMode.UNSET) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        IdentityProfileStrip(
+                            uiState = uiState,
+                            onClick = onNavigateToProfile
+                        )
+                    }
                 }
                 }
             }

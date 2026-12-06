@@ -152,6 +152,17 @@ class ProfileViewModel(
         }
     }
 
+    fun disableIdentityMode(onDisabled: () -> Unit = {}) {
+        viewModelScope.launch {
+            val disabledProfile = toProfile(_uiState.value).copy(mode = UserIdentityMode.UNSET)
+            userPreferences.saveUserProfile(disabledProfile)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
+            _uiState.update { it.copy(isFirstSetup = true) }
+            _message.emit("已关闭身份模式（已填配置已保留）")
+            onDisabled()
+        }
+    }
+
     fun syncAllowanceToMonthlyBudget() {
         viewModelScope.launch {
             if (_uiState.value.isSubmitting) return@launch
