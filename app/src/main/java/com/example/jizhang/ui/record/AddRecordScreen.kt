@@ -4,6 +4,8 @@ import android.widget.Toast
 import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,14 +26,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -49,13 +56,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -97,7 +108,6 @@ fun AddRecordScreen(
     val context = LocalContext.current
     var isKeyboardMinimized by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
-    var showAccountDropdown by remember { mutableStateOf(false) }
 
     LaunchedEffect(recordId, initialEpochDay, initialAccountId) {
         if (recordId != null && recordId > 0) {
@@ -291,13 +301,12 @@ fun AddRecordScreen(
                 }
             }
 
-            // 账户选择行（仅在开启「账户模式」后展示）
+            // 账户选择行（仅开启「账户模式」后展示：方式 A 边框柔光纯图标 + 超出横向滑动）
             if (uiState.accountModeEnabled) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 3.dp)
                 ) {
                     if (uiState.type == RecordType.EXCLUDE) {
                         Box(
@@ -312,94 +321,134 @@ fun AddRecordScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    } else {
-                        val selectedAccount = uiState.accounts.find { it.id == uiState.selectedAccountId }
-                        val accountLabel = if (uiState.type == RecordType.INCOME) "入账账户" else "扣款账户"
+                    } else if (uiState.accounts.isNotEmpty()) {
+                        val showLegacyUnassignedSlot =
+                            uiState.editingRecordId != null && uiState.editingLegacyUnassignedAccount
+                        val accountListState = rememberLazyListState()
+                        val canScrollRight by remember {
+                            derivedStateOf { accountListState.canScrollForward }
+                        }
+
+                        LaunchedEffect(uiState.selectedAccountId, uiState.accounts) {
+                            val selectedIdx = uiState.accounts.indexOfFirst { it.id == uiState.selectedAccountId }
+                            if (selectedIdx >= 0) {
+                                val targetIdx = selectedIdx + if (showLegacyUnassignedSlot) 1 else 0
+                                accountListState.animateScrollToItem(targetIdx)
+                            }
+                        }
+
                         Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(
-                                    0.75.dp,
-                                    if (selectedAccount != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                    else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) {
-                                    if (uiState.accounts.isNotEmpty()) {
-                                        showAccountDropdown = true
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            LazyRow(
+                                state = accountListState,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(vertical = 2.dp, horizontal = 2.dp)
+                            ) {
+                                if (showLegacyUnassignedSlot) {
+                                    item(key = "acct_unassigned") {
+                                        val isSelected = uiState.selectedAccountId == null
+                                        val itemScale by animateFloatAsState(
+                                            targetValue = if (isSelected) 1.04f else 0.96f,
+                                            animationSpec = tween(160),
+                                            label = "acctScaleUnassigned"
+                                        )
+                                        val itemAlpha by animateFloatAsState(
+                                            targetValue = if (isSelected) 1f else 0.55f,
+                                            animationSpec = tween(160),
+                                            label = "acctAlphaUnassigned"
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .scale(itemScale)
+                                                .alpha(itemAlpha)
+                                                .clip(RoundedCornerShape(13.dp))
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                    else MaterialTheme.colorScheme.surface
+                                                )
+                                                .border(
+                                                    width = if (isSelected) 1.75.dp else 0.75.dp,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.outlineVariant,
+                                                    shape = RoundedCornerShape(13.dp)
+                                                )
+                                                .appleClickable(role = Role.RadioButton, pressedScale = 0.90f) {
+                                                    viewModel.setAccountId(null)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Block,
+                                                contentDescription = "未关联账户（保持历史）",
+                                                modifier = Modifier.size(20.dp),
+                                                tint = if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = accountLabel,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                if (selectedAccount != null) {
-                                    AccountInlineIcon(
-                                        icon = selectedAccount.icon,
-                                        name = selectedAccount.name,
-                                        size = 16.dp
+
+                                items(uiState.accounts, key = { it.id }) { acct ->
+                                    val isSelected = uiState.selectedAccountId == acct.id
+                                    val itemScale by animateFloatAsState(
+                                        targetValue = if (isSelected) 1.04f else 0.96f,
+                                        animationSpec = tween(160),
+                                        label = "acctScale_${acct.id}"
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = selectedAccount.name,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    val itemAlpha by animateFloatAsState(
+                                        targetValue = if (isSelected) 1f else 0.58f,
+                                        animationSpec = tween(160),
+                                        label = "acctAlpha_${acct.id}"
                                     )
-                                } else {
-                                    Text(
-                                        text = if (uiState.editingLegacyUnassignedAccount) "未关联（历史）" else "请选择账户",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .scale(itemScale)
+                                            .alpha(itemAlpha)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                else MaterialTheme.colorScheme.surface
+                                            )
+                                            .border(
+                                                width = if (isSelected) 1.75.dp else 0.75.dp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = RoundedCornerShape(13.dp)
+                                            )
+                                            .appleClickable(role = Role.RadioButton, pressedScale = 0.90f) {
+                                                viewModel.setAccountId(acct.id)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AccountInlineIcon(
+                                            icon = acct.icon,
+                                            name = acct.name,
+                                            size = 28.dp
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = "选择账户",
-                                    modifier = Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
 
-                            AppleDropdownMenu(
-                                expanded = showAccountDropdown,
-                                onDismissRequest = { showAccountDropdown = false }
-                            ) {
-                                if (uiState.editingRecordId != null && uiState.editingLegacyUnassignedAccount) {
-                                    AppleDropdownMenuItem(
-                                        text = "未关联（保持历史）",
-                                        isSelected = uiState.selectedAccountId == null,
-                                        onClick = {
-                                            viewModel.setAccountId(null)
-                                            showAccountDropdown = false
-                                        }
-                                    )
-                                }
-                                uiState.accounts.forEach { acct ->
-                                    AppleDropdownMenuItem(
-                                        text = if (acct.archived) "${acct.name}（已归档）" else acct.name,
-                                        leadingContent = {
-                                            AccountInlineIcon(
-                                                icon = acct.icon,
-                                                name = acct.name,
-                                                size = 18.dp
+                            if (canScrollRight) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(24.dp)
+                                        .height(46.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    MaterialTheme.colorScheme.background
+                                                )
                                             )
-                                        },
-                                        isSelected = uiState.selectedAccountId == acct.id,
-                                        onClick = {
-                                            viewModel.setAccountId(acct.id)
-                                            showAccountDropdown = false
-                                        }
-                                    )
-                                }
+                                        )
+                                )
                             }
                         }
                     }
