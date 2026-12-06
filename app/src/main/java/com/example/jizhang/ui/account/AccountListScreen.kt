@@ -2,13 +2,10 @@ package com.example.jizhang.ui.account
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -507,56 +504,9 @@ private fun AccountAllocationSection(
     onToggleFocus: (Long) -> Unit
 ) {
     val isReducedMotion = LocalReducedMotion.current
-    val focusedItem = accounts.find { it.account.id == focusedAccountId }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // 仅在点击聚焦某个账户时按需展开精确占比与余额，静息态零废话
-        AnimatedVisibility(
-            visible = focusedItem != null,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            focusedItem?.let { item ->
-                val pct = (item.balanceCents.toDouble() / totalCents.toDouble()) * 100.0
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color(item.account.colorArgb))
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${item.account.name} · ${String.format(Locale.getDefault(), "%.1f", pct)}%",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "¥${Money.formatCents(item.balanceCents)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-
-        // 动态分段比例条（余额变动时各段按弹簧平滑伸缩）
+        // 动态分段比例条（仅以长度表达比例；点击色段联动点亮下方图例与账户列表）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -606,36 +556,40 @@ private fun AccountAllocationSection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 清晰完整的色点图例（无截断、无胶囊框）
+        // 精简色点图例（仅展示颜色与账户名称，不展示具体比例；选中时点亮对应分类与下方列表项）
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             accounts.forEach { item ->
-                val pct = ((item.balanceCents.toDouble() / totalCents.toDouble()) * 100.0)
                 val isSelected = focusedAccountId == item.account.id
                 val isDimmed = focusedAccountId != null && !isSelected
+                val accentColor = Color(item.account.colorArgb)
                 Row(
                     modifier = Modifier
-                        .alpha(if (isDimmed) 0.45f else 1f)
-                        .clip(RoundedCornerShape(6.dp))
+                        .alpha(if (isDimmed) 0.42f else 1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isSelected) accentColor.copy(alpha = 0.14f)
+                            else Color.Transparent
+                        )
                         .appleClickable(role = Role.RadioButton, pressedScale = 0.96f) {
                             onToggleFocus(item.account.id)
                         }
-                        .padding(vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(Color(item.account.colorArgb))
+                            .background(accentColor)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "${item.account.name} ${String.format(Locale.getDefault(), "%.0f", pct)}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        text = item.account.name,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -655,13 +609,18 @@ private fun AccountRowItem(
     onLongClick: () -> Unit
 ) {
     val teaColors = LocalTeaColors.current
+    val highlightBg by animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.46f)
+        } else {
+            Color.Transparent
+        },
+        label = "accountRowHighlight_${item.account.id}"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                else Color.Transparent
-            )
+            .background(highlightBg)
             .appleCombinedClickable(
                 pressedScale = 0.985f,
                 onClick = onClick,

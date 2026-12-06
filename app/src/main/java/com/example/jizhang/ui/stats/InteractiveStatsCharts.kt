@@ -1,6 +1,7 @@
 package com.example.jizhang.ui.stats
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -2161,6 +2162,7 @@ private fun computeSankeyLayout(
     return SankeyCanvasLayout(leftStartY = leftStartY, leftTotalH = leftTotalH, segments = segments)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TeaSankeyFlowCard(
     periodIncomeCents: Long,
@@ -2224,7 +2226,7 @@ fun TeaSankeyFlowCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2246,193 +2248,267 @@ fun TeaSankeyFlowCard(
                 )
             }
 
-            // 选中某条河流时浮现精确占比洞察 & 明细入口
-            if (selectedNode != null) {
-                val pctOfIncome = (selectedNode.amountCents.toDouble() / periodIncomeCents.toDouble()) * 100.0
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f))
-                        .then(
-                            if (selectedNode.categoryId != null) {
-                                Modifier.appleClickable(role = Role.Button, pressedScale = 0.98f) {
-                                    onDrillDownCategory(selectedNode.categoryId)
-                                }
-                            } else Modifier
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (selectedNode.isSaving) {
-                            "净结余留存 ${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}% · ¥${Money.formatCents(selectedNode.amountCents)}"
-                        } else {
-                            "${selectedNode.label}占收入 ${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}% · ¥${Money.formatCents(selectedNode.amountCents)}"
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selectedNode.categoryId != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+            // 选中某条河流时按需浮现明细直达条
+            AnimatedVisibility(visible = selectedNode != null) {
+                selectedNode?.let { sel ->
+                    val pctOfIncome = (sel.amountCents.toDouble() / periodIncomeCents.toDouble()) * 100.0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f))
+                            .then(
+                                if (sel.categoryId != null) {
+                                    Modifier.appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                        onDrillDownCategory(sel.categoryId)
+                                    }
+                                } else Modifier
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(sel.color)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
                             Text(
-                                text = "明细",
-                                fontSize = 12.sp,
+                                text = if (sel.isSaving) {
+                                    "净结余 · ¥${Money.formatCents(sel.amountCents)} (${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}%)"
+                                } else {
+                                    "${sel.label} · ¥${Money.formatCents(sel.amountCents)} (${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}%)"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Icon(
-                                Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                        }
+                        if (sel.categoryId != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "明细",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 左右节点 + 丝绸贝塞尔流带画布
-            val canvasHeight = (nodes.size * 34).coerceIn(146, 220).dp
-            Row(
+            // 全宽丝绸贝塞尔流向画布（左源总收入柱 -> 双色渐变丝绸流带 -> 右侧去向色柱）
+            val canvasHeight = (nodes.size * 34).coerceIn(156, 216).dp
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(canvasHeight),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(canvasHeight)
+                    .pointerInput(nodes, flowBaseTotal, selectedNodeId) {
+                        detectTapGestures { offset ->
+                            val leftBarW = 12.dp.toPx()
+                            val rightBarW = 10.dp.toPx()
+                            val gapPx = 10.dp.toPx()
+                            val minSegH = 10.dp.toPx()
+                            val layout = computeSankeyLayout(
+                                nodes = nodes,
+                                flowBaseTotal = flowBaseTotal,
+                                heightPx = size.height.toFloat(),
+                                gapPx = gapPx,
+                                minSegH = minSegH
+                            )
+                            val x0 = leftBarW
+                            val x1 = (size.width.toFloat() - rightBarW).coerceAtLeast(x0 + 1f)
+                            val t = ((offset.x - x0) / (x1 - x0)).coerceIn(0f, 1f)
+                            val smooth = t * t * (3f - 2f * t)
+                            val tolerance = gapPx * 0.45f
+                            val hit = layout.segments.firstOrNull { seg ->
+                                val yTop = seg.ly0 + (seg.ry0 - seg.ly0) * smooth
+                                val yBot = seg.ly1 + (seg.ry1 - seg.ly1) * smooth
+                                offset.y in (yTop - tolerance)..(yBot + tolerance)
+                            }?.node
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedNodeId = if (hit == null || selectedNodeId == hit.id) null else hit.id
+                        }
+                    }
             ) {
-                // 流带与左/右色柱画布（绘制与点击命中共享同一布局算法并按 X 坐标沿贝塞尔插值判定）
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .pointerInput(nodes, flowBaseTotal, selectedNodeId) {
-                            detectTapGestures { offset ->
-                                val leftBarW = 10.dp.toPx()
-                                val rightBarW = 8.dp.toPx()
-                                val gapPx = 8.dp.toPx()
-                                val minSegH = 8.dp.toPx()
-                                val layout = computeSankeyLayout(
-                                    nodes = nodes,
-                                    flowBaseTotal = flowBaseTotal,
-                                    heightPx = size.height.toFloat(),
-                                    gapPx = gapPx,
-                                    minSegH = minSegH
-                                )
-                                val x0 = leftBarW
-                                val x1 = (size.width.toFloat() - rightBarW).coerceAtLeast(x0 + 1f)
-                                val t = ((offset.x - x0) / (x1 - x0)).coerceIn(0f, 1f)
-                                // 与三次贝塞尔中点控制点曲线一致的平滑插值系数
-                                val smooth = t * t * (3f - 2f * t)
-                                val tolerance = gapPx * 0.45f
-                                val hit = layout.segments.firstOrNull { seg ->
-                                    val yTop = seg.ly0 + (seg.ry0 - seg.ly0) * smooth
-                                    val yBot = seg.ly1 + (seg.ry1 - seg.ly1) * smooth
-                                    offset.y in (yTop - tolerance)..(yBot + tolerance)
-                                }?.node
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedNodeId = if (hit == null || selectedNodeId == hit.id) null else hit.id
-                            }
-                        }
-                ) {
-                    val leftBarW = 10.dp.toPx()
-                    val rightBarW = 8.dp.toPx()
-                    val gapPx = 8.dp.toPx()
-                    val minSegH = 8.dp.toPx()
-                    val layout = computeSankeyLayout(
-                        nodes = nodes,
-                        flowBaseTotal = flowBaseTotal,
-                        heightPx = size.height,
-                        gapPx = gapPx,
-                        minSegH = minSegH
+                val leftBarW = 12.dp.toPx()
+                val rightBarW = 10.dp.toPx()
+                val gapPx = 10.dp.toPx()
+                val minSegH = 10.dp.toPx()
+                val layout = computeSankeyLayout(
+                    nodes = nodes,
+                    flowBaseTotal = flowBaseTotal,
+                    heightPx = size.height,
+                    gapPx = gapPx,
+                    minSegH = minSegH
+                )
+
+                val x0 = leftBarW + 2.dp.toPx()
+                val x1 = size.width - rightBarW - 2.dp.toPx()
+                val span = (x1 - x0).coerceAtLeast(1f)
+                val cx1 = x0 + span * 0.46f
+                val cx2 = x0 + span * 0.54f
+
+                // 1. 先绘制非选中丝绸流带，再绘制选中流带置于顶层
+                val orderedSegments = layout.segments.sortedBy { if (selectedNodeId == it.node.id) 1 else 0 }
+                orderedSegments.forEach { seg ->
+                    val node = seg.node
+                    val isSel = selectedNodeId == node.id
+                    val isDim = selectedNodeId != null && !isSel
+                    val leftAlpha = when {
+                        isSel -> 0.52f
+                        isDim -> 0.08f
+                        else -> 0.24f
+                    }
+                    val rightAlpha = when {
+                        isSel -> 0.68f
+                        isDim -> 0.11f
+                        else -> 0.36f
+                    }
+
+                    val ribbonPath = Path().apply {
+                        moveTo(x0, seg.ly0)
+                        cubicTo(cx1, seg.ly0, cx2, seg.ry0, x1, seg.ry0)
+                        lineTo(x1, seg.ry1)
+                        cubicTo(cx2, seg.ry1, cx1, seg.ly1, x0, seg.ly1)
+                        close()
+                    }
+                    drawPath(
+                        path = ribbonPath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                teaColors.income.copy(alpha = leftAlpha),
+                                node.color.copy(alpha = (leftAlpha + rightAlpha) * 0.5f),
+                                node.color.copy(alpha = rightAlpha)
+                            ),
+                            startX = x0,
+                            endX = x1
+                        )
                     )
 
-                    // 左侧总收入源色柱
-                    drawRoundRect(
-                        color = teaColors.income.copy(alpha = 0.88f),
-                        topLeft = Offset(0f, layout.leftStartY),
-                        size = Size(leftBarW, layout.leftTotalH),
-                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                    )
-
-                    val x0 = leftBarW
-                    val x1 = size.width - rightBarW
-                    val cx = (x0 + x1) / 2f
-
-                    layout.segments.forEach { seg ->
-                        val node = seg.node
-                        val isSel = selectedNodeId == node.id
-                        val isDim = selectedNodeId != null && !isSel
-                        val ribbonAlpha = when {
-                            isSel -> 0.58f
-                            isDim -> 0.11f
-                            else -> 0.30f
-                        }
-
-                        val path = Path().apply {
+                    // 选中流带叠加精致丝绸上下高光边
+                    if (isSel) {
+                        val topEdge = Path().apply {
                             moveTo(x0, seg.ly0)
-                            cubicTo(cx, seg.ly0, cx, seg.ry0, x1, seg.ry0)
-                            lineTo(x1, seg.ry1)
-                            cubicTo(cx, seg.ry1, cx, seg.ly1, x0, seg.ly1)
-                            close()
+                            cubicTo(cx1, seg.ly0, cx2, seg.ry0, x1, seg.ry0)
                         }
-                        drawPath(path = path, color = node.color.copy(alpha = ribbonAlpha))
-                        drawRoundRect(
-                            color = node.color.copy(alpha = if (isDim) 0.3f else 0.95f),
-                            topLeft = Offset(x1, seg.ry0),
-                            size = Size(rightBarW, seg.ry1 - seg.ry0),
-                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                        val botEdge = Path().apply {
+                            moveTo(x0, seg.ly1)
+                            cubicTo(cx1, seg.ly1, cx2, seg.ry1, x1, seg.ry1)
+                        }
+                        drawPath(
+                            path = topEdge,
+                            color = node.color.copy(alpha = 0.72f),
+                            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawPath(
+                            path = botEdge,
+                            color = node.color.copy(alpha = 0.50f),
+                            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.width(10.dp))
+                // 2. 左侧总收入源色柱（带柔润渐变与内高光）
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            teaColors.income.copy(alpha = 0.96f),
+                            teaColors.income.copy(alpha = 0.78f)
+                        ),
+                        startY = layout.leftStartY,
+                        endY = layout.leftStartY + layout.leftTotalH
+                    ),
+                    topLeft = Offset(0f, layout.leftStartY),
+                    size = Size(leftBarW, layout.leftTotalH),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.24f),
+                    topLeft = Offset(2.dp.toPx(), layout.leftStartY + 3.dp.toPx()),
+                    size = Size(2.2.dp.toPx(), (layout.leftTotalH - 6.dp.toPx()).coerceAtLeast(0f)),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
 
-                // 右侧可点分类标签列
-                Column(
-                    modifier = Modifier
-                        .width(114.dp)
-                        .fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    nodes.forEach { node ->
-                        val pct = (node.amountCents.toDouble() / periodIncomeCents.toDouble()) * 100.0
-                        val isSel = selectedNodeId == node.id
-                        val isDim = selectedNodeId != null && !isSel
-                        Row(
+                // 3. 右侧各去向色柱（选中时外晕高亮并微幅加厚）
+                layout.segments.forEach { seg ->
+                    val node = seg.node
+                    val isSel = selectedNodeId == node.id
+                    val isDim = selectedNodeId != null && !isSel
+                    val segH = (seg.ry1 - seg.ry0).coerceAtLeast(2f)
+                    val barW = if (isSel) rightBarW + 2.dp.toPx() else rightBarW
+                    val barX = size.width - barW
+
+                    if (isSel) {
+                        drawRoundRect(
+                            color = node.color.copy(alpha = 0.24f),
+                            topLeft = Offset(barX - 2.dp.toPx(), seg.ry0 - 2.dp.toPx()),
+                            size = Size(barW + 4.dp.toPx(), segH + 4.dp.toPx()),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
+                    }
+                    drawRoundRect(
+                        color = node.color.copy(alpha = if (isDim) 0.28f else 0.96f),
+                        topLeft = Offset(barX, seg.ry0),
+                        size = Size(barW, segH),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    )
+                }
+            }
+
+            // 底部居中色点分类图例（与环形展示风格一致，仅展示颜色与分类名，不展示具体比例）
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                nodes.forEach { node ->
+                    val isSel = selectedNodeId == node.id
+                    val isDim = selectedNodeId != null && !isSel
+                    Row(
+                        modifier = Modifier
+                            .alpha(if (isDim) 0.40f else 1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSel) node.color.copy(alpha = 0.14f)
+                                else Color.Transparent
+                            )
+                            .appleClickable(role = Role.RadioButton, pressedScale = 0.95f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedNodeId = if (isSel) null else node.id
+                            }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .alpha(if (isDim) 0.4f else 1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .appleClickable(role = Role.RadioButton, pressedScale = 0.96f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    selectedNodeId = if (isSel) null else node.id
-                                }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = node.label,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSel) node.color else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${String.format(Locale.getDefault(), "%.0f", pct)}%",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(node.color)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = node.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
