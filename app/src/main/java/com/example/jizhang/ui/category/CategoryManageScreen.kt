@@ -444,6 +444,10 @@ fun CategoryManageScreen(
     if (isAddingPrimary || addingParentId != null || editingCategory != null) {
         val target = editingCategory
         val isCreating = target == null
+        val effectiveParentId = target?.parentId ?: addingParentId
+        val dialogParentCategoryName = effectiveParentId?.let { pid ->
+            uiState.categoryTree.firstOrNull { it.primary.id == pid }?.primary?.name
+        }
         val defaultArtIcon = if (addingParentId != null) "art:breakfast" else "art:food"
         var name by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf(target?.name ?: "") }
         var autoFilledName by remember(target?.id, isAddingPrimary, addingParentId) { mutableStateOf<String?>(null) }
@@ -502,6 +506,7 @@ fun CategoryManageScreen(
                             ) {
                                 CategoryAvatar(
                                     categoryName = name,
+                                    parentCategoryName = dialogParentCategoryName,
                                     fallbackEmoji = icon,
                                     colorArgb = colorArgb,
                                     size = 52.dp
@@ -568,7 +573,11 @@ fun CategoryManageScreen(
                         }
                     }
                 },
-                selectedIcon = icon
+                selectedIcon = CuteIconCatalog.resolveCategoryIcon(
+                    iconField = icon,
+                    categoryName = name,
+                    parentCategoryName = dialogParentCategoryName
+                ).key
             )
         }
 

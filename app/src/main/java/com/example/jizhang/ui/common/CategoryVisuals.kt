@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,8 +40,8 @@ data class CuteIconEntry(
 
 /**
  * 统一可爱图标注册中心（单一事实来源）：
- * - 图标选择器、分类编辑预览、首页流水、记一笔网格、分类管理、搜索、统计、预算、账本管理全部共用同一套映射；
- * - 100% 兼容历史数据库中存的 Emoji（优先认 "art:<key>"，否则按预置/日常语境名精准匹配可爱图标，最后平滑回退到用户自选 Emoji）。
+ * - 图标选择器、分类编辑预览、首页流水、记一笔网格、分类管理、搜索、统计、预算、账本管理全部共用同一套 3D 图标映射；
+ * - 兼容历史数据库中残留的 Emoji（优先认 "art:<key>"，否则按分类/账本语境名匹配对应 3D 图标，兜底使用默认 3D 图标）。
  */
 object CuteIconCatalog {
     const val KEY_PREFIX = "art:"
@@ -214,10 +213,13 @@ object CuteIconCatalog {
     )
 
     val groups: List<String> = listOf(
-        "全部", "AI / VPS", "饮食", "出行", "购物", "居家", "医疗", "娱乐", "社交", "学习", "宠育车", "收入账本", "Emoji"
+        "全部", "AI / VPS", "饮食", "出行", "购物", "居家", "医疗", "娱乐", "社交", "学习", "宠育车", "收入账本"
     )
 
     private val byKey: Map<String, CuteIconEntry> = allEntries.associateBy { it.key }
+    private val defaultPrimaryEntry: CuteIconEntry = requireNotNull(byKey["art:other"])
+    private val defaultSubEntry: CuteIconEntry = requireNotNull(byKey["art:misc"])
+    private val defaultLedgerEntry: CuteIconEntry = requireNotNull(byKey["art:ledger_daily"])
 
     fun findByKey(iconKey: String?): CuteIconEntry? {
         if (iconKey.isNullOrBlank()) return null
@@ -226,43 +228,19 @@ object CuteIconCatalog {
 
     fun isCustomKey(icon: String?): Boolean = icon?.startsWith(KEY_PREFIX) == true
 
-    private val legacyPresetEmojis: Set<String> = setOf(
-        // 旧版预置一级与二级默认 Emoji（去掉 \uFE0F 变体选择符以统一匹配）
-        "🍜", "🍚", "🥐", "🍱", "🍲", "☕", "🧃", "🥦", "🍺", "🍎", "🍓", "🍰", "🍔", "🥛", "🍪", "🍿", "🥤", "🧋", "🍦", "🍩",
-        "🚗", "🚕", "🚌", "🚇", "🚄", "✈", "🚲", "🛵", "⛽", "🅿", "🛣", "🚢", "🚙",
-        "🛒", "🛍", "🧴", "👔", "👗", "📱", "💻", "📺", "🛋", "💄", "👟", "⌚", "💐", "🌸", "🌻",
-        "🏠", "🏡", "🔑", "🏦", "🏢", "⚡", "💧", "🔥", "📶", "🧹", "🛏", "🚪", "🪴", "🚿", "🛁", "🫧", "🧺", "🧼", "📞", "☎", "🏨",
-        "💊", "🩺", "📋", "🦷", "🏥", "🛡", "🩹", "💉", "🧬", "🧪", "🩻",
-        "🎮", "🎬", "🎟", "🏖", "🏋", "🎵", "🎧", "📷", "⚽", "🏸", "🎨", "🎪", "🗺", "🧳", "🏝", "⛱",
-        "🎁", "🧧", "🍻", "💌", "🎉", "🎈", "🎂", "💍", "🤝", "🎀", "❤", "🩷", "🤲", "🏮", "🔮",
-        "📚", "📖", "🎓", "📜", "✏", "📐", "💼", "📝", "📊", "📁", "🗂",
-        "🐾", "🐱", "🐶", "🥫", "✂", "👶", "🍼", "🧸", "👕", "🧩", "🚼",
-        "🔧", "🛢", "📑", "🎫", "📦", "🏷", "💰", "💵", "💸", "💳", "📈", "🏆", "⏱", "🧾", "🔄", "🏧", "🪙", "💎", "🔒",
-        "🔨", "🍽", "👑", "🏅", "🐷", "👛", "🪞",
-        "📅", "📆", "🗓", "📓", "📔", "📒", "🌺", "🌷", "🌹", "💅", "🌼", "🌟", "⭐", "💛", "🤑", "🌞",
-        "💕", "💖", "🙏", "🍀", "🌿", "🍃", "🚑", "🎐", "🎎"
-    )
-
-    private fun normalizeEmoji(raw: String): String = raw.trim().replace("\uFE0F", "")
-
     /**
-     * 根据数据库存储的 icon 字段与分类语境名，解析最终应展示的可爱图标。
+     * 根据数据库存储的 icon 字段与分类语境名，解析最终应展示的 3D 可爱图标。
      * 规则：
-     * 1. 若 icon 本身就是 "art:..."，绝对优先（确保用户在选择器里选的图标100%生效且与选择器完全一致）；
-     * 2. 若 icon 为空或旧版预置默认 Emoji，按分类名与父分类名自动匹配贴合语境的可爱图标（无缝升级历史库）；
-     * 3. 若用户从 Emoji 标签页明确自选了其他 Emoji，返回 null 并尊重用户选择，确保与图标选择器完全一致。
+     * 1. 若 icon 本身就是 "art:..."，绝对优先（确保用户在选择器里选的图标 100% 生效且与选择器完全一致）；
+     * 2. 否则（含历史库残留 Emoji 或空值），按分类名与父分类名自动匹配贴合语境的 3D 图标；
+     * 3. 仍未命中时兜底返回默认 3D 图标（一级用 art:other，二级用 art:misc），全站不再渲染 Emoji 图标。
      */
     fun resolveCategoryIcon(
         iconField: String?,
         categoryName: String,
         parentCategoryName: String? = null
-    ): CuteIconEntry? {
+    ): CuteIconEntry {
         findByKey(iconField)?.let { return it }
-
-        val raw = normalizeEmoji(iconField.orEmpty())
-        if (raw.isNotEmpty() && raw !in legacyPresetEmojis) {
-            return null
-        }
 
         val name = categoryName.trim()
         val isPrimary = parentCategoryName == null
@@ -279,15 +257,11 @@ object CuteIconCatalog {
             name == "保险" && parentCategoryName == "汽车" -> "art:insurance"
             else -> exactNameToKey[name] ?: matchByKeyword(name)
         }
-        return key?.let { byKey[it] }
+        return key?.let { byKey[it] } ?: if (isPrimary) defaultPrimaryEntry else defaultSubEntry
     }
 
-    fun resolveLedgerIcon(iconField: String?, ledgerName: String?): CuteIconEntry? {
+    fun resolveLedgerIcon(iconField: String?, ledgerName: String?): CuteIconEntry {
         findByKey(iconField)?.let { return it }
-        val raw = normalizeEmoji(iconField.orEmpty())
-        if (raw.isNotEmpty() && raw !in legacyPresetEmojis) {
-            return null
-        }
         val name = ledgerName?.trim().orEmpty()
         val key = when {
             name == "日常" || name.contains("日常") -> "art:ledger_daily"
@@ -295,7 +269,7 @@ object CuteIconCatalog {
             name == "旅行" || name.contains("旅行") || name.contains("旅游") -> "art:ledger_travel"
             else -> null
         }
-        return key?.let { byKey[it] }
+        return key?.let { byKey[it] } ?: defaultLedgerEntry
     }
 
     private val exactNameToKey: Map<String, String> = mapOf(
@@ -600,7 +574,7 @@ fun CuteIconBadge(
 fun CategoryAvatar(
     categoryName: String,
     fallbackEmoji: String,
-    colorArgb: Int,
+    @Suppress("UNUSED_PARAMETER") colorArgb: Int,
     modifier: Modifier = Modifier,
     parentCategoryName: String? = null,
     size: Dp = 40.dp
@@ -610,23 +584,7 @@ fun CategoryAvatar(
         categoryName = categoryName,
         parentCategoryName = parentCategoryName
     )
-    if (resolved != null) {
-        CuteIconBadge(entry = resolved, modifier = modifier, size = size)
-    } else {
-        val displayEmoji = if (CuteIconCatalog.isCustomKey(fallbackEmoji)) "📦" else fallbackEmoji
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(Color(colorArgb).copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = displayEmoji,
-                fontSize = (size.value * 0.48f).sp
-            )
-        }
-    }
+    CuteIconBadge(entry = resolved, modifier = modifier, size = size)
 }
 
 /**
@@ -645,21 +603,12 @@ fun CategoryInlineIcon(
         categoryName = categoryName,
         parentCategoryName = parentCategoryName
     )
-    if (resolved != null) {
-        Image(
-            painter = painterResource(id = resolved.resId),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier.size(size)
-        )
-    } else {
-        val displayEmoji = if (CuteIconCatalog.isCustomKey(fallbackEmoji)) "📦" else fallbackEmoji
-        Text(
-            text = displayEmoji,
-            fontSize = (size.value * 0.78f).sp,
-            modifier = modifier
-        )
-    }
+    Image(
+        painter = painterResource(id = resolved.resId),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
 }
 
 /**
@@ -669,7 +618,7 @@ fun CategoryInlineIcon(
 fun LedgerAvatar(
     ledgerName: String,
     fallbackEmoji: String,
-    colorArgb: Int,
+    @Suppress("UNUSED_PARAMETER") colorArgb: Int,
     modifier: Modifier = Modifier,
     size: Dp = 42.dp
 ) {
@@ -677,20 +626,7 @@ fun LedgerAvatar(
         iconField = fallbackEmoji,
         ledgerName = ledgerName
     )
-    if (resolved != null) {
-        CuteIconBadge(entry = resolved, modifier = modifier, size = size)
-    } else {
-        val displayEmoji = if (CuteIconCatalog.isCustomKey(fallbackEmoji)) "📖" else fallbackEmoji
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(Color(colorArgb).copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(text = displayEmoji, fontSize = (size.value * 0.50f).sp)
-        }
-    }
+    CuteIconBadge(entry = resolved, modifier = modifier, size = size)
 }
 
 /**
@@ -707,21 +643,12 @@ fun LedgerInlineIcon(
         iconField = fallbackEmoji,
         ledgerName = ledgerName
     )
-    if (resolved != null) {
-        Image(
-            painter = painterResource(id = resolved.resId),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier.size(size)
-        )
-    } else {
-        val displayEmoji = if (CuteIconCatalog.isCustomKey(fallbackEmoji)) "📖" else fallbackEmoji
-        Text(
-            text = displayEmoji,
-            fontSize = (size.value * 0.80f).sp,
-            modifier = modifier
-        )
-    }
+    Image(
+        painter = painterResource(id = resolved.resId),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
 }
 
 /**

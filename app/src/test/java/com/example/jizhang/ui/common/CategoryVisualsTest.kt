@@ -2,8 +2,7 @@ package com.example.jizhang.ui.common
 
 import com.example.jizhang.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class CategoryVisualsTest {
@@ -33,8 +32,7 @@ class CategoryVisualsTest {
                 categoryName = name,
                 parentCategoryName = null
             )
-            assertNotNull("Expected icon for primary '$name'", resolved)
-            assertEquals("Mismatch for primary '$name'", expectedKey, resolved!!.key)
+            assertEquals("Mismatch for primary '$name'", expectedKey, resolved.key)
         }
     }
 
@@ -114,13 +112,12 @@ class CategoryVisualsTest {
                 categoryName = name,
                 parentCategoryName = parent
             )
-            assertNotNull("Expected icon for '$parent -> $name'", resolved)
-            assertEquals("Mismatch for '$parent -> $name'", expectedKey, resolved!!.key)
+            assertEquals("Mismatch for '$parent -> $name'", expectedKey, resolved.key)
         }
     }
 
     @Test
-    fun newIconsHaveDistinctDrawableResourcesAndCustomEmojiIsStillRespected() {
+    fun newIconsHaveDistinctDrawableResourcesAndLegacyEmojisAlwaysUpgradeTo3dIcons() {
         assertEquals(R.drawable.ic_art_daily, CuteIconCatalog.findByKey("art:daily")?.resId)
         assertEquals(R.drawable.ic_art_beauty, CuteIconCatalog.findByKey("art:beauty_primary")?.resId)
         assertEquals(R.drawable.ic_art_membership, CuteIconCatalog.findByKey("art:membership_primary")?.resId)
@@ -136,7 +133,11 @@ class CategoryVisualsTest {
         assertEquals(R.drawable.ic_durable_phone, CuteIconCatalog.findByKey("art:telecom")?.resId)
         assertEquals(R.drawable.ic_art_ledger_travel, CuteIconCatalog.findByKey("art:travel_primary")?.resId)
 
-        // Explicit non-legacy custom emoji chosen by user stays respected
-        assertNull(CuteIconCatalog.resolveCategoryIcon("🚀", "餐饮", null))
+        // Emoji tab is removed; any legacy emoji resolves to a 3D clay icon or default fallback
+        assertFalse("Emoji" in CuteIconCatalog.groups)
+        assertEquals("art:food", CuteIconCatalog.resolveCategoryIcon("🚀", "餐饮", null).key)
+        assertEquals("art:other", CuteIconCatalog.resolveCategoryIcon("🚀", "未知一级", null).key)
+        assertEquals("art:misc", CuteIconCatalog.resolveCategoryIcon("🚀", "未知二级", "餐饮").key)
+        assertEquals("art:ledger_daily", CuteIconCatalog.resolveLedgerIcon("🚀", "自定义账本").key)
     }
 }

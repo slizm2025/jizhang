@@ -60,6 +60,7 @@ import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.ColorPickerDialog
+import com.example.jizhang.ui.common.CuteIconCatalog
 import com.example.jizhang.ui.common.EmojiPickerDialog
 import com.example.jizhang.ui.common.LedgerAvatar
 import com.example.jizhang.ui.common.appleClickable
@@ -275,7 +276,7 @@ fun LedgerManageScreen(
             EmojiPickerDialog(
                 onDismissRequest = { showEmojiPicker = false },
                 onEmojiSelected = { icon = it },
-                selectedIcon = icon
+                selectedIcon = CuteIconCatalog.resolveLedgerIcon(icon, name).key
             )
         }
 

@@ -3,7 +3,6 @@ package com.example.jizhang.ui.common
 import com.example.jizhang.data.preset.PresetCategories
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,7 +27,7 @@ class CuteIconCatalogTest {
         for (ledger in PresetCategories.getDefaultLedgers()) {
             val entry = CuteIconCatalog.findByKey(ledger.icon)
             assertNotNull("Ledger ${ledger.name} icon ${ledger.icon} missing in catalog", entry)
-            assertEquals(ledger.icon, CuteIconCatalog.resolveLedgerIcon(ledger.icon, ledger.name)?.key)
+            assertEquals(ledger.icon, CuteIconCatalog.resolveLedgerIcon(ledger.icon, ledger.name).key)
         }
 
         val allPresets = PresetCategories.presetExpenseCategories + PresetCategories.presetIncomeCategories
@@ -37,7 +36,7 @@ class CuteIconCatalogTest {
             assertNotNull("Primary ${primary.name} icon ${primary.icon} missing in catalog", primaryEntry)
             assertEquals(
                 primary.icon,
-                CuteIconCatalog.resolveCategoryIcon(primary.icon, primary.name)?.key
+                CuteIconCatalog.resolveCategoryIcon(primary.icon, primary.name).key
             )
 
             for (sub in primary.subCategories) {
@@ -45,7 +44,7 @@ class CuteIconCatalogTest {
                 assertNotNull("Sub ${primary.name}/${sub.name} icon ${sub.icon} missing in catalog", subEntry)
                 assertEquals(
                     sub.icon,
-                    CuteIconCatalog.resolveCategoryIcon(sub.icon, sub.name, primary.name)?.key
+                    CuteIconCatalog.resolveCategoryIcon(sub.icon, sub.name, primary.name).key
                 )
             }
         }
@@ -59,14 +58,14 @@ class CuteIconCatalogTest {
             categoryName = "早餐",
             parentCategoryName = "餐饮"
         )
-        assertEquals("art:coffee_tea", resolved?.key)
+        assertEquals("art:coffee_tea", resolved.key)
 
         // 用户给自定义账本显式选了旅行账本图标
         val ledgerResolved = CuteIconCatalog.resolveLedgerIcon(
             iconField = "art:ledger_travel",
             ledgerName = "日常"
         )
-        assertEquals("art:ledger_travel", ledgerResolved?.key)
+        assertEquals("art:ledger_travel", ledgerResolved.key)
     }
 
     @Test
@@ -74,48 +73,54 @@ class CuteIconCatalogTest {
         // 历史数据库中二级分类统一存父级 Emoji，如 "🍜"
         assertEquals(
             "art:breakfast",
-            CuteIconCatalog.resolveCategoryIcon("🍜", "早餐", "餐饮")?.key
+            CuteIconCatalog.resolveCategoryIcon("🍜", "早餐", "餐饮").key
         )
         assertEquals(
             "art:pet_med",
-            CuteIconCatalog.resolveCategoryIcon("🐾", "医疗", "宠物")?.key
+            CuteIconCatalog.resolveCategoryIcon("🐾", "医疗", "宠物").key
         )
         assertEquals(
             "art:medical",
-            CuteIconCatalog.resolveCategoryIcon("🏥", "医疗", null)?.key
+            CuteIconCatalog.resolveCategoryIcon("🏥", "医疗", null).key
         )
         assertEquals(
             "art:coffee_tea",
-            CuteIconCatalog.resolveCategoryIcon("🍜", "瑞幸拿铁", "餐饮")?.key
+            CuteIconCatalog.resolveCategoryIcon("🍜", "瑞幸拿铁", "餐饮").key
         )
         // 兼容真机旧库里的 🛒 / 💊 / 🔧 预置 Emoji
         assertEquals(
             "art:shopping",
-            CuteIconCatalog.resolveCategoryIcon("🛒", "购物", null)?.key
+            CuteIconCatalog.resolveCategoryIcon("🛒", "购物", null).key
         )
         assertEquals(
             "art:clothes",
-            CuteIconCatalog.resolveCategoryIcon("🛒", "服饰", "购物")?.key
+            CuteIconCatalog.resolveCategoryIcon("🛒", "服饰", "购物").key
         )
         assertEquals(
             "art:clinic",
-            CuteIconCatalog.resolveCategoryIcon("💊", "门诊", "医疗")?.key
+            CuteIconCatalog.resolveCategoryIcon("💊", "门诊", "医疗").key
         )
         assertEquals(
             "art:car_maint",
-            CuteIconCatalog.resolveCategoryIcon("🔧", "保养", "汽车")?.key
+            CuteIconCatalog.resolveCategoryIcon("🔧", "保养", "汽车").key
         )
         assertEquals(
             "art:ledger_daily",
-            CuteIconCatalog.resolveLedgerIcon("📖", "日常")?.key
+            CuteIconCatalog.resolveLedgerIcon("📖", "日常").key
         )
 
-        // 用户从 Emoji 标签页显式自选的系统 Emoji，无论分类名如何，均应尊重用户选择（返回 null 渲染原 Emoji）
-        assertNull(
-            CuteIconCatalog.resolveCategoryIcon("🥑", "早餐", "餐饮")
+        // 已去除旧版 Emoji 图标：任意旧 Emoji 均自动升级为对应 3D 图标或默认兜底 3D 图标
+        assertEquals(
+            "art:breakfast",
+            CuteIconCatalog.resolveCategoryIcon("🥑", "早餐", "餐饮").key
         )
-        assertNull(
-            CuteIconCatalog.resolveCategoryIcon("🌟", "我的神秘愿望", "其他")
+        assertEquals(
+            "art:misc",
+            CuteIconCatalog.resolveCategoryIcon("🌟", "我的神秘愿望", "其他").key
+        )
+        assertEquals(
+            "art:other",
+            CuteIconCatalog.resolveCategoryIcon("🌟", "我的神秘愿望", null).key
         )
     }
 }
