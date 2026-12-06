@@ -3,6 +3,7 @@ package com.example.jizhang.ui.recurring
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
@@ -12,6 +13,7 @@ import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.recurring.RecurringBillController
 import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.recurring.RecurringSummary
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.di.ServiceLocator
@@ -60,7 +62,10 @@ data class RecurringUiState(
     val filterType: RecurringFilterType = RecurringFilterType.ALL,
     val ledgers: List<LedgerEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
-    val defaultLedgerId: Long = 0L
+    val defaultLedgerId: Long = 0L,
+    val accountModeEnabled: Boolean = false,
+    val accounts: List<AccountEntity> = emptyList(),
+    val defaultAccountId: Long? = null
 ) {
     val filteredItems: List<RecurringBillDisplayItem>
         get() = when (filterType) {
@@ -83,7 +88,8 @@ class RecurringViewModel(
     private val controller: RecurringBillController = ServiceLocator.recurringController,
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
 ) : ViewModel() {
 
     private val _filterType = MutableStateFlow(RecurringFilterType.ALL)
@@ -109,13 +115,20 @@ class RecurringViewModel(
 
     private fun observeData() {
         viewModelScope.launch {
+            val accountMetaFlow = combine(
+                userPreferences.accountModeEnabled,
+                accountRepo.activeAccounts,
+                userPreferences.lastUsedAccountId
+            ) { enabled, accounts, lastUsed ->
+                Triple(enabled, accounts, lastUsed)
+            }
             combine(
                 combine(controller.bills, controller.monthlyPaid(LocalDate.now(DateRange.zoneId)), ::Pair),
                 categoryRepo.allCategories,
                 ledgerRepo.activeLedgers,
-                userPreferences.currentLedgerId,
-                _filterType
-            ) { (bills, paid), categories, ledgers, savedLedgerId, filterType ->
+                combine(userPreferences.currentLedgerId, _filterType, ::Pair),
+                accountMetaFlow
+            ) { (bills, paid), categories, ledgers, (savedLedgerId, filterType), (accountModeEnabled, accounts, lastUsedAccountId) ->
                 val today = LocalDate.now(DateRange.zoneId)
                 val todayEpoch = today.toEpochDay()
                 val categoryMap = categories.associateBy { it.id }
@@ -123,6 +136,12 @@ class RecurringViewModel(
                 val sorted = RecurringScheduleCalculator.sortBillsForDisplay(bills, todayEpoch)
                 val summary = RecurringScheduleCalculator.calculateSummary(bills, today, paid)
                 val defaultLedgerId = LedgerSelection.forNewRecord(savedLedgerId, ledgers)
+                val defaultAccountId = if (!accountModeEnabled) {
+                    null
+                } else {
+                    lastUsedAccountId?.takeIf { id -> accounts.any { it.id == id } }
+                        ?: accounts.firstOrNull()?.id
+                }
 
                 val displayItems = sorted.map { bill ->
                     val cat = categoryMap[bill.categoryId]
@@ -175,7 +194,10 @@ class RecurringViewModel(
                     filterType = filterType,
                     ledgers = ledgers,
                     categories = categories.filter { !it.hidden },
-                    defaultLedgerId = defaultLedgerId
+                    defaultLedgerId = defaultLedgerId,
+                    accountModeEnabled = accountModeEnabled,
+                    accounts = accounts,
+                    defaultAccountId = defaultAccountId
                 )
             }.collect { state ->
                 _uiState.value = state

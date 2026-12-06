@@ -14,6 +14,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.jizhang.di.ServiceLocator
+import com.example.jizhang.ui.account.AccountDetailScreen
+import com.example.jizhang.ui.account.AccountListScreen
 import com.example.jizhang.ui.budget.BudgetScreen
 import com.example.jizhang.ui.category.CategoryManageScreen
 import com.example.jizhang.ui.common.ApplePageTransitions
@@ -124,6 +126,9 @@ fun AppNav(
                 },
                 onNavigateToRecurring = {
                     navController.navigate(Screen.RecurringBills.route)
+                },
+                onNavigateToAccounts = {
+                    navController.navigate(Screen.Accounts.route)
                 }
             )
         }
@@ -137,6 +142,10 @@ fun AppNav(
                     defaultValue = -1L
                 },
                 navArgument("epochDay") {
+                    type = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("accountId") {
                     type = NavType.LongType
                     defaultValue = -1L
                 }
@@ -156,9 +165,11 @@ fun AppNav(
         ) { backStackEntry ->
             val recordId = backStackEntry.arguments?.getLong("recordId")?.takeIf { it > 0 }
             val epochDay = backStackEntry.arguments?.getLong("epochDay")?.takeIf { it > 0 }
+            val accountId = backStackEntry.arguments?.getLong("accountId")?.takeIf { it > 0 }
             AddRecordScreen(
                 recordId = recordId,
                 initialEpochDay = epochDay,
+                initialAccountId = accountId,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -180,6 +191,46 @@ fun AppNav(
                             keyword = keyword
                         )
                     )
+                },
+                onNavigateToAccountSearch = { accountId, type, from, to, ledgerId ->
+                    navController.navigate(
+                        Screen.Search.createRoute(
+                            categoryId = -1L,
+                            type = type,
+                            from = from,
+                            to = to,
+                            ledgerId = ledgerId,
+                            accountId = accountId
+                        )
+                    )
+                }
+            )
+        }
+
+        composable(Screen.Accounts.route) {
+            AccountListScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAccountDetail = { accountId ->
+                    navController.navigate(Screen.AccountDetail.createRoute(accountId))
+                }
+            )
+        }
+
+        composable(
+            route = Screen.AccountDetail.route,
+            arguments = listOf(
+                navArgument("accountId") { type = NavType.LongType }
+            )
+        ) { backStackEntry ->
+            val accountId = backStackEntry.arguments?.getLong("accountId") ?: 0L
+            AccountDetailScreen(
+                accountId = accountId,
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToAddRecord = { preselectedAccountId ->
+                    navController.navigate(Screen.AddRecord.createRoute(accountId = preselectedAccountId))
+                },
+                onNavigateToEditRecord = { recordId ->
+                    navController.navigate(Screen.AddRecord.createRoute(recordId = recordId))
                 }
             )
         }
@@ -210,11 +261,14 @@ fun AppNav(
                 navArgument("from") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("to") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("ledgerId") { type = NavType.LongType; defaultValue = -1L },
-                navArgument("keyword") { type = NavType.StringType; defaultValue = "" }
+                navArgument("keyword") { type = NavType.StringType; defaultValue = "" },
+                navArgument("accountId") { type = NavType.LongType; defaultValue = Screen.Search.ACCOUNT_FILTER_NONE }
             )
         ) { entry ->
             val rawKeyword = entry.arguments?.getString("keyword").orEmpty()
             val decodedKeyword = rawKeyword.takeIf { it.isNotBlank() }
+            val rawAccountId = entry.arguments?.getLong("accountId") ?: Screen.Search.ACCOUNT_FILTER_NONE
+            val initialAccountId = rawAccountId.takeIf { it != Screen.Search.ACCOUNT_FILTER_NONE }
             SearchScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToEditRecord = { recordId -> navController.navigate(Screen.AddRecord.createRoute(recordId)) },
@@ -223,7 +277,8 @@ fun AppNav(
                 initialFrom = entry.arguments?.getLong("from")?.takeIf { it >= 0 },
                 initialTo = entry.arguments?.getLong("to")?.takeIf { it >= 0 },
                 initialLedgerId = entry.arguments?.getLong("ledgerId")?.takeIf { it >= 0 },
-                initialKeyword = decodedKeyword
+                initialKeyword = decodedKeyword,
+                initialAccountId = initialAccountId
             )
         }
 
@@ -232,6 +287,7 @@ fun AppNav(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToLedgerManage = { navController.navigate(Screen.LedgerManage.route) },
                 onNavigateToCategoryManage = { navController.navigate(Screen.CategoryManage.route) },
+                onNavigateToAccounts = { navController.navigate(Screen.Accounts.route) },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                 onNavigateToRecurring = { navController.navigate(Screen.RecurringBills.route) },
                 onNavigateToDurable = { navController.navigate(Screen.DurableItems.route) },

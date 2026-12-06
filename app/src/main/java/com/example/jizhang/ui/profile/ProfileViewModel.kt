@@ -3,9 +3,11 @@ package com.example.jizhang.ui.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.BudgetRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -47,7 +49,10 @@ data class ProfileUiState(
     val salaryDayInput: String = "10",
     val lastAutoRecordedYm: Int = 0,
     val salaryBreakdown: SalaryBreakdown = SalaryCalculator.calculate(UserProfile()),
-    val isSubmitting: Boolean = false
+    val isSubmitting: Boolean = false,
+    val accountModeEnabled: Boolean = false,
+    val accounts: List<AccountEntity> = emptyList(),
+    val defaultIncomeAccountId: Long? = null
 ) {
     val currentYmInt: Int get() = DateRange.currentYearMonthInt()
     val hasRecordedThisMonth: Boolean get() = lastAutoRecordedYm == currentYmInt
@@ -58,7 +63,8 @@ class ProfileViewModel(
     private val recordRepo: RecordRepo = ServiceLocator.recordRepo,
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
-    private val budgetRepo: BudgetRepo = ServiceLocator.budgetRepo
+    private val budgetRepo: BudgetRepo = ServiceLocator.budgetRepo,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -70,11 +76,15 @@ class ProfileViewModel(
     init {
         viewModelScope.launch {
             val saved = userPreferences.userProfile.first()
+            val accountModeEnabled = userPreferences.accountModeEnabled.first()
+            val accounts = accountRepo.activeAccounts.first()
             val effectiveMode = if (saved.mode == UserIdentityMode.UNSET) {
                 UserIdentityMode.STUDENT
             } else {
                 saved.mode
             }
+            val resolvedAccountId = saved.defaultIncomeAccountId?.takeIf { id -> accounts.any { it.id == id } }
+                ?: accounts.firstOrNull()?.id
             val initial = ProfileUiState(
                 mode = effectiveMode,
                 isFirstSetup = saved.mode == UserIdentityMode.UNSET,
@@ -90,7 +100,10 @@ class ProfileViewModel(
                 specialDeductionInput = formatYuanInput(saved.specialAdditionalDeductionCents),
                 otherDeductionInput = formatYuanInput(saved.otherDeductionCents),
                 salaryDayInput = saved.salaryDayOfMonth.toString(),
-                lastAutoRecordedYm = saved.lastAutoRecordedYm
+                lastAutoRecordedYm = saved.lastAutoRecordedYm,
+                accountModeEnabled = accountModeEnabled,
+                accounts = accounts,
+                defaultIncomeAccountId = resolvedAccountId
             )
             _uiState.value = initial.copy(
                 salaryBreakdown = SalaryCalculator.calculate(toProfile(initial))
@@ -119,6 +132,7 @@ class ProfileViewModel(
     }
     fun updateOtherDeduction(v: String) = updateState { it.copy(otherDeductionInput = v) }
     fun updateSalaryDay(v: String) = updateState { it.copy(salaryDayInput = v.filter(Char::isDigit).take(2)) }
+    fun selectIncomeAccount(accountId: Long?) = updateState { it.copy(defaultIncomeAccountId = accountId) }
 
     private fun updateState(transform: (ProfileUiState) -> ProfileUiState) {
         _uiState.update { current ->
@@ -194,6 +208,13 @@ class ProfileViewModel(
                 val ymLabel = DateRange.formatYearMonthDisplay(ym)
                 val ymInt = DateRange.currentYearMonthInt()
                 val incomeCategories = categoryRepo.getCategoriesByType(RecordType.INCOME).first()
+                val targetAccountId: Long? = if (state.accountModeEnabled) {
+                    val activeAccounts = accountRepo.activeAccounts.first()
+                    state.defaultIncomeAccountId?.takeIf { id -> activeAccounts.any { it.id == id } }
+                        ?: activeAccounts.firstOrNull()?.id
+                } else {
+                    null
+                }
 
                 if (profile.mode == UserIdentityMode.STUDENT) {
                     val amountCents = profile.monthlyAllowanceCents
@@ -211,7 +232,8 @@ class ProfileViewModel(
                         occurredAt = occurredAt,
                         note = "${ymLabel}固定生活费",
                         imagePath = null,
-                        tagIds = emptyList()
+                        tagIds = emptyList(),
+                        accountId = targetAccountId
                     )
                     val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
                     userPreferences.saveUserProfile(savedProfile)
@@ -247,7 +269,8 @@ class ProfileViewModel(
                         occurredAt = occurredAt,
                         note = note,
                         imagePath = null,
-                        tagIds = emptyList()
+                        tagIds = emptyList(),
+                        accountId = targetAccountId
                     )
                     val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
                     userPreferences.saveUserProfile(savedProfile)
@@ -315,7 +338,8 @@ class ProfileViewModel(
             specialAdditionalDeductionCents = Money.parseToCents(state.specialDeductionInput).coerceAtLeast(0L),
             otherDeductionCents = Money.parseToCents(state.otherDeductionInput).coerceAtLeast(0L),
             salaryDayOfMonth = state.salaryDayInput.toIntOrNull()?.coerceIn(1, 31) ?: 10,
-            lastAutoRecordedYm = state.lastAutoRecordedYm
+            lastAutoRecordedYm = state.lastAutoRecordedYm,
+            defaultIncomeAccountId = state.defaultIncomeAccountId
         )
     }
 

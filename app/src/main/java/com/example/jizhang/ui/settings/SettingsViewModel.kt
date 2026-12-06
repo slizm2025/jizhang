@@ -38,7 +38,10 @@ data class SettingsUiState(
     val pendingImportJson: String? = null,
     val snapshots: List<SnapshotItem> = emptyList(),
     val selectedSnapshotForRestore: SnapshotItem? = null,
-    val userProfile: UserProfile = UserProfile()
+    val userProfile: UserProfile = UserProfile(),
+    val accountModeEnabled: Boolean = false,
+    val activeAccountCount: Int = 0,
+    val totalAssetsCents: Long = 0L
 )
 
 class SettingsViewModel(
@@ -64,6 +67,31 @@ class SettingsViewModel(
             userPreferences.userProfile.collect { profile ->
                 _uiState.update { it.copy(userProfile = profile) }
             }
+        }
+        viewModelScope.launch {
+            userPreferences.accountModeEnabled.collect { enabled ->
+                _uiState.update { it.copy(accountModeEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            database.accountDao().getAllAccountsWithBalance().collect { list ->
+                val active = list.filter { !it.account.archived }
+                val total = active.filter { it.account.includeInTotal }.sumOf { it.balanceCents }
+                _uiState.update {
+                    it.copy(activeAccountCount = active.size, totalAssetsCents = total)
+                }
+            }
+        }
+    }
+
+    fun setAccountModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferences.setAccountModeEnabled(enabled)
+            ServiceLocator.notifyCloudDataChangedIfInitialized()
+            _message.emit(
+                if (enabled) "已开启账户模式，首页顶栏已显示资产入口"
+                else "已关闭账户模式（历史账户与转账数据已完整保留）"
+            )
         }
     }
 
@@ -157,7 +185,7 @@ class SettingsViewModel(
             }
             try {
                 _uiState.update { it.copy(isExporting = true) }
-                val csvContent = CsvExport.exportToCsv(database)
+                val csvContent = CsvExport.exportToCsv(database, userPreferences)
                 writeTextToUri(context, uri, csvContent)
                 refreshSnapshots(context)
                 _message.emit("CSV 已导出")

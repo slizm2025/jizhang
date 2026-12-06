@@ -3,11 +3,14 @@ package com.example.jizhang.ui.stats
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.dao.AccountSumRow
 import com.example.jizhang.data.db.dao.CategorySumRow
 import com.example.jizhang.data.db.dao.MonthSumRow
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.StatsRepo
 import com.example.jizhang.data.stats.BehaviorInsights
@@ -64,6 +67,10 @@ data class ComparisonData(
 
 data class StatsUiState(
     val currentLedgerId: Long? = null,
+    val currentAccountId: Long? = null,
+    val accountModeEnabled: Boolean = false,
+    val accounts: List<AccountEntity> = emptyList(),
+    val accountRanks: List<AccountSumRow> = emptyList(),
     val granularity: TimeGranularity = TimeGranularity.MONTH,
     val selectedDate: LocalDate = LocalDate.now(DateRange.zoneId),
     val selectedYearMonth: YearMonth = YearMonth.now(DateRange.zoneId),
@@ -88,7 +95,8 @@ data class StatsUiState(
 class StatsViewModel(
     private val statsRepo: StatsRepo = ServiceLocator.statsRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
 ) : ViewModel() {
 
     private val _granularity = MutableStateFlow(TimeGranularity.MONTH)
@@ -99,6 +107,7 @@ class StatsViewModel(
     private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
     val selectedType = _selectedType.asStateFlow()
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
+    private val _selectedAccountId = MutableStateFlow<Long?>(null)
     private val _latteThresholdCents = MutableStateFlow(3000L)
 
     private val _uiState = MutableStateFlow(StatsUiState())
@@ -140,22 +149,47 @@ class StatsViewModel(
                 TimeSelection(gran, date, ym, year)
             }
 
+            val accountScopeFlow = combine(
+                userPreferences.accountModeEnabled,
+                accountRepo.allAccounts,
+                _selectedAccountId
+            ) { enabled, accounts, accountId ->
+                val effectiveAccountId = if (enabled && accountId != null && accounts.any { it.id == accountId }) {
+                    accountId
+                } else {
+                    null
+                }
+                Triple(enabled, accounts.filter { !it.archived || it.id == effectiveAccountId }, effectiveAccountId)
+            }
+
             combine(
                 _selectedLedgerId,
                 timeFlow,
                 _selectedType,
-                ledgerRepo.activeLedgers
-            ) { ledgerId, time, type, ledgers ->
+                ledgerRepo.activeLedgers,
+                accountScopeFlow
+            ) { ledgerId, time, type, ledgers, (accountModeEnabled, accounts, effectiveAccountId) ->
                 val effectiveLedgerId = LedgerSelection.forOverview(ledgerId, ledgers)
-                Params(effectiveLedgerId, time.gran, time.date, time.ym, time.year, type, ledgers)
+                Params(
+                    ledgerId = effectiveLedgerId,
+                    accountId = effectiveAccountId,
+                    accountModeEnabled = accountModeEnabled,
+                    accounts = accounts,
+                    gran = time.gran,
+                    date = time.date,
+                    ym = time.ym,
+                    year = time.year,
+                    type = type,
+                    ledgers = ledgers
+                )
             }.flatMapLatest { p ->
                 val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.ym, p.year)
                 val (yoyFrom, yoyTo, yoyLabel) = calculateYoYRange(p.gran, p.date, p.ym, p.year)
 
                 val summariesFlow = combine(
-                    statsRepo.getSummaryByRange(from, to, p.ledgerId),
-                    statsRepo.getSummaryByRange(prevFrom, prevTo, p.ledgerId),
-                    statsRepo.getSummaryByRange(yoyFrom, yoyTo, p.ledgerId)
+                    statsRepo.getSummaryByRange(from, to, p.ledgerId, p.accountId),
+                    statsRepo.getSummaryByRange(prevFrom, prevTo, p.ledgerId, p.accountId),
+                    statsRepo.getSummaryByRange(yoyFrom, yoyTo, p.ledgerId, p.accountId)
                 ) { curSummary, prevSummary, yoySummary ->
                     PeriodSummaries(
                         curExpense = curSummary?.expenseCents ?: 0L,
@@ -169,7 +203,7 @@ class StatsViewModel(
                 val trendAndYearFlow = when (p.gran) {
                     TimeGranularity.MONTH -> {
                         val trendStart = p.ym.minusMonths(11).atDay(1).atStartOfDay(DateRange.zoneId).toInstant().toEpochMilli()
-                        statsRepo.sumByMonth(trendStart, to, p.ledgerId).map { rows ->
+                        statsRepo.sumByMonth(trendStart, to, p.ledgerId, p.accountId).map { rows ->
                             val byMonth = rows.associateBy { it.ym }
                             val months = (0 until 12).reversed().map { offset ->
                                 val month = p.ym.minusMonths(offset.toLong())
@@ -180,7 +214,7 @@ class StatsViewModel(
                         }
                     }
                     TimeGranularity.YEAR -> {
-                        statsRepo.sumByMonth(from, to, p.ledgerId).map { rows ->
+                        statsRepo.sumByMonth(from, to, p.ledgerId, p.accountId).map { rows ->
                             val byMonth = rows.associateBy { it.ym }
                             val monthRows = (1..12).map { m ->
                                 val key = "${p.year}${m.toString().padStart(2, '0')}"
@@ -206,7 +240,7 @@ class StatsViewModel(
                     val weekDays = DateRange.getWeekDays(p.date)
                     val dayFlows = weekDays.map { d ->
                         val (dStart, dEnd) = DateRange.getDayRange(d)
-                        statsRepo.getSummaryByRange(dStart, dEnd, p.ledgerId).map { summary ->
+                        statsRepo.getSummaryByRange(dStart, dEnd, p.ledgerId, p.accountId).map { summary ->
                             val label = when (d.dayOfWeek.value) {
                                 1 -> "一"
                                 2 -> "二"
@@ -230,13 +264,23 @@ class StatsViewModel(
                     MutableStateFlow(emptyList())
                 }
 
+                val accountRanksFlow = if (p.accountModeEnabled && p.accountId == null) {
+                    statsRepo.sumByAccount(p.type, from, to, p.ledgerId)
+                } else {
+                    MutableStateFlow(emptyList())
+                }
+
                 val coreStatsFlow = combine(
-                    statsRepo.sumByPrimaryCategory(p.type, from, to, p.ledgerId),
+                    combine(
+                        statsRepo.sumByPrimaryCategory(p.type, from, to, p.ledgerId, p.accountId),
+                        accountRanksFlow,
+                        ::Pair
+                    ),
                     trendAndYearFlow,
                     trendWeekDaysFlow,
                     summariesFlow,
-                    statsRepo.getTopExpenses(from, to, p.ledgerId, limit = 10)
-                ) { catRanks, (trendMonths, yearBreakdown), trendWeekDays, summaries, tops ->
+                    statsRepo.getTopExpenses(from, to, p.ledgerId, limit = 10, accountId = p.accountId)
+                ) { (catRanks, acctRanks), (trendMonths, yearBreakdown), trendWeekDays, summaries, tops ->
                     val total = catRanks.sumOf { it.totalCents }
                     val momPercent = if (summaries.prevExpense > 0) {
                         ((summaries.curExpense - summaries.prevExpense).toDouble() / summaries.prevExpense) * 100
@@ -244,6 +288,10 @@ class StatsViewModel(
 
                     StatsUiState(
                         currentLedgerId = p.ledgerId,
+                        currentAccountId = p.accountId,
+                        accountModeEnabled = p.accountModeEnabled,
+                        accounts = p.accounts,
+                        accountRanks = acctRanks,
                         granularity = p.gran,
                         selectedDate = p.date,
                         selectedYearMonth = p.ym,
@@ -280,7 +328,7 @@ class StatsViewModel(
                         0L
                     }
                     val insightsFlow = combine(
-                        statsRepo.getRecordsByRange(from, to, p.ledgerId),
+                        statsRepo.getRecordsByRange(from, to, p.ledgerId, p.accountId),
                         _latteThresholdCents
                     ) { periodRecords, latteThreshold ->
                         val insights = BehaviorInsightsCalculator.analyze(
@@ -304,6 +352,9 @@ class StatsViewModel(
 
     private data class Params(
         val ledgerId: Long?,
+        val accountId: Long?,
+        val accountModeEnabled: Boolean,
+        val accounts: List<AccountEntity>,
         val gran: TimeGranularity,
         val date: LocalDate,
         val ym: YearMonth,
@@ -446,6 +497,10 @@ class StatsViewModel(
 
     fun selectLatteThreshold(thresholdCents: Long) {
         _latteThresholdCents.value = thresholdCents
+    }
+
+    fun selectAccount(accountId: Long?) {
+        _selectedAccountId.value = accountId
     }
 
     private fun calculateYoYRange(

@@ -142,7 +142,7 @@ class DatabaseCompatibilityTest {
 
         // 2. 使用 Room 打开数据库，执行 MIGRATION_1_2, MIGRATION_2_3 升至 v3
         val appDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .build()
 
         // 3. 验证历史数据完整保留与 ID 关系
@@ -222,7 +222,7 @@ class DatabaseCompatibilityTest {
 
         // 2. 打开 v3
         val appDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .build()
 
         val budgets = appDb.budgetDao().getAllBudgets().first()
@@ -265,7 +265,7 @@ class DatabaseCompatibilityTest {
         }
 
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_3_4).build()
+            .addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5).build()
         try {
             val backup = JsonBackup.createBackupDto(upgraded, prefs)
             assertEquals(listOf(LedgerEntity(42, "家用", "A", -1, false, 3, 50),

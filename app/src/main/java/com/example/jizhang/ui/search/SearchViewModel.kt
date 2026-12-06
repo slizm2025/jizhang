@@ -2,11 +2,14 @@ package com.example.jizhang.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
@@ -52,6 +55,7 @@ data class SearchFilter(
     val from: Long? = null,
     val to: Long? = null,
     val ledgerId: Long? = null,
+    val accountId: Long? = null,       // null=全部账户, -1L=未关联账户, >0=指定账户
     val primaryCategoryId: Long? = null,
     val categoryId: Long? = null,
     val tagId: Long? = null,
@@ -77,6 +81,7 @@ data class SearchFilter(
         if (primaryCategoryId != null || categoryId != null) count++
         if (tagId != null) count++
         if (ledgerId != null) count++
+        if (accountId != null) count++
         if (SearchViewModel.parseAmountOrNull(minAmountStr) != null || SearchViewModel.parseAmountOrNull(maxAmountStr) != null) count++
         return count
     }
@@ -86,6 +91,8 @@ data class SearchUiState(
     val filter: SearchFilter = SearchFilter(),
     val completedQuery: SearchFilter? = null,
     val ledgers: List<LedgerEntity> = emptyList(),
+    val accounts: List<AccountEntity> = emptyList(),
+    val accountModeEnabled: Boolean = false,
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
     val results: List<RecordWithCategoryAndTags> = emptyList(),
@@ -103,7 +110,10 @@ class SearchViewModel(
     initialFrom: Long? = null,
     initialTo: Long? = null,
     initialLedgerId: Long? = null,
-    initialKeyword: String? = null
+    initialKeyword: String? = null,
+    initialAccountId: Long? = null,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo,
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(
@@ -114,6 +124,7 @@ class SearchViewModel(
             from = initialFrom,
             to = initialTo,
             ledgerId = initialLedgerId,
+            accountId = initialAccountId,
             datePreset = resolveDatePreset(initialFrom, initialTo)
         )
     )
@@ -130,10 +141,12 @@ class SearchViewModel(
             combine(
                 ledgerRepo.allLedgers,
                 categoryRepo.allActiveCategories,
-                recordRepo.allTags
-            ) { ledgers, cats, tags ->
-                Triple(ledgers, cats, tags)
-            }.collect { (ledgers, cats, tags) ->
+                recordRepo.allTags,
+                accountRepo.allAccounts,
+                userPreferences.accountModeEnabled
+            ) { ledgers, cats, tags, accounts, accountModeEnabled ->
+                MetadataBundle(ledgers, cats, tags, accounts, accountModeEnabled)
+            }.collect { (ledgers, cats, tags, accounts, accountModeEnabled) ->
                 // 若通过统计页传入了一级分类 id，自动归位到 primaryCategoryId，保证筛选区高亮与二级分类联动一致
                 val currentFilter = _filter.value
                 if (currentFilter.primaryCategoryId == null && currentFilter.categoryId != null) {
@@ -149,6 +162,8 @@ class SearchViewModel(
                 _uiState.update { state ->
                     state.copy(
                         ledgers = ledgers,
+                        accounts = accounts,
+                        accountModeEnabled = accountModeEnabled,
                         categories = cats,
                         tags = tags
                     )
@@ -183,7 +198,8 @@ class SearchViewModel(
                         maxAmount = maxCents,
                         from = f.from,
                         to = f.to,
-                        keyword = kw
+                        keyword = kw,
+                        accountId = f.accountId
                     ).map { list -> f to list }
                 }
 
@@ -227,6 +243,14 @@ class SearchViewModel(
         }
     }
 
+    private data class MetadataBundle(
+        val ledgers: List<LedgerEntity>,
+        val categories: List<CategoryEntity>,
+        val tags: List<TagEntity>,
+        val accounts: List<AccountEntity>,
+        val accountModeEnabled: Boolean
+    )
+
     private data class SearchResultSnapshot(
         val query: SearchFilter,
         val results: List<RecordWithCategoryAndTags>,
@@ -255,6 +279,10 @@ class SearchViewModel(
 
     fun updateLedgerId(id: Long?) {
         _filter.update { it.copy(ledgerId = id) }
+    }
+
+    fun updateAccountId(id: Long?) {
+        _filter.update { it.copy(accountId = id) }
     }
 
     fun updatePrimaryCategoryId(id: Long?) {

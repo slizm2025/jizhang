@@ -20,9 +20,25 @@ internal fun LazyListScope.recordCardItems(
     dividerIndent: Dp,
     row: @Composable (RecordWithCategoryAndTags) -> Unit
 ) {
-    itemsIndexed(records, key = { _, record -> record.id }, contentType = { _, _ -> "record" }) { index, record ->
+    timelineCardItems(
+        items = records,
+        key = { it.id },
+        contentType = "record",
+        dividerIndent = dividerIndent,
+        row = row
+    )
+}
+
+internal fun <T> LazyListScope.timelineCardItems(
+    items: List<T>,
+    key: (T) -> Any,
+    contentType: Any = "timeline_item",
+    dividerIndent: Dp,
+    row: @Composable (T) -> Unit
+) {
+    itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> contentType }) { index, item ->
         val first = index == 0
-        val last = index == records.lastIndex
+        val last = index == items.lastIndex
         val top = if (first) 20.dp else 0.dp
         val bottom = if (last) 20.dp else 0.dp
         val border = 0.75.dp
@@ -39,7 +55,7 @@ internal fun LazyListScope.recordCardItems(
                 .clip(RoundedCornerShape(innerTop, innerTop, innerBottom, innerBottom))
                 .background(MaterialTheme.colorScheme.surface)
         ) {
-            row(record)
+            row(item)
             if (!last) AppleListDivider(startIndent = dividerIndent)
         }
     }

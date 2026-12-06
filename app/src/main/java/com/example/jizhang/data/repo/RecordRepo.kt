@@ -33,7 +33,8 @@ class RecordRepo(
         categoryId: Long,
         occurredAt: Long,
         note: String,
-        automatic: Boolean
+        automatic: Boolean,
+        accountId: Long? = null
     ): RecordEntity = postOccurrenceWithStatus(
         bill = bill,
         due = due,
@@ -41,7 +42,8 @@ class RecordRepo(
         categoryId = categoryId,
         occurredAt = occurredAt,
         note = note,
-        automatic = automatic
+        automatic = automatic,
+        accountId = accountId
     ).record
 
     suspend fun postOccurrenceWithStatus(
@@ -51,7 +53,8 @@ class RecordRepo(
         categoryId: Long,
         occurredAt: Long,
         note: String,
-        automatic: Boolean
+        automatic: Boolean,
+        accountId: Long? = null
     ): PostOccurrenceResult = database.withTransaction {
         val key = "${bill.id}:$due"
         recordDao.getOccurrence(key)?.let { return@withTransaction PostOccurrenceResult(it, inserted = false) }
@@ -66,13 +69,17 @@ class RecordRepo(
             createdAt = now,
             updatedAt = now,
             recurringOccurrence = key,
-            recurringAuto = automatic
+            recurringAuto = automatic,
+            accountId = accountId
         )
         PostOccurrenceResult(record.copy(id = recordDao.insert(record)), inserted = true)
     }
 
-    fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?): Flow<List<RecordWithCategoryAndTags>> =
-        recordDao.getRecordsByRange(from, to, ledgerId)
+    fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<List<RecordWithCategoryAndTags>> =
+        recordDao.getRecordsByRange(from, to, ledgerId, accountId)
+
+    fun getRecordsByAccount(accountId: Long): Flow<List<RecordWithCategoryAndTags>> =
+        recordDao.getRecordsByAccount(accountId)
 
     suspend fun getRecordById(id: Long): RecordEntity? =
         recordDao.getRecordById(id)
@@ -91,7 +98,8 @@ class RecordRepo(
         occurredAt: Long,
         note: String,
         imagePath: String?,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        accountId: Long? = null
     ): Long = database.withTransaction {
         val now = System.currentTimeMillis()
         val record = RecordEntity(
@@ -103,7 +111,8 @@ class RecordRepo(
             note = note,
             imagePath = imagePath,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            accountId = accountId
         )
         val recordId = recordDao.insert(record)
         val distinctTagIds = tagIds.distinct()
@@ -123,9 +132,12 @@ class RecordRepo(
         occurredAt: Long,
         note: String,
         imagePath: String?,
-        tagIds: List<Long>
+        tagIds: List<Long>,
+        accountId: Long? = null,
+        preserveExistingAccount: Boolean = false
     ) = database.withTransaction {
         val existing = recordDao.getRecordById(recordId) ?: return@withTransaction
+        val resolvedAccountId = if (preserveExistingAccount) existing.accountId else accountId
         val updated = existing.copy(
             ledgerId = ledgerId,
             categoryId = categoryId,
@@ -134,6 +146,7 @@ class RecordRepo(
             occurredAt = occurredAt,
             note = note,
             imagePath = imagePath,
+            accountId = resolvedAccountId,
             updatedAt = System.currentTimeMillis()
         )
         recordDao.update(updated)
@@ -175,7 +188,8 @@ class RecordRepo(
         maxAmount: Long?,
         from: Long?,
         to: Long?,
-        keyword: String?
+        keyword: String?,
+        accountId: Long? = null
     ): Flow<List<RecordWithCategoryAndTags>> =
         recordDao.searchRecords(
             ledgerId = ledgerId,
@@ -186,7 +200,8 @@ class RecordRepo(
             maxAmount = maxAmount,
             from = from,
             to = to,
-            keyword = escapeLikeKeyword(keyword)
+            keyword = escapeLikeKeyword(keyword),
+            accountId = accountId
         )
 
     companion object {

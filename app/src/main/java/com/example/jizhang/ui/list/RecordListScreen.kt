@@ -77,10 +77,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.data.db.dao.TransferWithAccountNames
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.di.ServiceLocator
 import kotlinx.coroutines.launch
+import com.example.jizhang.ui.account.TransferDialog
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AnimatedAmountDisplay
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
@@ -92,6 +95,7 @@ import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.MoneyText
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.common.recordCardItems
+import com.example.jizhang.ui.common.timelineCardItems
 import com.example.jizhang.ui.theme.BudgetGreen
 import com.example.jizhang.ui.theme.BudgetRed
 import com.example.jizhang.ui.theme.BudgetYellow
@@ -115,6 +119,7 @@ fun RecordListScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToProfile: () -> Unit = {},
     onNavigateToRecurring: () -> Unit = {},
+    onNavigateToAccounts: () -> Unit = {},
     viewModel: ListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -125,6 +130,7 @@ fun RecordListScreen(
     var showMonthPicker by remember { mutableStateOf(false) }
     var showSortDropdown by remember { mutableStateOf(false) }
     var selectedRecordForAction by remember { mutableStateOf<RecordWithCategoryAndTags?>(null) }
+    var editingTransfer by remember { mutableStateOf<TransferWithAccountNames?>(null) }
 
     LaunchedEffect(autoNotice) {
         autoNotice?.let { msg ->
@@ -218,6 +224,13 @@ fun RecordListScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (uiState.accountModeEnabled) {
+                            HomeTopActionIcon(
+                                iconRes = R.drawable.ic_nav_accounts,
+                                contentDescription = "账户与资产",
+                                onClick = onNavigateToAccounts
+                            )
+                        }
                         HomeTopActionIcon(
                             iconRes = R.drawable.ic_nav_search,
                             contentDescription = "搜索",
@@ -667,6 +680,13 @@ fun RecordListScreen(
                 label = "RecordListTransition"
             ) { viewMode ->
                 val sortedRecords = uiState.sortedRecords
+                val useMixedTimeline = uiState.accountModeEnabled && uiState.currentLedgerId == null &&
+                    uiState.sortOrder == RecordSortOrder.TIME_DESC
+                val isListEmpty = if (useMixedTimeline) {
+                    uiState.mixedDayGroups.isEmpty()
+                } else {
+                    sortedRecords.isEmpty()
+                }
                 if (viewMode == ListViewMode.CALENDAR) {
                     val calendarSelection by viewModel.selectedCalendarDate.collectAsState()
                     CalendarBillView(
@@ -679,7 +699,7 @@ fun RecordListScreen(
                         onLongClickRecord = { record -> selectedRecordForAction = record },
                         onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }
                     )
-                } else if (sortedRecords.isEmpty()) {
+                } else if (isListEmpty) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -689,6 +709,72 @@ fun RecordListScreen(
                         EmptyLedgerIllustration(
                             title = "本月茶笺尚空"
                         )
+                    }
+                } else if (useMixedTimeline) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(bottom = 88.dp)
+                    ) {
+                        uiState.mixedDayGroups.forEach { dayGroup ->
+                            item(key = "header_${dayGroup.dateStr}") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${dayGroup.dateStr} ${dayGroup.dayOfWeekStr}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (dayGroup.totalExpenseCents > 0) {
+                                            Text(
+                                                text = "支 ¥${Money.formatCents(dayGroup.totalExpenseCents)}",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (dayGroup.totalIncomeCents > 0) {
+                                            Text(
+                                                text = "收 ¥${Money.formatCents(dayGroup.totalIncomeCents)}",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            timelineCardItems(
+                                items = dayGroup.entries,
+                                key = { it.stableKey },
+                                dividerIndent = 68.dp
+                            ) { entry ->
+                                when (entry) {
+                                    is HomeTimelineEntry.RecordEntry -> {
+                                        RecordRowItem(
+                                            record = entry.record,
+                                            showDatePrefix = false,
+                                            showAccountBadge = true,
+                                            onClick = { onNavigateToAddRecord(entry.record.id) },
+                                            onLongClick = { selectedRecordForAction = entry.record }
+                                        )
+                                    }
+                                    is HomeTimelineEntry.TransferEntry -> {
+                                        HomeTransferRowItem(
+                                            transfer = entry.transfer,
+                                            onClick = { editingTransfer = entry.transfer }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else if (uiState.sortOrder == RecordSortOrder.TIME_DESC) {
                     LazyColumn(
@@ -735,6 +821,7 @@ fun RecordListScreen(
                                 RecordRowItem(
                                     record = record,
                                     showDatePrefix = false,
+                                    showAccountBadge = uiState.accountModeEnabled,
                                     onClick = { onNavigateToAddRecord(record.id) },
                                     onLongClick = { selectedRecordForAction = record }
                                 )
@@ -753,6 +840,7 @@ fun RecordListScreen(
                             RecordRowItem(
                                 record = record,
                                 showDatePrefix = true,
+                                showAccountBadge = uiState.accountModeEnabled,
                                 onClick = { onNavigateToAddRecord(record.id) },
                                 onLongClick = { selectedRecordForAction = record }
                             )
@@ -866,6 +954,22 @@ fun RecordListScreen(
                         Text("取消")
                     }
                 }
+            }
+        )
+    }
+
+    editingTransfer?.let { tr ->
+        TransferDialog(
+            accounts = uiState.activeAccountsWithBalance,
+            editingTransfer = tr,
+            onDismiss = { editingTransfer = null },
+            onSave = { transferId, fromId, toId, amountCents, feeCents, occurredAt, note ->
+                viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note)
+                Toast.makeText(context, "已更新转账记录", Toast.LENGTH_SHORT).show()
+            },
+            onDelete = { id ->
+                viewModel.deleteTransfer(id)
+                Toast.makeText(context, "已删除转账记录", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -1078,6 +1182,7 @@ private fun IdentityProfileStrip(
 internal fun RecordRowItem(
     record: RecordWithCategoryAndTags,
     showDatePrefix: Boolean,
+    showAccountBadge: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1123,15 +1228,46 @@ internal fun RecordRowItem(
                     append(record.note)
                 }
             }
-            if (subtitle.isNotEmpty()) {
+            val showAccount = showAccountBadge && !record.accountName.isNullOrBlank()
+            if (subtitle.isNotEmpty() || showAccount) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showAccount) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AccountInlineIcon(
+                                icon = record.accountIcon,
+                                name = record.accountName,
+                                size = 12.dp
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = record.accountName.orEmpty(),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 
@@ -1142,6 +1278,68 @@ internal fun RecordRowItem(
             type = record.type,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun HomeTransferRowItem(
+    transfer: TransferWithAccountNames,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appleClickable(pressedScale = 0.99f, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFFECF6F0)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_account_transfer),
+                contentDescription = "转账",
+                modifier = Modifier.size(24.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${transfer.fromAccountName} → ${transfer.toAccountName}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val feeText = if (transfer.feeCents > 0L) "手续费 ¥${Money.formatCents(transfer.feeCents)}" else ""
+            val sub = listOf("转账", feeText, transfer.note).filter { it.isNotBlank() }.joinToString(" · ")
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = sub,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = "¥${Money.formatCents(transfer.amountCents)}",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

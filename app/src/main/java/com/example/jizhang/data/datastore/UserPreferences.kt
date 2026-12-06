@@ -36,6 +36,8 @@ class UserPreferences(private val context: Context) {
         val KEY_DURABLE_ITEMS_JSON = stringPreferencesKey("durable_items_json")
         val KEY_WEBDAV_CONFIG_JSON = stringPreferencesKey("webdav_config_json")
         val KEY_WEBDAV_SYNC_STATE_JSON = stringPreferencesKey("webdav_sync_state_json")
+        val KEY_ACCOUNT_MODE_ENABLED = booleanPreferencesKey("account_mode_enabled")
+        val KEY_LAST_USED_ACCOUNT_ID = longPreferencesKey("last_used_account_id")
 
         private val profileJson = Json {
             ignoreUnknownKeys = true
@@ -45,6 +47,14 @@ class UserPreferences(private val context: Context) {
 
     val currentLedgerId: Flow<Long?> = context.dataStore.data.map { prefs ->
         prefs[KEY_CURRENT_LEDGER_ID]
+    }.distinctUntilChanged()
+
+    val accountModeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_ACCOUNT_MODE_ENABLED] ?: false
+    }.distinctUntilChanged()
+
+    val lastUsedAccountId: Flow<Long?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_LAST_USED_ACCOUNT_ID]
     }.distinctUntilChanged()
 
     val lastBackupTime: Flow<Long> = context.dataStore.data.map { prefs ->
@@ -132,6 +142,22 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setAccountModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ACCOUNT_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setLastUsedAccountId(id: Long?) {
+        context.dataStore.edit { prefs ->
+            if (id == null) {
+                prefs.remove(KEY_LAST_USED_ACCOUNT_ID)
+            } else {
+                prefs[KEY_LAST_USED_ACCOUNT_ID] = id
+            }
+        }
+    }
+
     suspend fun setLastBackupTime(time: Long) {
         context.dataStore.edit { prefs ->
             prefs[KEY_LAST_BACKUP_TIME] = time
@@ -198,11 +224,17 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun restoreSettings(profile: UserProfile?, bills: List<RecurringBill>?, items: List<DurableItem>?) {
+    suspend fun restoreSettings(
+        profile: UserProfile?,
+        bills: List<RecurringBill>?,
+        items: List<DurableItem>?,
+        accountModeEnabled: Boolean? = null
+    ) {
         context.dataStore.edit { prefs ->
             prefs[KEY_USER_PROFILE_JSON] = profileJson.encodeToString(profile ?: UserProfile())
             prefs[KEY_RECURRING_BILLS_JSON] = profileJson.encodeToString(bills ?: emptyList())
             prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(items ?: emptyList())
+            prefs[KEY_ACCOUNT_MODE_ENABLED] = accountModeEnabled ?: false
         }
     }
 

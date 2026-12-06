@@ -76,6 +76,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
@@ -102,7 +103,8 @@ fun SearchScreen(
     initialFrom: Long? = null,
     initialTo: Long? = null,
     initialLedgerId: Long? = null,
-    initialKeyword: String? = null
+    initialKeyword: String? = null,
+    initialAccountId: Long? = null
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = object : androidx.lifecycle.ViewModelProvider.Factory {
@@ -114,7 +116,8 @@ fun SearchScreen(
                     initialFrom = initialFrom,
                     initialTo = initialTo,
                     initialLedgerId = initialLedgerId,
-                    initialKeyword = initialKeyword
+                    initialKeyword = initialKeyword,
+                    initialAccountId = initialAccountId
                 ) as T
             }
         }
@@ -555,6 +558,45 @@ fun SearchScreen(
                             }
                         }
 
+                        if (uiState.accountModeEnabled || filter.accountId != null) {
+                            FilterSectionLabel("账户")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SearchFilterChip(
+                                    label = "全部账户",
+                                    selected = filter.accountId == null,
+                                    onClick = { viewModel.updateAccountId(null) },
+                                    fontSize = 12.sp
+                                )
+                                SearchFilterChip(
+                                    label = "未关联账户",
+                                    selected = filter.accountId == -1L,
+                                    onClick = { viewModel.updateAccountId(if (filter.accountId == -1L) null else -1L) },
+                                    fontSize = 12.sp
+                                )
+                                uiState.accounts.forEach { acct ->
+                                    val isSelected = filter.accountId == acct.id
+                                    SearchFilterChip(
+                                        label = if (acct.archived) "${acct.name}(归档)" else acct.name,
+                                        selected = isSelected,
+                                        onClick = { viewModel.updateAccountId(if (isSelected) null else acct.id) },
+                                        fontSize = 12.sp,
+                                        leadingIcon = {
+                                            AccountInlineIcon(
+                                                icon = acct.icon,
+                                                name = acct.name,
+                                                size = 15.dp
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
                         if (uiState.tags.isNotEmpty()) {
                             FilterSectionLabel("标签")
                             Row(
@@ -674,6 +716,7 @@ fun SearchScreen(
                                         SearchRecordRow(
                                             record = record,
                                             showDatePrefix = false,
+                                            showAccountBadge = uiState.accountModeEnabled,
                                             onClick = { onNavigateToEditRecord(record.id) }
                                         )
                                         if (index < dayGroup.records.lastIndex) {
@@ -695,6 +738,7 @@ fun SearchScreen(
                         SearchRecordRow(
                             record = record,
                             showDatePrefix = true,
+                            showAccountBadge = uiState.accountModeEnabled,
                             onClick = { onNavigateToEditRecord(record.id) }
                         )
                     }
@@ -760,6 +804,7 @@ private fun CompactAmountField(
 private fun SearchRecordRow(
     record: RecordWithCategoryAndTags,
     showDatePrefix: Boolean,
+    showAccountBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -799,15 +844,46 @@ private fun SearchRecordRow(
                 }
                 if (record.note.isNotEmpty()) append(record.note)
             }
-            if (subtitle.isNotEmpty()) {
+            val showAccount = showAccountBadge && !record.accountName.isNullOrBlank()
+            if (subtitle.isNotEmpty() || showAccount) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showAccount) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AccountInlineIcon(
+                                icon = record.accountIcon,
+                                name = record.accountName,
+                                size = 12.dp
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = record.accountName.orEmpty(),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 

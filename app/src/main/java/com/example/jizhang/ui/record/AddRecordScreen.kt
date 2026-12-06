@@ -69,7 +69,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.db.entity.RecordType
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleDropdownMenu
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
@@ -87,6 +89,7 @@ import java.util.Calendar
 fun AddRecordScreen(
     recordId: Long? = null,
     initialEpochDay: Long? = null,
+    initialAccountId: Long? = null,
     onNavigateBack: () -> Unit,
     viewModel: RecordViewModel = viewModel()
 ) {
@@ -94,12 +97,18 @@ fun AddRecordScreen(
     val context = LocalContext.current
     var isKeyboardMinimized by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
+    var showAccountDropdown by remember { mutableStateOf(false) }
 
-    LaunchedEffect(recordId, initialEpochDay) {
+    LaunchedEffect(recordId, initialEpochDay, initialAccountId) {
         if (recordId != null && recordId > 0) {
             viewModel.loadRecordForEdit(recordId)
-        } else if (initialEpochDay != null && initialEpochDay > 0) {
-            viewModel.setInitialDateEpochDay(initialEpochDay)
+        } else {
+            if (initialEpochDay != null && initialEpochDay > 0) {
+                viewModel.setInitialDateEpochDay(initialEpochDay)
+            }
+            if (initialAccountId != null && initialAccountId > 0) {
+                viewModel.setInitialAccountId(initialAccountId)
+            }
         }
     }
 
@@ -279,6 +288,121 @@ fun AddRecordScreen(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+            }
+
+            // 账户选择行（仅在开启「账户模式」后展示）
+            if (uiState.accountModeEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (uiState.type == RecordType.EXCLUDE) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "「不计入」流水不增减账户余额",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        val selectedAccount = uiState.accounts.find { it.id == uiState.selectedAccountId }
+                        val accountLabel = if (uiState.type == RecordType.INCOME) "入账账户" else "扣款账户"
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(
+                                    0.75.dp,
+                                    if (selectedAccount != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) {
+                                    if (uiState.accounts.isNotEmpty()) {
+                                        showAccountDropdown = true
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = accountLabel,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                if (selectedAccount != null) {
+                                    AccountInlineIcon(
+                                        icon = selectedAccount.icon,
+                                        name = selectedAccount.name,
+                                        size = 16.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = selectedAccount.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (uiState.editingLegacyUnassignedAccount) "未关联（历史）" else "请选择账户",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "选择账户",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            AppleDropdownMenu(
+                                expanded = showAccountDropdown,
+                                onDismissRequest = { showAccountDropdown = false }
+                            ) {
+                                if (uiState.editingRecordId != null && uiState.editingLegacyUnassignedAccount) {
+                                    AppleDropdownMenuItem(
+                                        text = "未关联（保持历史）",
+                                        isSelected = uiState.selectedAccountId == null,
+                                        onClick = {
+                                            viewModel.setAccountId(null)
+                                            showAccountDropdown = false
+                                        }
+                                    )
+                                }
+                                uiState.accounts.forEach { acct ->
+                                    AppleDropdownMenuItem(
+                                        text = if (acct.archived) "${acct.name}（已归档）" else acct.name,
+                                        leadingContent = {
+                                            AccountInlineIcon(
+                                                icon = acct.icon,
+                                                name = acct.name,
+                                                size = 18.dp
+                                            )
+                                        },
+                                        isSelected = uiState.selectedAccountId == acct.id,
+                                        onClick = {
+                                            viewModel.setAccountId(acct.id)
+                                            showAccountDropdown = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -1,5 +1,8 @@
 package com.example.jizhang.data.backup
 
+import com.example.jizhang.data.db.entity.AccountAdjustmentEntity
+import com.example.jizhang.data.db.entity.AccountEntity
+import com.example.jizhang.data.db.entity.AccountTransferEntity
 import com.example.jizhang.data.db.entity.BudgetEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
@@ -7,8 +10,9 @@ import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.TagEntity
 import com.example.jizhang.data.durable.DurableItem
-import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.preset.PresetAccounts
 import com.example.jizhang.data.preset.PresetCategories
+import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.data.recurring.RecurringBill
 import kotlinx.serialization.Serializable
 
@@ -25,12 +29,33 @@ data class BackupDto(
     val budgets: List<BudgetEntity>,
     val userProfile: UserProfile? = null,
     val recurringBills: List<RecurringBill>? = null,
-    val durableItems: List<DurableItem>? = null
+    val durableItems: List<DurableItem>? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accountModeEnabled: Boolean? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accounts: List<AccountEntity>? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accountTransfers: List<AccountTransferEntity>? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accountAdjustments: List<AccountAdjustmentEntity>? = null
 )
 
 internal fun BackupDto.hasUserData(): Boolean {
     if (records.isNotEmpty() || budgets.isNotEmpty() || !recurringBills.isNullOrEmpty() ||
-        !durableItems.isNullOrEmpty() || (userProfile != null && userProfile != UserProfile())) return true
+        !durableItems.isNullOrEmpty() || (userProfile != null && userProfile != UserProfile()) ||
+        accountModeEnabled == true || !accountTransfers.isNullOrEmpty() ||
+        !accountAdjustments.isNullOrEmpty()
+    ) return true
+
+    if (!accounts.isNullOrEmpty()) {
+        val normalizedAccounts = accounts.sortedBy { it.sortOrder }.map { it.copy(id = 0, createdAt = 0) }
+        val defaultAccounts = PresetAccounts.getDefaultAccounts(0L).map { it.copy(id = 0, createdAt = 0) }
+        if (normalizedAccounts != defaultAccounts) return true
+    }
 
     if (ledgers.isEmpty() && tags.isEmpty() && categories.isEmpty()) return false
     if (ledgers.sortedBy { it.sortOrder }.map { it.copy(id = 0, createdAt = 0) } !=

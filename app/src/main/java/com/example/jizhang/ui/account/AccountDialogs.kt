@@ -1,0 +1,767 @@
+package com.example.jizhang.ui.account
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.jizhang.R
+import com.example.jizhang.data.db.dao.AccountWithBalance
+import com.example.jizhang.data.db.dao.TransferWithAccountNames
+import com.example.jizhang.data.db.entity.AccountEntity
+import com.example.jizhang.ui.common.AccountAvatar
+import com.example.jizhang.ui.common.AccountIconCatalog
+import com.example.jizhang.ui.common.AccountInlineIcon
+import com.example.jizhang.ui.common.AppleDropdownMenu
+import com.example.jizhang.ui.common.AppleDropdownMenuItem
+import com.example.jizhang.ui.common.TeaDatePickerDialog
+import com.example.jizhang.ui.common.appleClickable
+import com.example.jizhang.ui.theme.ClayCoral
+import com.example.jizhang.ui.theme.TeaLeaf
+import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.Money
+import java.time.LocalDate
+import java.time.LocalTime
+
+@Composable
+fun AccountEditorDialog(
+    editing: AccountEntity?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, icon: String, colorArgb: Int, initialBalanceCents: Long, includeInTotal: Boolean) -> Unit,
+    onToggleArchive: ((AccountEntity) -> Unit)? = null,
+    onDelete: ((AccountEntity) -> Unit)? = null
+) {
+    val defaultIconEntry = remember(editing) {
+        AccountIconCatalog.resolve(editing?.icon, editing?.name)
+    }
+    var name by remember(editing) { mutableStateOf(editing?.name.orEmpty()) }
+    var selectedIconKey by remember(editing) { mutableStateOf(editing?.icon ?: defaultIconEntry.key) }
+    var selectedColorArgb by remember(editing) { mutableStateOf(editing?.colorArgb ?: defaultIconEntry.defaultColorArgb) }
+    var initialBalanceText by remember(editing) {
+        mutableStateOf(
+            if (editing == null) "0" else Money.formatCentsPlain(editing.initialBalanceCents)
+        )
+    }
+    var includeInTotal by remember(editing) { mutableStateOf(editing?.includeInTotal ?: true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AccountAvatar(icon = selectedIconKey, name = name, size = 34.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = if (editing == null) "新增账户" else "编辑账户",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it.take(20)
+                        errorMsg = null
+                    },
+                    label = { Text("账户名称") },
+                    placeholder = { Text("如：微信、招行储蓄卡、现金") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = initialBalanceText,
+                    onValueChange = {
+                        initialBalanceText = it
+                        errorMsg = null
+                    },
+                    label = { Text(if (editing == null) "初始余额（元）" else "期初初始余额（元）") },
+                    supportingText = if (editing != null) {
+                        { Text("如需快速对账，建议返回账户页使用「校准余额」", fontSize = 11.sp) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text(
+                    "选择图标",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 210.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(AccountIconCatalog.allEntries, key = { it.key }) { entry ->
+                        val selected = selectedIconKey == entry.key
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.75.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    selectedIconKey = entry.key
+                                    selectedColorArgb = entry.defaultColorArgb
+                                    if (editing == null && name.isBlank()) {
+                                        name = entry.label
+                                    }
+                                }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                painter = painterResource(id = entry.resId),
+                                contentDescription = entry.label,
+                                modifier = Modifier.size(30.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = entry.label,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("计入总资产", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "关闭后余额不汇总至顶部总资产（如代管金/校园卡）",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = includeInTotal,
+                        onCheckedChange = { includeInTotal = it }
+                    )
+                }
+
+                if (editing != null && (onToggleArchive != null || onDelete != null)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onToggleArchive != null) {
+                            TextButton(
+                                onClick = {
+                                    onToggleArchive(editing)
+                                    onDismiss()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(if (editing.archived) "恢复启用" else "归档账户")
+                            }
+                        }
+                        if (onDelete != null) {
+                            TextButton(
+                                onClick = {
+                                    onDelete(editing)
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("删除账户")
+                            }
+                        }
+                    }
+                }
+
+                errorMsg?.let { msg ->
+                    Text(msg, fontSize = 12.sp, color = ClayCoral)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isEmpty()) {
+                        errorMsg = "请输入账户名称"
+                        return@Button
+                    }
+                    val cents = Money.parseToCentsOrNull(initialBalanceText.ifBlank { "0" })
+                    if (cents == null) {
+                        errorMsg = "初始余额格式无效"
+                        return@Button
+                    }
+                    onSave(trimmed, selectedIconKey, selectedColorArgb, cents, includeInTotal)
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+fun TransferDialog(
+    accounts: List<AccountWithBalance>,
+    initialFromAccountId: Long? = null,
+    editingTransfer: TransferWithAccountNames? = null,
+    onDismiss: () -> Unit,
+    onSave: (
+        transferId: Long?,
+        fromAccountId: Long,
+        toAccountId: Long,
+        amountCents: Long,
+        feeCents: Long,
+        occurredAt: Long,
+        note: String
+    ) -> Unit,
+    onDelete: ((Long) -> Unit)? = null
+) {
+    val defaultFromId = editingTransfer?.fromAccountId
+        ?: initialFromAccountId?.takeIf { id -> accounts.any { it.account.id == id } }
+        ?: accounts.firstOrNull()?.account?.id
+        ?: 0L
+    val defaultToId = editingTransfer?.toAccountId
+        ?: accounts.firstOrNull { it.account.id != defaultFromId }?.account?.id
+        ?: defaultFromId
+
+    var fromId by remember(editingTransfer, initialFromAccountId, accounts) { mutableStateOf(defaultFromId) }
+    var toId by remember(editingTransfer, initialFromAccountId, accounts) { mutableStateOf(defaultToId) }
+    var amountText by remember(editingTransfer) {
+        mutableStateOf(editingTransfer?.let { Money.formatCentsPlain(it.amountCents) } ?: "")
+    }
+    var feeText by remember(editingTransfer) {
+        mutableStateOf(
+            if (editingTransfer != null && editingTransfer.feeCents > 0L) {
+                Money.formatCentsPlain(editingTransfer.feeCents)
+            } else {
+                ""
+            }
+        )
+    }
+    var note by remember(editingTransfer) { mutableStateOf(editingTransfer?.note.orEmpty()) }
+    var selectedDate by remember(editingTransfer) {
+        mutableStateOf(
+            editingTransfer?.let { DateRange.toLocalDate(it.occurredAt) } ?: LocalDate.now(DateRange.zoneId)
+        )
+    }
+    var showFromMenu by remember { mutableStateOf(false) }
+    var showToMenu by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val fromAcct = accounts.find { it.account.id == fromId }
+    val toAcct = accounts.find { it.account.id == toId }
+
+    val parsedAmount = Money.parseToCentsOrNull(amountText) ?: 0L
+    val parsedFee = if (feeText.isBlank()) 0L else (Money.parseToCentsOrNull(feeText) ?: -1L)
+
+    if (showDatePicker) {
+        TeaDatePickerDialog(
+            initialDate = selectedDate,
+            title = "选择转账日期",
+            onDismiss = { showDatePicker = false },
+            onConfirm = { picked ->
+                selectedDate = picked
+                showDatePicker = false
+            }
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_account_transfer),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (editingTransfer == null) "账户转账" else "编辑转账",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // 转出账户
+                    Box(modifier = Modifier.weight(1f)) {
+                        AccountPickerBox(
+                            label = "转出",
+                            account = fromAcct,
+                            onClick = { showFromMenu = true }
+                        )
+                        AppleDropdownMenu(
+                            expanded = showFromMenu,
+                            onDismissRequest = { showFromMenu = false }
+                        ) {
+                            accounts.forEach { item ->
+                                AppleDropdownMenuItem(
+                                    text = "${item.account.name} (¥${Money.formatCents(item.balanceCents)})",
+                                    leadingContent = {
+                                        AccountInlineIcon(item.account.icon, item.account.name, size = 18.dp)
+                                    },
+                                    isSelected = item.account.id == fromId,
+                                    onClick = {
+                                        fromId = item.account.id
+                                        showFromMenu = false
+                                        errorMsg = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val tmp = fromId
+                            fromId = toId
+                            toId = tmp
+                            errorMsg = null
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    ) {
+                        Icon(
+                            Icons.Default.SwapHoriz,
+                            contentDescription = "互换转出转入",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    // 转入账户
+                    Box(modifier = Modifier.weight(1f)) {
+                        AccountPickerBox(
+                            label = "转入",
+                            account = toAcct,
+                            onClick = { showToMenu = true }
+                        )
+                        AppleDropdownMenu(
+                            expanded = showToMenu,
+                            onDismissRequest = { showToMenu = false }
+                        ) {
+                            accounts.forEach { item ->
+                                AppleDropdownMenuItem(
+                                    text = "${item.account.name} (¥${Money.formatCents(item.balanceCents)})",
+                                    leadingContent = {
+                                        AccountInlineIcon(item.account.icon, item.account.name, size = 18.dp)
+                                    },
+                                    isSelected = item.account.id == toId,
+                                    onClick = {
+                                        toId = item.account.id
+                                        showToMenu = false
+                                        errorMsg = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = {
+                        amountText = it
+                        errorMsg = null
+                    },
+                    label = { Text("转账金额（元）") },
+                    placeholder = { Text("0.00") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = feeText,
+                    onValueChange = {
+                        feeText = it
+                        errorMsg = null
+                    },
+                    label = { Text("手续费（选填，元）") },
+                    placeholder = { Text("如微信提现费 0.10，不填为 0") },
+                    supportingText = if (parsedAmount > 0L && parsedFee > 0L) {
+                        {
+                            Text(
+                                "转出实扣 ¥${Money.formatCents(parsedAmount + parsedFee)} · 转入到账 ¥${Money.formatCents(parsedAmount)}",
+                                fontSize = 11.sp,
+                                color = TeaLeaf
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        .appleClickable(pressedScale = 0.98f) { showDatePicker = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.CalendarToday,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("转账日期", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        DateRange.formatDayDisplay(selectedDate),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(60) },
+                    label = { Text("备注（选填）") },
+                    placeholder = { Text("如：微信提现到招行") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (editingTransfer != null && onDelete != null) {
+                    TextButton(
+                        onClick = {
+                            onDelete(editingTransfer.id)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("删除这笔转账")
+                    }
+                }
+
+                errorMsg?.let { msg ->
+                    Text(msg, fontSize = 12.sp, color = ClayCoral)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (fromId <= 0L || toId <= 0L) {
+                        errorMsg = "请先创建至少两个账户"
+                        return@Button
+                    }
+                    if (fromId == toId) {
+                        errorMsg = "转出账户与转入账户不能相同"
+                        return@Button
+                    }
+                    val amt = Money.parseToCentsOrNull(amountText)
+                    if (amt == null || amt <= 0L) {
+                        errorMsg = "请输入大于 0 的转账金额"
+                        return@Button
+                    }
+                    val fee = if (feeText.isBlank()) 0L else Money.parseToCentsOrNull(feeText)
+                    if (fee == null || fee < 0L) {
+                        errorMsg = "手续费格式无效"
+                        return@Button
+                    }
+                    val occurredAt = if (editingTransfer != null && DateRange.toLocalDate(editingTransfer.occurredAt) == selectedDate) {
+                        editingTransfer.occurredAt
+                    } else if (selectedDate == LocalDate.now(DateRange.zoneId)) {
+                        System.currentTimeMillis()
+                    } else {
+                        selectedDate.atTime(LocalTime.NOON).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+                    }
+                    onSave(editingTransfer?.id, fromId, toId, amt, fee, occurredAt, note.trim())
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(if (editingTransfer == null) "确认转账" else "保存修改")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+private fun AccountPickerBox(
+    label: String,
+    account: AccountWithBalance?,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .appleClickable(pressedScale = 0.97f, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (account != null) {
+                AccountInlineIcon(account.account.icon, account.account.name, size = 18.dp)
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            Text(
+                text = account?.account?.name ?: "选择账户",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (account != null) {
+            Text(
+                text = "¥${Money.formatCents(account.balanceCents)}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun CalibrateBalanceDialog(
+    accountWithBalance: AccountWithBalance,
+    onDismiss: () -> Unit,
+    onConfirm: (targetBalanceCents: Long, note: String) -> Unit
+) {
+    var targetText by remember(accountWithBalance) {
+        mutableStateOf(Money.formatCentsPlain(accountWithBalance.balanceCents))
+    }
+    var note by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val parsedTarget = Money.parseToCentsOrNull(targetText)
+    val deltaCents = if (parsedTarget != null) parsedTarget - accountWithBalance.balanceCents else null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_account_adjust),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "校准「${accountWithBalance.account.name}」余额",
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "当前账面余额：¥${Money.formatCents(accountWithBalance.balanceCents)}",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = {
+                        targetText = it
+                        errorMsg = null
+                    },
+                    label = { Text("当前实际余额（元）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (deltaCents != null) {
+                    val previewText = when {
+                        deltaCents > 0L -> "将生成一笔校准记录：+¥${Money.formatCents(deltaCents)}（不计入收支统计）"
+                        deltaCents < 0L -> "将生成一笔校准记录：-¥${Money.formatCents(-deltaCents)}（不计入收支统计）"
+                        else -> "与当前账面余额一致，无需生成校准记录"
+                    }
+                    Text(
+                        text = previewText,
+                        fontSize = 12.sp,
+                        color = when {
+                            deltaCents > 0L -> TeaLeaf
+                            deltaCents < 0L -> ClayCoral
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(50) },
+                    label = { Text("备注（选填）") },
+                    placeholder = { Text("如：月底核对微信零钱") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                errorMsg?.let { msg ->
+                    Text(msg, fontSize = 12.sp, color = ClayCoral)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val target = Money.parseToCentsOrNull(targetText)
+                    if (target == null) {
+                        errorMsg = "请输入有效的金额"
+                        return@Button
+                    }
+                    onConfirm(target, note.trim())
+                    onDismiss()
+                },
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("确认校准")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}

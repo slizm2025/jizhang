@@ -46,7 +46,10 @@ data class RecurringBill(
     val lastTriggeredEpochDay: Long? = null,
     val recordedCount: Int = 0,
     val recordedTotalCents: Long = 0L,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accountId: Long? = null
 )
 
 enum class CountdownUrgency {

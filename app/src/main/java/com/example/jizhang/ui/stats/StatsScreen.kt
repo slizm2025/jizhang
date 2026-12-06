@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.ui.common.AccountAvatar
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
@@ -103,6 +105,7 @@ fun StatsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSearch: (Long, Int, Long, Long, Long?) -> Unit,
     onNavigateToKeywordSearch: (String, Int, Long, Long, Long?) -> Unit = { _, _, _, _, _ -> },
+    onNavigateToAccountSearch: (Long, Int, Long, Long, Long?) -> Unit = { _, _, _, _, _ -> },
     viewModel: StatsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -110,6 +113,7 @@ fun StatsScreen(
     val selectedType by viewModel.selectedType.collectAsState()
     val context = LocalContext.current
     var showLedgerDropdown by remember { mutableStateOf(false) }
+    var showAccountDropdown by remember { mutableStateOf(false) }
     var showMonthDropdown by remember { mutableStateOf(false) }
     var showYearDropdown by remember { mutableStateOf(false) }
     var periodPicker by remember { mutableStateOf<TimeGranularity?>(null) }
@@ -281,6 +285,61 @@ fun StatsScreen(
                                         showLedgerDropdown = false
                                     }
                                 )
+                            }
+                        }
+                    }
+                    if (uiState.accountModeEnabled && uiState.accounts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val currentAcct = uiState.accounts.find { it.id == uiState.currentAccountId }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showAccountDropdown = true }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (currentAcct != null) {
+                                AccountInlineIcon(icon = currentAcct.icon, name = currentAcct.name, size = 15.dp)
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = currentAcct?.name ?: "全部账户",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "切换账户",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AppleDropdownMenu(
+                                expanded = showAccountDropdown,
+                                onDismissRequest = { showAccountDropdown = false }
+                            ) {
+                                AppleDropdownMenuItem(
+                                    text = "全部账户",
+                                    isSelected = uiState.currentAccountId == null,
+                                    onClick = {
+                                        viewModel.selectAccount(null)
+                                        showAccountDropdown = false
+                                    }
+                                )
+                                uiState.accounts.forEach { acct ->
+                                    AppleDropdownMenuItem(
+                                        text = acct.name,
+                                        leadingContent = {
+                                            AccountInlineIcon(icon = acct.icon, name = acct.name, size = 18.dp)
+                                        },
+                                        isSelected = uiState.currentAccountId == acct.id,
+                                        onClick = {
+                                            viewModel.selectAccount(acct.id)
+                                            showAccountDropdown = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -1404,6 +1463,120 @@ fun StatsScreen(
                             }
                         } else {
                             Text("当前时间段无分类排行数据", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            // 5.5 账户分布占比卡片（仅在开启账户模式且查看全部账户时展示）
+            if (uiState.accountModeEnabled && uiState.currentAccountId == null && uiState.accountRanks.isNotEmpty()) {
+                item {
+                    val acctTotal = uiState.accountRanks.sumOf { it.totalCents }.coerceAtLeast(1L)
+                    AppleCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (uiState.selectedType == RecordType.EXPENSE) "账户支出占比" else "账户收入占比",
+                                    fontSize = 16.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "点击看明细",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            uiState.accountRanks.forEach { row ->
+                                val ratio = (row.totalCents.toDouble() / acctTotal.toDouble()).toFloat().coerceIn(0f, 1f)
+                                val displayName = row.accountName ?: "未关联账户"
+                                val accentColor = Color(row.colorArgb ?: 0xFF34875B.toInt())
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                            onNavigateToAccountSearch(
+                                                row.accountId ?: -1L,
+                                                uiState.selectedType,
+                                                uiState.dateRangeFrom,
+                                                uiState.dateRangeTo,
+                                                uiState.currentLedgerId
+                                            )
+                                        }
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AccountAvatar(
+                                            icon = row.accountIcon,
+                                            name = displayName,
+                                            size = 34.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = displayName,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${row.cnt} 笔",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = "¥${Money.formatCents(row.totalCents)}",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((ratio * animationProgress.value).coerceIn(0f, 1f))
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(accentColor.copy(alpha = 0.85f))
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

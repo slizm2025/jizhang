@@ -5,6 +5,7 @@ import com.example.jizhang.BuildConfig
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.entity.BudgetEntity
+import com.example.jizhang.data.preset.PresetAccounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -33,6 +34,7 @@ object JsonBackup {
         val profile = userPreferences?.userProfile?.first()
         val recurring = userPreferences?.recurringBills?.first()
         val durables = userPreferences?.durableItems?.first()
+        val accountModeEnabled = userPreferences?.accountModeEnabled?.first()
         return database.withTransaction {
             val ledgers = database.ledgerDao().getAllLedgers().first()
             val categories = database.categoryDao().getAllCategories().first()
@@ -40,6 +42,9 @@ object JsonBackup {
             val records = database.recordDao().getAllRecords().first()
             val recordTags = database.recordTagDao().getAllRecordTags()
             val budgets = database.budgetDao().getAllBudgets().first()
+            val accounts = database.accountDao().getAllAccounts().first()
+            val transfers = database.accountTransferDao().getAllTransfers().first()
+            val adjustments = database.accountAdjustmentDao().getAllAdjustments().first()
 
             BackupDto(
                 schemaVersion = 1,
@@ -53,7 +58,11 @@ object JsonBackup {
                 budgets = budgets,
                 userProfile = profile,
                 recurringBills = recurring,
-                durableItems = durables
+                durableItems = durables,
+                accountModeEnabled = accountModeEnabled,
+                accounts = accounts,
+                accountTransfers = transfers,
+                accountAdjustments = adjustments
             )
         }
     }
@@ -97,27 +106,61 @@ object JsonBackup {
     }
 
     private fun validateBackupIntegrity(dto: BackupDto) {
+        val accounts = dto.accounts.orEmpty()
+        val transfers = dto.accountTransfers.orEmpty()
+        val adjustments = dto.accountAdjustments.orEmpty()
         val completelyEmpty = dto.ledgers.isEmpty() &&
             dto.categories.isEmpty() &&
             dto.tags.isEmpty() &&
             dto.records.isEmpty() &&
             dto.budgets.isEmpty() &&
             dto.recurringBills.isNullOrEmpty() &&
-            dto.durableItems.isNullOrEmpty()
+            dto.durableItems.isNullOrEmpty() &&
+            accounts.isEmpty() &&
+            transfers.isEmpty() &&
+            adjustments.isEmpty()
         require(!completelyEmpty) { "备份文件为空，无法恢复" }
         require(dto.ledgers.all { it.id > 0L }) { "备份文件包含无效的账本 ID" }
         require(dto.categories.all { it.id > 0L }) { "备份文件包含无效的分类 ID" }
         require(dto.tags.all { it.id > 0L }) { "备份文件包含无效的标签 ID" }
         require(dto.records.all { it.id > 0L }) { "备份文件包含无效的流水 ID" }
+        require(accounts.all { it.id > 0L }) { "备份文件包含无效的账户 ID" }
+        require(transfers.all { it.id > 0L }) { "备份文件包含无效的转账 ID" }
+        require(adjustments.all { it.id > 0L }) { "备份文件包含无效的校准 ID" }
 
         val ledgerIds = dto.ledgers.mapTo(HashSet(dto.ledgers.size)) { it.id }
         val categoryIds = dto.categories.mapTo(HashSet(dto.categories.size)) { it.id }
+        val accountIds = accounts.mapTo(HashSet(accounts.size)) { it.id }
         for (record in dto.records) {
             require(record.ledgerId in ledgerIds) {
                 "备份文件数据不完整：流水 #${record.id} 引用了不存在的账本 #${record.ledgerId}"
             }
             require(record.categoryId in categoryIds) {
                 "备份文件数据不完整：流水 #${record.id} 引用了不存在的分类 #${record.categoryId}"
+            }
+            if (record.accountId != null) {
+                require(record.accountId in accountIds) {
+                    "备份文件数据不完整：流水 #${record.id} 引用了不存在的账户 #${record.accountId}"
+                }
+            }
+        }
+        for (transfer in transfers) {
+            require(transfer.fromAccountId in accountIds && transfer.toAccountId in accountIds) {
+                "备份文件数据不完整：转账 #${transfer.id} 引用了不存在的账户"
+            }
+            require(transfer.fromAccountId != transfer.toAccountId) {
+                "备份文件数据异常：转账 #${transfer.id} 的转出与转入账户相同"
+            }
+            require(transfer.amountCents > 0L && transfer.feeCents >= 0L) {
+                "备份文件数据异常：转账 #${transfer.id} 的金额或手续费无效"
+            }
+        }
+        for (adj in adjustments) {
+            require(adj.accountId in accountIds) {
+                "备份文件数据不完整：余额校准 #${adj.id} 引用了不存在的账户 #${adj.accountId}"
+            }
+            require(adj.deltaCents != 0L) {
+                "备份文件数据异常：余额校准 #${adj.id} 差额不能为 0"
             }
         }
     }
@@ -134,6 +177,9 @@ object JsonBackup {
             val tagDao = database.tagDao()
             val categoryDao = database.categoryDao()
             val ledgerDao = database.ledgerDao()
+            val adjustmentDao = database.accountAdjustmentDao()
+            val transferDao = database.accountTransferDao()
+            val accountDao = database.accountDao()
 
             recordTagDao.deleteAll()
             recordDao.deleteAll()
@@ -141,15 +187,28 @@ object JsonBackup {
             tagDao.deleteAll()
             categoryDao.deleteAll()
             ledgerDao.deleteAll()
+            adjustmentDao.deleteAll()
+            transferDao.deleteAll()
+            accountDao.deleteAll()
 
             ledgerDao.insertAll(dto.ledgers)
             categoryDao.insertAll(dto.categories)
             tagDao.insertAll(dto.tags)
+            val accountsToRestore = dto.accounts?.takeIf { it.isNotEmpty() }
+                ?: PresetAccounts.getDefaultAccounts()
+            accountDao.insertAll(accountsToRestore)
             budgetDao.insertAll(dto.budgets)
             recordDao.insertAll(dto.records)
             recordTagDao.insertAll(dto.recordTags)
+            dto.accountTransfers?.takeIf { it.isNotEmpty() }?.let { transferDao.insertAll(it) }
+            dto.accountAdjustments?.takeIf { it.isNotEmpty() }?.let { adjustmentDao.insertAll(it) }
         }
-        userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
+        userPreferences?.restoreSettings(
+            dto.userProfile,
+            dto.recurringBills,
+            dto.durableItems,
+            dto.accountModeEnabled
+        )
     }
 
     /**

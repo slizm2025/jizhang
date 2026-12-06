@@ -3,10 +3,13 @@ package com.example.jizhang.ui.list
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.dao.AccountWithBalance
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.data.db.dao.TransferWithAccountNames
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
@@ -14,15 +17,16 @@ import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
 import com.example.jizhang.util.RecordSortOrder
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -35,6 +39,17 @@ enum class ListViewMode {
     CALENDAR
 }
 
+sealed class HomeTimelineEntry(
+    val stableKey: String,
+    val occurredAt: Long
+) {
+    data class RecordEntry(val record: RecordWithCategoryAndTags) :
+        HomeTimelineEntry("r_${record.id}", record.occurredAt)
+
+    data class TransferEntry(val transfer: TransferWithAccountNames) :
+        HomeTimelineEntry("t_${transfer.id}", transfer.occurredAt)
+}
+
 data class DayGroupRecords(
     val dateStr: String,
     val dayOfWeekStr: String,
@@ -43,11 +58,20 @@ data class DayGroupRecords(
     val records: List<RecordWithCategoryAndTags>
 )
 
+data class MixedDayGroup(
+    val dateStr: String,
+    val dayOfWeekStr: String,
+    val totalExpenseCents: Long,
+    val totalIncomeCents: Long,
+    val entries: List<HomeTimelineEntry>
+)
+
 data class ListUiState(
     val currentLedgerId: Long? = null,
     val currentYearMonth: YearMonth = YearMonth.now(DateRange.zoneId),
     val ledgers: List<LedgerEntity> = emptyList(),
     val dayGroups: List<DayGroupRecords> = emptyList(),
+    val mixedDayGroups: List<MixedDayGroup> = emptyList(),
     val sortedRecords: List<RecordWithCategoryAndTags> = emptyList(),
     val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC,
     val viewMode: ListViewMode = ListViewMode.LIST,
@@ -57,14 +81,17 @@ data class ListUiState(
     val showBackupBanner: Boolean = false,
     val userProfile: UserProfile = UserProfile(),
     val pendingRecurringCount: Int = 0,
-    val activeRecurringCount: Int = 0
+    val activeRecurringCount: Int = 0,
+    val accountModeEnabled: Boolean = false,
+    val activeAccountsWithBalance: List<AccountWithBalance> = emptyList()
 )
 
 class ListViewModel(
     private val recordRepo: RecordRepo = ServiceLocator.recordRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
     private val statsRepo: StatsRepo = ServiceLocator.statsRepo,
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
 ) : ViewModel() {
 
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
@@ -84,7 +111,8 @@ class ListViewModel(
         val ledgers: List<LedgerEntity>,
         val ym: YearMonth,
         val unbackedDays: Int,
-        val showBanner: Boolean
+        val showBanner: Boolean,
+        val accountModeEnabled: Boolean
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -94,38 +122,61 @@ class ListViewModel(
                 ledgerRepo.activeLedgers,
                 userPreferences.currentLedgerId,
                 _selectedYm,
-                userPreferences.lastBackupTime
-            ) { ledgers, savedLedgerId, ym, lastBackup ->
+                userPreferences.lastBackupTime,
+                userPreferences.accountModeEnabled
+            ) { ledgers, savedLedgerId, ym, lastBackup, accountModeEnabled ->
                 val activeLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
                 val now = System.currentTimeMillis()
                 val daysUnbacked = if (lastBackup == 0L) 0 else ((now - lastBackup) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(0)
                 val showBanner = lastBackup == 0L || daysUnbacked >= 7
-                QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner)
+                QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner, accountModeEnabled)
             }.distinctUntilChanged().flatMapLatest { params ->
                 val (from, to) = DateRange.getMonthRange(params.ym)
                 val controlsFlow = combine(_sortOrder, _viewMode, userPreferences.recurringBills) { sortOrder, viewMode, bills ->
                     Triple(sortOrder, viewMode, bills)
                 }
+                val transfersFlow = if (params.accountModeEnabled && params.ledgerId == null) {
+                    accountRepo.getTransfersByRange(from, to)
+                } else {
+                    flowOf(emptyList())
+                }
+                val accountsFlow = if (params.accountModeEnabled) {
+                    accountRepo.allAccountsWithBalance
+                } else {
+                    flowOf(emptyList())
+                }
+                val accountDataFlow = combine(transfersFlow, accountsFlow) { transfers, accts ->
+                    transfers to accts.filter { !it.account.archived }
+                }
                 combine(
                     recordRepo.getRecordsByRange(from, to, params.ledgerId),
                     statsRepo.getSummaryByRange(from, to, params.ledgerId),
                     controlsFlow,
-                    userPreferences.userProfile
-                ) { records, summary, controls, profile ->
+                    userPreferences.userProfile,
+                    accountDataFlow
+                ) { records, summary, controls, profile, (transfers, activeAccounts) ->
                     val (sortOrder, viewMode, recurringBills) = controls
                     val today = LocalDate.now(DateRange.zoneId).toEpochDay()
-                    // Room already returns records by descending date and id.
                     val sorted = if (sortOrder == RecordSortOrder.TIME_DESC || viewMode == ListViewMode.CALENDAR) {
                         records
                     } else RecordSortOrder.sortRecords(records, sortOrder)
                     val dayGroups = if (viewMode == ListViewMode.LIST && sortOrder == RecordSortOrder.TIME_DESC) {
                         groupRecordsByDay(records)
                     } else emptyList()
+                    val mixedDayGroups = if (
+                        params.accountModeEnabled &&
+                        params.ledgerId == null &&
+                        viewMode == ListViewMode.LIST &&
+                        sortOrder == RecordSortOrder.TIME_DESC
+                    ) {
+                        groupMixedByDay(records, transfers)
+                    } else emptyList()
                     ListUiState(
                         currentLedgerId = params.ledgerId,
                         currentYearMonth = params.ym,
                         ledgers = params.ledgers,
                         dayGroups = dayGroups,
+                        mixedDayGroups = mixedDayGroups,
                         sortedRecords = sorted,
                         sortOrder = sortOrder,
                         viewMode = viewMode,
@@ -135,7 +186,9 @@ class ListViewModel(
                         showBackupBanner = params.showBanner,
                         userProfile = profile,
                         pendingRecurringCount = recurringBills.count { it.enabled && !it.autoRecord && it.nextDueEpochDay <= today },
-                        activeRecurringCount = recurringBills.count { it.enabled }
+                        activeRecurringCount = recurringBills.count { it.enabled },
+                        accountModeEnabled = params.accountModeEnabled,
+                        activeAccountsWithBalance = activeAccounts
                     )
                 }
             }.flowOn(Dispatchers.Default).collect { newState ->
@@ -166,6 +219,40 @@ class ListViewModel(
         }
     }
 
+    private fun groupMixedByDay(
+        records: List<RecordWithCategoryAndTags>,
+        transfers: List<TransferWithAccountNames>
+    ): List<MixedDayGroup> {
+        val merged = buildList<HomeTimelineEntry>(records.size + transfers.size) {
+            records.forEach { add(HomeTimelineEntry.RecordEntry(it)) }
+            transfers.forEach { add(HomeTimelineEntry.TransferEntry(it)) }
+        }.sortedWith(compareByDescending<HomeTimelineEntry> { it.occurredAt }.thenByDescending { it.stableKey })
+
+        return merged
+            .groupBy { DateRange.formatDate(it.occurredAt) }
+            .map { (dateStr, list) ->
+                var dayExpense = 0L
+                var dayIncome = 0L
+                for (entry in list) {
+                    if (entry is HomeTimelineEntry.RecordEntry) {
+                        val r = entry.record
+                        if (r.type == RecordType.EXPENSE) dayExpense += r.amountCents
+                        if (r.type == RecordType.INCOME) dayIncome += r.amountCents
+                    }
+                }
+                MixedDayGroup(
+                    dateStr = dateStr,
+                    dayOfWeekStr = Instant.ofEpochMilli(list.first().occurredAt)
+                        .atZone(DateRange.zoneId)
+                        .dayOfWeek
+                        .getDisplayName(TextStyle.SHORT, Locale.CHINA),
+                    totalExpenseCents = dayExpense,
+                    totalIncomeCents = dayIncome,
+                    entries = list
+                )
+            }
+    }
+
     fun selectLedger(ledgerId: Long?) {
         viewModelScope.launch {
             userPreferences.setCurrentLedgerId(ledgerId)
@@ -194,6 +281,32 @@ class ListViewModel(
         viewModelScope.launch {
             recordRepo.deleteRecord(id)
             ServiceLocator.notifyCloudDataChangedIfInitialized()
+        }
+    }
+
+    fun saveTransfer(
+        transferId: Long?,
+        fromAccountId: Long,
+        toAccountId: Long,
+        amountCents: Long,
+        feeCents: Long,
+        occurredAt: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                if (transferId == null) {
+                    accountRepo.createTransfer(fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+                } else {
+                    accountRepo.updateTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+                }
+            }
+        }
+    }
+
+    fun deleteTransfer(transferId: Long) {
+        viewModelScope.launch {
+            runCatching { accountRepo.deleteTransfer(transferId) }
         }
     }
 }

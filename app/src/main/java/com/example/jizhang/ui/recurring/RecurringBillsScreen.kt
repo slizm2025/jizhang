@@ -80,6 +80,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
@@ -87,6 +88,7 @@ import com.example.jizhang.data.recurring.CountdownUrgency
 import com.example.jizhang.data.recurring.RecurrenceFrequency
 import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.recurring.RecurringScheduleCalculator
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AnimatedAmountDisplay
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleSegmentedControl
@@ -393,6 +395,9 @@ fun RecurringBillsScreen(
             isNew = isCreatingNew,
             ledgers = uiState.ledgers,
             categories = uiState.categories,
+            accountModeEnabled = uiState.accountModeEnabled,
+            accounts = uiState.accounts,
+            defaultAccountId = uiState.defaultAccountId,
             onDismiss = { editingBill = null },
             onSave = { saved ->
                 viewModel.saveBill(saved, isNew = isCreatingNew, originalDue = draft.nextDueEpochDay)
@@ -1055,6 +1060,9 @@ private fun RecurringBillEditorDialog(
     isNew: Boolean,
     ledgers: List<LedgerEntity>,
     categories: List<CategoryEntity>,
+    accountModeEnabled: Boolean,
+    accounts: List<AccountEntity>,
+    defaultAccountId: Long?,
     onDismiss: () -> Unit,
     onSave: (RecurringBill) -> Unit,
     onDelete: (() -> Unit)?,
@@ -1074,6 +1082,15 @@ private fun RecurringBillEditorDialog(
     var selectedLedgerId by remember(initialBill.id) {
         mutableLongStateOf(
             ledgers.find { it.id == initialBill.ledgerId }?.id ?: ledgers.firstOrNull()?.id ?: 0L
+        )
+    }
+    var selectedAccountId by remember(initialBill.id, isNew, defaultAccountId) {
+        mutableStateOf(
+            if (isNew) {
+                initialBill.accountId ?: defaultAccountId
+            } else {
+                initialBill.accountId
+            }
         )
     }
 
@@ -1383,6 +1400,50 @@ private fun RecurringBillEditorDialog(
                     }
                 }
 
+                // 账户选择（仅开启账户模式时显示）
+                if (accountModeEnabled && accounts.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (type == RecordType.INCOME) "入账账户" else "扣款账户",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            accounts.forEach { acct ->
+                                val isSelected = acct.id == selectedAccountId
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                        .appleClickable(pressedScale = 0.96f) {
+                                            selectedAccountId = acct.id
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AccountInlineIcon(icon = acct.icon, name = acct.name, size = 16.dp)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = acct.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 周期频率与间隔
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -1585,7 +1646,8 @@ private fun RecurringBillEditorDialog(
                                 nextDueEpochDay = nextDueEpochDay,
                                 anchorDayOfMonth = LocalDate.ofEpochDay(nextDueEpochDay).dayOfMonth,
                                 autoRecord = autoRecord,
-                                note = note.trim()
+                                note = note.trim(),
+                                accountId = if (accountModeEnabled) selectedAccountId else initialBill.accountId
                             )
                             onSave(saved)
                         }

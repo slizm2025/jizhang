@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.profile.UserIdentityMode
+import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSectionHeader
@@ -153,6 +154,7 @@ fun ProfileScreen(
                             uiState = uiState,
                             onAllowanceChange = viewModel::updateAllowance,
                             onAllowanceDayChange = viewModel::updateAllowanceDay,
+                            onSelectIncomeAccount = viewModel::selectIncomeAccount,
                             onSave = viewModel::saveProfile,
                             onRecordAllowance = viewModel::recordCurrentMonthIncome,
                             onSyncBudget = viewModel::syncAllowanceToMonthlyBudget
@@ -239,6 +241,7 @@ private fun StudentModeContent(
     uiState: ProfileUiState,
     onAllowanceChange: (String) -> Unit,
     onAllowanceDayChange: (String) -> Unit,
+    onSelectIncomeAccount: (Long?) -> Unit,
     onSave: () -> Unit,
     onRecordAllowance: () -> Unit,
     onSyncBudget: () -> Unit
@@ -323,6 +326,15 @@ private fun StudentModeContent(
                             onClick = { onAllowanceChange(preset) }
                         )
                     }
+                }
+
+                if (uiState.accountModeEnabled && uiState.accounts.isNotEmpty()) {
+                    AppleListDivider(startIndent = 0.dp)
+                    IncomeAccountSelectorRow(
+                        accounts = uiState.accounts,
+                        selectedAccountId = uiState.defaultIncomeAccountId,
+                        onSelect = onSelectIncomeAccount
+                    )
                 }
             }
         }
@@ -611,6 +623,15 @@ private fun CareerModeContent(
                     placeholder = "工会 / 餐费 / 商险",
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (uiState.accountModeEnabled && uiState.accounts.isNotEmpty()) {
+                    AppleListDivider(startIndent = 0.dp)
+                    IncomeAccountSelectorRow(
+                        accounts = uiState.accounts,
+                        selectedAccountId = uiState.defaultIncomeAccountId,
+                        onSelect = viewModel::selectIncomeAccount
+                    )
+                }
             }
         }
 
@@ -629,6 +650,52 @@ private fun CareerModeContent(
                 onClick = viewModel::recordCurrentMonthIncome,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun IncomeAccountSelectorRow(
+    accounts: List<com.example.jizhang.data.db.entity.AccountEntity>,
+    selectedAccountId: Long?,
+    onSelect: (Long?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "一键入账默认账户",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            accounts.forEach { acct ->
+                val selected = acct.id == selectedAccountId
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        )
+                        .appleClickable(pressedScale = 0.96f) { onSelect(acct.id) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AccountInlineIcon(icon = acct.icon, name = acct.name, size = 16.dp)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = acct.name,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
     }
 }

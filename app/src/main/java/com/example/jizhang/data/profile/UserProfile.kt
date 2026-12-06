@@ -29,5 +29,8 @@ data class UserProfile(
     val specialAdditionalDeductionCents: Long = 0L,
     val otherDeductionCents: Long = 0L,
     val salaryDayOfMonth: Int = 10,
-    val lastAutoRecordedYm: Int = 0
+    val lastAutoRecordedYm: Int = 0,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val defaultIncomeAccountId: Long? = null
 )

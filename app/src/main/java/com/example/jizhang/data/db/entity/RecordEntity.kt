@@ -12,7 +12,8 @@ import kotlinx.serialization.Serializable
         Index("ledgerId", "occurredAt"),   // 覆盖「某账本某时间段」的主查询
         Index("categoryId"),
         Index("recurringOccurrence", unique = true),
-        Index("occurredAt")                // 覆盖全账本汇总
+        Index("occurredAt"),               // 覆盖全账本汇总
+        Index("accountId", "occurredAt")   // 覆盖按账户明细与筛选查询
     ]
 )
 data class RecordEntity(
@@ -31,5 +32,8 @@ data class RecordEntity(
     val recurringOccurrence: String? = null,
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val recurringAuto: Boolean? = null
+    val recurringAuto: Boolean? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val accountId: Long? = null
 )

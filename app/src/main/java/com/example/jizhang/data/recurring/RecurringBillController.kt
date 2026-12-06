@@ -2,8 +2,10 @@ package com.example.jizhang.data.recurring
 
 import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
@@ -24,7 +26,8 @@ class RecurringBillController(
     private val userPreferences: UserPreferences,
     private val recordRepo: RecordRepo,
     private val ledgerRepo: LedgerRepo,
-    private val categoryRepo: CategoryRepo
+    private val categoryRepo: CategoryRepo,
+    private val accountRepo: AccountRepo? = null
 ) {
     companion object {
         private const val MAX_CATCH_UP_PER_BILL = 12
@@ -92,6 +95,8 @@ class RecurringBillController(
             val activeLedgers = ledgerRepo.activeLedgers.first()
             val allCategories = categoryRepo.allCategories.first()
             if (activeLedgers.isEmpty() || allCategories.isEmpty()) return@withExclusiveAccess BatchOutcome(0, 0, false)
+            val accountModeEnabled = userPreferences.accountModeEnabled.first()
+            val activeAccounts = if (accountModeEnabled) accountRepo?.activeAccounts?.first().orEmpty() else emptyList()
 
             var insertedCount = 0
             var advancedCount = 0
@@ -104,6 +109,7 @@ class RecurringBillController(
                 } else {
                     val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers)
                     val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories)
+                    val targetAccountId = if (accountModeEnabled) resolveAccountId(bill.accountId, activeAccounts) else null
                     if (targetLedgerId == null || targetCategoryId == null) {
                         bill
                     } else {
@@ -125,7 +131,8 @@ class RecurringBillController(
                                 categoryId = targetCategoryId,
                                 occurredAt = occurredAt,
                                 note = note,
-                                automatic = true
+                                automatic = true,
+                                accountId = targetAccountId
                             )
                             val posted = res.record
                             val notYetCounted = res.inserted ||
@@ -194,8 +201,11 @@ class RecurringBillController(
 
             val activeLedgers = ledgerRepo.activeLedgers.first()
             val allCategories = categoryRepo.allCategories.first()
+            val accountModeEnabled = userPreferences.accountModeEnabled.first()
+            val activeAccounts = if (accountModeEnabled) accountRepo?.activeAccounts?.first().orEmpty() else emptyList()
             val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers) ?: return@withExclusiveAccess false
             val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories) ?: return@withExclusiveAccess false
+            val targetAccountId = if (accountModeEnabled) resolveAccountId(bill.accountId, activeAccounts) else null
 
             val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
             val recordDate = if (dueDate.isAfter(today)) today else dueDate
@@ -209,7 +219,8 @@ class RecurringBillController(
                 categoryId = targetCategoryId,
                 occurredAt = occurredAt,
                 note = buildRecordNote(bill, isAuto = false),
-                automatic = false
+                automatic = false,
+                accountId = targetAccountId
             )
             val posted = res.record
             val notYetCounted = res.inserted ||
@@ -340,6 +351,11 @@ class RecurringBillController(
     private fun resolveLedgerId(preferredId: Long, activeLedgers: List<LedgerEntity>): Long? {
         return activeLedgers.find { it.id == preferredId }?.id
             ?: activeLedgers.firstOrNull()?.id
+    }
+
+    private fun resolveAccountId(preferredId: Long?, activeAccounts: List<AccountEntity>): Long? {
+        if (preferredId == null) return null
+        return activeAccounts.find { it.id == preferredId }?.id
     }
 
     private fun resolveCategoryId(

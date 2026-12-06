@@ -5,11 +5,8 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Transaction
 import androidx.room.Update
 import com.example.jizhang.data.db.entity.RecordEntity
-import com.example.jizhang.data.db.entity.RecordTagEntity
-import com.example.jizhang.data.db.entity.TagEntity
 import kotlinx.coroutines.flow.Flow
 
 data class CategorySumRow(
@@ -43,7 +40,10 @@ data class RecordWithCategoryAndTags(
     val categoryColor: Int,
     val parentCategoryId: Long?,
     val parentCategoryName: String?,
-    val recurringAuto: Boolean? = null
+    val recurringAuto: Boolean? = null,
+    val accountId: Long? = null,
+    val accountName: String? = null,
+    val accountIcon: String? = null
 )
 
 @Dao
@@ -55,6 +55,7 @@ interface RecordDao {
         AND occurredAt >= :from AND occurredAt < :to AND (recurringOccurrence IS NOT NULL
         OR note LIKE '%[周期自动]' OR note LIKE '%[周期账单]')""")
     fun recurringExpense(from: Long, to: Long): Flow<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: RecordEntity): Long
 
@@ -79,16 +80,39 @@ interface RecordDao {
     @Query("""
         SELECT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
                r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
+               r.accountId, a.name AS accountName, a.icon AS accountIcon,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r
         JOIN categories c ON c.id = r.categoryId
         LEFT JOIN categories p ON p.id = c.parentId
+        LEFT JOIN accounts a ON a.id = r.accountId
         WHERE (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
           AND r.occurredAt >= :from AND r.occurredAt < :to
         ORDER BY r.occurredAt DESC, r.id DESC
     """)
-    fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?): Flow<List<RecordWithCategoryAndTags>>
+    fun getRecordsByRange(
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        accountId: Long? = null
+    ): Flow<List<RecordWithCategoryAndTags>>
+
+    @Query("""
+        SELECT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
+               r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
+               r.accountId, a.name AS accountName, a.icon AS accountIcon,
+               c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
+               c.parentId AS parentCategoryId, p.name AS parentCategoryName
+        FROM records r
+        JOIN categories c ON c.id = r.categoryId
+        LEFT JOIN categories p ON p.id = c.parentId
+        LEFT JOIN accounts a ON a.id = r.accountId
+        WHERE r.accountId = :accountId
+        ORDER BY r.occurredAt DESC, r.id DESC
+    """)
+    fun getRecordsByAccount(accountId: Long): Flow<List<RecordWithCategoryAndTags>>
 
     // 某时间段内按分类汇总（分析页饼图 / 排行榜的数据源）
     @Query("""
@@ -99,11 +123,16 @@ interface RecordDao {
         WHERE r.type = :type
           AND r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
         GROUP BY c.id
         ORDER BY totalCents DESC
     """)
     fun sumByCategory(
-        type: Int, from: Long, to: Long, ledgerId: Long?
+        type: Int,
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        accountId: Long? = null
     ): Flow<List<CategorySumRow>>
 
     // 某时间段内按一级分类汇总
@@ -119,12 +148,40 @@ interface RecordDao {
         WHERE r.type = :type
           AND r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
         GROUP BY COALESCE(p.id, c.id)
         ORDER BY totalCents DESC
     """)
     fun sumByPrimaryCategory(
-        type: Int, from: Long, to: Long, ledgerId: Long?
+        type: Int,
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        accountId: Long? = null
     ): Flow<List<CategorySumRow>>
+
+    // 某时间段内按账户汇总（统计页「账户消费/收入占比」卡片数据源，含未关联账户）
+    @Query("""
+        SELECT r.accountId AS accountId,
+               a.name AS accountName,
+               a.icon AS accountIcon,
+               a.colorArgb AS colorArgb,
+               SUM(r.amountCents) AS totalCents,
+               COUNT(*) AS cnt
+        FROM records r
+        LEFT JOIN accounts a ON a.id = r.accountId
+        WHERE r.type = :type
+          AND r.occurredAt >= :from AND r.occurredAt < :to
+          AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+        GROUP BY r.accountId
+        ORDER BY totalCents DESC
+    """)
+    fun sumByAccount(
+        type: Int,
+        from: Long,
+        to: Long,
+        ledgerId: Long?
+    ): Flow<List<AccountSumRow>>
 
     // 按月汇总（多月趋势折线的数据源）
     @Query("""
@@ -135,10 +192,16 @@ interface RecordDao {
         WHERE r.type IN (0, 1)
           AND r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
         GROUP BY ym
         ORDER BY ym
     """)
-    fun sumByMonth(from: Long, to: Long, ledgerId: Long?): Flow<List<MonthSumRow>>
+    fun sumByMonth(
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        accountId: Long? = null
+    ): Flow<List<MonthSumRow>>
 
     // 某月总支出与总收入（排除了 type = 2 EXCLUDE）
     @Query("""
@@ -148,37 +211,56 @@ interface RecordDao {
         FROM records r
         WHERE r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
     """)
-    fun getSummaryByRange(from: Long, to: Long, ledgerId: Long?): Flow<MonthSumRow?>
+    fun getSummaryByRange(
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        accountId: Long? = null
+    ): Flow<MonthSumRow?>
 
     // 单笔最大支出 Top N
     @Query("""
         SELECT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
                r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
+               r.accountId, a.name AS accountName, a.icon AS accountIcon,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r
         JOIN categories c ON c.id = r.categoryId
         LEFT JOIN categories p ON p.id = c.parentId
+        LEFT JOIN accounts a ON a.id = r.accountId
         WHERE r.type = 0
           AND r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR r.accountId = :accountId)
         ORDER BY r.amountCents DESC
         LIMIT :limit
     """)
-    fun getTopExpenses(from: Long, to: Long, ledgerId: Long?, limit: Int = 10): Flow<List<RecordWithCategoryAndTags>>
+    fun getTopExpenses(
+        from: Long,
+        to: Long,
+        ledgerId: Long?,
+        limit: Int = 10,
+        accountId: Long? = null
+    ): Flow<List<RecordWithCategoryAndTags>>
 
-    // 多条件搜索（支持 keyword 模糊匹配备注、分类名或一级分类名，支持 categoryId 匹配一级或二级分类）
+    // 多条件搜索（支持 keyword 模糊匹配备注、分类名、一级分类名或账户名，支持 accountId 与未关联账户筛选）
+    // accountId == -1L 表示筛选「未关联账户（accountId IS NULL）」；null 表示不限账户
     @Query("""
         SELECT DISTINCT r.id, r.ledgerId, r.categoryId, r.amountCents, r.type, r.occurredAt,
                r.note, r.imagePath, r.createdAt, r.updatedAt, r.recurringAuto,
+               r.accountId, a.name AS accountName, a.icon AS accountIcon,
                c.name AS categoryName, c.icon AS categoryIcon, c.colorArgb AS categoryColor,
                c.parentId AS parentCategoryId, p.name AS parentCategoryName
         FROM records r
         JOIN categories c ON c.id = r.categoryId
         LEFT JOIN categories p ON p.id = c.parentId
+        LEFT JOIN accounts a ON a.id = r.accountId
         LEFT JOIN record_tags rt ON rt.recordId = r.id
         WHERE (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
+          AND (:accountId IS NULL OR (:accountId = -1 AND r.accountId IS NULL) OR r.accountId = :accountId)
           AND (:categoryId IS NULL OR r.categoryId = :categoryId OR c.parentId = :categoryId)
           AND (:tagId IS NULL OR rt.tagId = :tagId)
           AND (:type IS NULL OR r.type = :type)
@@ -186,7 +268,7 @@ interface RecordDao {
           AND (:maxAmount IS NULL OR r.amountCents <= :maxAmount)
           AND (:from IS NULL OR r.occurredAt >= :from)
           AND (:to IS NULL OR r.occurredAt < :to)
-          AND (:keyword IS NULL OR r.note LIKE '%' || :keyword || '%' ESCAPE '\' OR c.name LIKE '%' || :keyword || '%' ESCAPE '\' OR p.name LIKE '%' || :keyword || '%' ESCAPE '\')
+          AND (:keyword IS NULL OR r.note LIKE '%' || :keyword || '%' ESCAPE '\' OR c.name LIKE '%' || :keyword || '%' ESCAPE '\' OR p.name LIKE '%' || :keyword || '%' ESCAPE '\' OR a.name LIKE '%' || :keyword || '%' ESCAPE '\')
         ORDER BY r.occurredAt DESC
     """)
     fun searchRecords(
@@ -198,11 +280,18 @@ interface RecordDao {
         maxAmount: Long?,
         from: Long?,
         to: Long?,
-        keyword: String?
+        keyword: String?,
+        accountId: Long? = null
     ): Flow<List<RecordWithCategoryAndTags>>
 
     @Query("SELECT COUNT(*) FROM records WHERE categoryId = :categoryId")
     suspend fun countRecordsByCategoryId(categoryId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM records WHERE accountId = :accountId")
+    suspend fun countRecordsByAccountId(accountId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM records WHERE accountId IS NOT NULL")
+    suspend fun countRecordsWithAccount(): Int
 
     @Query("UPDATE records SET categoryId = :targetCategoryId, updatedAt = :updatedAt WHERE categoryId = :sourceCategoryId")
     suspend fun migrateRecordsCategory(

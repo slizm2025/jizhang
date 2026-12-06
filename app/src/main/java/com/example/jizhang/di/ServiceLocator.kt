@@ -5,6 +5,7 @@ import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.durable.DurableItemController
 import com.example.jizhang.data.recurring.RecurringBillController
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.BudgetRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -53,6 +54,16 @@ object ServiceLocator {
         BudgetRepo(database.budgetDao())
     }
 
+    val accountRepo: AccountRepo by lazy {
+        AccountRepo(
+            database = database,
+            accountDao = database.accountDao(),
+            transferDao = database.accountTransferDao(),
+            adjustmentDao = database.accountAdjustmentDao(),
+            recordDao = database.recordDao()
+        )
+    }
+
     val updateController: UpdateController by lazy {
         UpdateController(userPreferences)
     }
@@ -62,7 +73,8 @@ object ServiceLocator {
             userPreferences = userPreferences,
             recordRepo = recordRepo,
             ledgerRepo = ledgerRepo,
-            categoryRepo = categoryRepo
+            categoryRepo = categoryRepo,
+            accountRepo = accountRepo
         )
     }
 

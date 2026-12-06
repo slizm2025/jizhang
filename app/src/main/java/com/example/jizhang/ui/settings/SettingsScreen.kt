@@ -85,6 +85,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToLedgerManage: () -> Unit,
     onNavigateToCategoryManage: () -> Unit,
+    onNavigateToAccounts: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     onNavigateToRecurring: () -> Unit = {},
     onNavigateToDurable: () -> Unit = {},
@@ -268,6 +269,73 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Text("账本管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                        }
+
+                        AppleListDivider(startIndent = 70.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SettingIconBadge(
+                                resId = R.drawable.ic_nav_accounts,
+                                bgTint = Color(0xFFECF6F0),
+                                contentDescription = "账户模式"
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("账户模式", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (uiState.accountModeEnabled) {
+                                        "已开启 · 收支必选账户，支持转账与余额校准"
+                                    } else {
+                                        "默认关闭 · 开启后可管理微信/支付宝/银行卡余额"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = uiState.accountModeEnabled,
+                                onCheckedChange = { viewModel.setAccountModeEnabled(it) }
+                            )
+                        }
+
+                        if (uiState.accountModeEnabled) {
+                            AppleListDivider(startIndent = 70.dp)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .appleClickable(pressedScale = 0.98f) { onNavigateToAccounts() }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SettingIconBadge(
+                                    resId = R.drawable.ic_acct_bank_card,
+                                    bgTint = Color(0xFFFAF3E8),
+                                    contentDescription = "账户与资产"
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("账户与资产", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        "${uiState.activeAccountCount} 个活跃账户 · 总资产 ¥${Money.formatCents(uiState.totalAssetsCents)}",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                            }
                         }
 
                         AppleListDivider(startIndent = 70.dp)

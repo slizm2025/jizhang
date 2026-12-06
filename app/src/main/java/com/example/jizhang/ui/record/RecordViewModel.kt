@@ -3,11 +3,13 @@ package com.example.jizhang.ui.record
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
@@ -44,6 +46,10 @@ data class RecordUiState(
     val ledgers: List<LedgerEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val tags: List<TagEntity> = emptyList(),
+    val accountModeEnabled: Boolean = false,
+    val accounts: List<AccountEntity> = emptyList(),
+    val selectedAccountId: Long? = null,
+    val editingLegacyUnassignedAccount: Boolean = false,
     val isSaved: Boolean = false,
     val isLoading: Boolean = true
 )
@@ -52,7 +58,8 @@ class RecordViewModel(
     private val recordRepo: RecordRepo = ServiceLocator.recordRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo,
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordUiState())
@@ -64,6 +71,8 @@ class RecordViewModel(
     private var originalRecord: RecordEntity? = null
     private var typeJob: Job? = null
     private var initialDateApplied = false
+    private var initialAccountApplied = false
+    private var pendingInitialAccountId: Long? = null
 
     /**
      * 初始化任务的句柄。loadRecordForEdit 必须先 join 它，否则两个协程会竞争 _uiState：
@@ -77,6 +86,16 @@ class RecordViewModel(
         val tags = recordRepo.allTags.first()
         val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), _uiState.value.type)
         val defaultCategory = RecordFormOptions.defaultCategory(categories)
+        val accountModeEnabled = userPreferences.accountModeEnabled.first()
+        val activeAccounts = accountRepo.activeAccounts.first()
+        val lastUsedAccountId = userPreferences.lastUsedAccountId.first()
+        val defaultAccountId = if (!accountModeEnabled) {
+            null
+        } else {
+            pendingInitialAccountId?.takeIf { id -> activeAccounts.any { it.id == id } }
+                ?: lastUsedAccountId?.takeIf { id -> activeAccounts.any { it.id == id } }
+                ?: activeAccounts.firstOrNull()?.id
+        }
 
         _uiState.update {
             it.copy(
@@ -86,8 +105,21 @@ class RecordViewModel(
                 categories = categories,
                 selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
                 selectedCategoryId = defaultCategory?.id ?: 0L,
+                accountModeEnabled = accountModeEnabled,
+                accounts = activeAccounts,
+                selectedAccountId = if (it.editingRecordId != null) it.selectedAccountId else defaultAccountId,
                 isLoading = it.editingRecordId != null
             )
+        }
+    }
+
+    fun setInitialAccountId(accountId: Long) {
+        if (initialAccountApplied || _uiState.value.editingRecordId != null) return
+        initialAccountApplied = true
+        pendingInitialAccountId = accountId
+        val state = _uiState.value
+        if (state.accountModeEnabled && state.accounts.any { it.id == accountId }) {
+            _uiState.update { it.copy(selectedAccountId = accountId) }
         }
     }
 
@@ -105,6 +137,7 @@ class RecordViewModel(
             val tags = recordRepo.getTagsForRecordSync(recordId).map { it.id }.toSet()
             val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), record.type, record.categoryId)
             val ledgers = ledgerRepo.allLedgers.first().filter { !it.archived || it.id == record.ledgerId }
+            val accounts = accountRepo.allAccounts.first().filter { !it.archived || it.id == record.accountId }
             val selectedCat = categories.find { it.id == record.categoryId }
             val primaryId = if (selectedCat?.parentId != null) {
                 selectedCat.parentId
@@ -126,6 +159,9 @@ class RecordViewModel(
                     selectedTagIds = tags,
                     categories = categories,
                     ledgers = ledgers,
+                    accounts = accounts,
+                    selectedAccountId = record.accountId,
+                    editingLegacyUnassignedAccount = record.accountId == null,
                     isLoading = false
                 )
             }
@@ -174,6 +210,10 @@ class RecordViewModel(
 
     fun setLedgerId(id: Long) {
         _uiState.update { it.copy(selectedLedgerId = id) }
+    }
+
+    fun setAccountId(id: Long?) {
+        _uiState.update { it.copy(selectedAccountId = id) }
     }
 
     fun setCategoryId(id: Long) {
@@ -232,6 +272,13 @@ class RecordViewModel(
             viewModelScope.launch { _message.emit("请选择一个账本") }
             return
         }
+        val requiresAccount = state.accountModeEnabled &&
+            state.type != RecordType.EXCLUDE &&
+            !(state.editingRecordId != null && state.editingLegacyUnassignedAccount)
+        if (requiresAccount && state.selectedAccountId == null) {
+            viewModelScope.launch { _message.emit("请选择一个账户") }
+            return
+        }
 
         isSaving = true
         viewModelScope.launch {
@@ -247,6 +294,24 @@ class RecordViewModel(
                     _message.emit("该分类已隐藏或不存在，请选择其他分类")
                     return@launch
                 }
+                val resolvedAccountId: Long? = if (!state.accountModeEnabled) {
+                    null
+                } else if (state.type == RecordType.EXCLUDE) {
+                    null
+                } else {
+                    val acctId = state.selectedAccountId
+                    if (acctId != null) {
+                        val acct = accountRepo.getAccountById(acctId)
+                        val retainingOriginalAccount = originalRecord?.accountId == acctId
+                        if (acct == null || (acct.archived && !retainingOriginalAccount)) {
+                            _message.emit("该账户已归档或不存在，请选择其他账户")
+                            return@launch
+                        }
+                        acctId
+                    } else {
+                        null
+                    }
+                }
                 if (state.editingRecordId != null) {
                     recordRepo.updateRecord(
                         recordId = state.editingRecordId,
@@ -257,7 +322,9 @@ class RecordViewModel(
                         occurredAt = state.occurredAt,
                         note = state.note,
                         imagePath = state.imagePath,
-                        tagIds = state.selectedTagIds.toList()
+                        tagIds = state.selectedTagIds.toList(),
+                        accountId = resolvedAccountId,
+                        preserveExistingAccount = !state.accountModeEnabled
                     )
                 } else {
                     recordRepo.insertRecord(
@@ -268,8 +335,15 @@ class RecordViewModel(
                         occurredAt = state.occurredAt,
                         note = state.note,
                         imagePath = state.imagePath,
-                        tagIds = state.selectedTagIds.toList()
+                        tagIds = state.selectedTagIds.toList(),
+                        accountId = resolvedAccountId
                     )
+                }
+                if (state.accountModeEnabled && resolvedAccountId != null) {
+                    val savedAcct = accountRepo.getAccountById(resolvedAccountId)
+                    if (savedAcct != null && !savedAcct.archived) {
+                        userPreferences.setLastUsedAccountId(resolvedAccountId)
+                    }
                 }
                 ServiceLocator.notifyCloudDataChangedIfInitialized()
                 _uiState.update { it.copy(isSaved = true) }

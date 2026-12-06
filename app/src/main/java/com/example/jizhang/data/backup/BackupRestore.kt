@@ -75,7 +75,12 @@ object BackupRestore {
             try {
                 // 数据库事务已提交，附加设置恢复放在 NonCancellable 中防止退出页面造成双存储分裂
                 withContext(NonCancellable) {
-                    userPreferences?.restoreSettings(dto.userProfile, dto.recurringBills, dto.durableItems)
+                    userPreferences?.restoreSettings(
+                        dto.userProfile,
+                        dto.recurringBills,
+                        dto.durableItems,
+                        dto.accountModeEnabled
+                    )
                 }
             } catch (e: Exception) {
                 throw PartialRestoreException("流水已恢复，但附加设置恢复失败。可在本地快照中回滚：${snapshot.name}", e)

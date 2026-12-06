@@ -1,0 +1,265 @@
+package com.example.jizhang.data.repo
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import com.example.jizhang.data.backup.CsvExport
+import com.example.jizhang.data.backup.JsonBackup
+import com.example.jizhang.data.backup.hasUserData
+import com.example.jizhang.data.datastore.UserPreferences
+import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.CategoryEntity
+import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.db.entity.RecordEntity
+import com.example.jizhang.data.db.entity.RecordType
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+class AccountSystemTest {
+
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var accountRepo: AccountRepo
+    private lateinit var recordRepo: RecordRepo
+    private val migrationDbName = "test_migration_v4_v5.db"
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        context.deleteDatabase(migrationDbName)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        accountRepo = AccountRepo(
+            database = db,
+            accountDao = db.accountDao(),
+            transferDao = db.accountTransferDao(),
+            adjustmentDao = db.accountAdjustmentDao(),
+            recordDao = db.recordDao()
+        )
+        recordRepo = RecordRepo(
+            database = db,
+            recordDao = db.recordDao(),
+            recordTagDao = db.recordTagDao(),
+            tagDao = db.tagDao()
+        )
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        context.deleteDatabase(migrationDbName)
+    }
+
+    private suspend fun seedLedgerAndCategories(): Pair<Long, Pair<Long, Long>> {
+        val ledgerId = db.ledgerDao().insert(
+            LedgerEntity(name = "日常", icon = "art:ledger_daily", colorArgb = -1, createdAt = 1000L)
+        )
+        val expCatId = db.categoryDao().insert(
+            CategoryEntity(parentId = null, name = "餐饮", icon = "art:food", colorArgb = -1, type = RecordType.EXPENSE, sortOrder = 0)
+        )
+        val incCatId = db.categoryDao().insert(
+            CategoryEntity(parentId = null, name = "工资", icon = "art:salary", colorArgb = -2, type = RecordType.INCOME, sortOrder = 0)
+        )
+        return ledgerId to (expCatId to incCatId)
+    }
+
+    @Test
+    fun balanceFormulaCombinesInitialRecordsTransfersFeeAndCalibrationAcrossLedgers() = runBlocking {
+        val (ledger1, cats) = seedLedgerAndCategories()
+        val (expCatId, incCatId) = cats
+        val ledger2 = db.ledgerDao().insert(
+            LedgerEntity(name = "旅行", icon = "art:ledger_travel", colorArgb = -2, createdAt = 1000L)
+        )
+
+        val wechatId = accountRepo.createAccount("微信", "acct:wechat", -1, initialBalanceCents = 1000_00L)
+        val bankId = accountRepo.createAccount("银行卡", "acct:bank_card", -2, initialBalanceCents = 5000_00L)
+
+        // 跨两个账本记支/收/不计入
+        recordRepo.insertRecord(ledger1, expCatId, 25_00L, RecordType.EXPENSE, 1000L, "午饭", null, emptyList(), accountId = wechatId)
+        recordRepo.insertRecord(ledger2, expCatId, 100_00L, RecordType.EXPENSE, 1100L, "门票", null, emptyList(), accountId = wechatId)
+        recordRepo.insertRecord(ledger1, incCatId, 200_00L, RecordType.INCOME, 1200L, "红包", null, emptyList(), accountId = wechatId)
+        // 不计入统计不影响余额
+        recordRepo.insertRecord(ledger1, expCatId, 999_00L, RecordType.EXCLUDE, 1300L, "不计入", null, emptyList(), accountId = wechatId)
+
+        // 银行卡 -> 微信 转账 500 元，手续费 1 元（银行卡扣 501，微信加 500）
+        accountRepo.createTransfer(
+            fromAccountId = bankId,
+            toAccountId = wechatId,
+            amountCents = 500_00L,
+            feeCents = 1_00L,
+            occurredAt = 1400L,
+            note = "充值"
+        )
+
+        // 预期余额：
+        // 微信 = 1000 - 25 - 100 + 200 + 500 = 1575.00
+        // 银行卡 = 5000 - 501 = 4499.00
+        var map = accountRepo.allAccountsWithBalance.first().associate { it.account.id to it.balanceCents }
+        assertEquals(1575_00L, map[wechatId])
+        assertEquals(4499_00L, map[bankId])
+
+        // 校准微信到 1550.00 -> 应写入 delta = -25.00
+        val delta = accountRepo.calibrateBalance(wechatId, 1550_00L, note = "对账")
+        assertEquals(-25_00L, delta)
+        map = accountRepo.allAccountsWithBalance.first().associate { it.account.id to it.balanceCents }
+        assertEquals(1550_00L, map[wechatId])
+
+        // 相同金额再次校准返回 0，不新增记录
+        assertEquals(0L, accountRepo.calibrateBalance(wechatId, 1550_00L))
+        val adjustments = accountRepo.getAdjustmentsForAccount(wechatId).first()
+        assertEquals(1, adjustments.size)
+
+        // 撤销校准 -> 余额回到 1575.00
+        accountRepo.deleteAdjustment(adjustments.first().id)
+        map = accountRepo.allAccountsWithBalance.first().associate { it.account.id to it.balanceCents }
+        assertEquals(1575_00L, map[wechatId])
+    }
+
+    @Test
+    fun guardedArchiveAndConditionalDeleteProtectHistoryAndLastActiveAccount() = runBlocking {
+        val (ledgerId, cats) = seedLedgerAndCategories()
+        val acct1 = accountRepo.createAccount("微信", "acct:wechat", -1)
+        val acct2 = accountRepo.createAccount("现金", "acct:cash", -2)
+
+        recordRepo.insertRecord(ledgerId, cats.first, 10_00L, RecordType.EXPENSE, 1000L, "测试", null, emptyList(), accountId = acct1)
+
+        // acct1 有流水引用 -> 不允许删除，允许归档（此时还有 acct2 活跃）
+        assertEquals(AccountDeleteResult.HAS_REFERENCES, accountRepo.deleteAccountIfUnused(acct1))
+        assertTrue(accountRepo.archiveAccountGuarded(acct1, archived = true))
+
+        // acct2 是最后一个活跃账户 -> 既不能归档也不能删除
+        assertFalse(accountRepo.archiveAccountGuarded(acct2, archived = true))
+        assertEquals(AccountDeleteResult.LAST_ACTIVE_ACCOUNT, accountRepo.deleteAccountIfUnused(acct2))
+
+        // 恢复 acct1 后，无引用的 acct2 可以直接删除
+        assertTrue(accountRepo.archiveAccountGuarded(acct1, archived = false))
+        assertEquals(AccountDeleteResult.DELETED, accountRepo.deleteAccountIfUnused(acct2))
+        assertEquals(1, db.accountDao().count())
+    }
+
+    @Test
+    fun backupRoundTripAndLegacyRestoreAndAdaptiveCsv() = runBlocking {
+        val prefs = UserPreferences(context)
+        prefs.setAccountModeEnabled(true)
+        val (ledgerId, cats) = seedLedgerAndCategories()
+        val acct1 = accountRepo.createAccount("微信", "acct:wechat", -1, initialBalanceCents = 200_00L)
+        val acct2 = accountRepo.createAccount("银行卡", "acct:bank_card", -2, initialBalanceCents = 3000_00L)
+
+        recordRepo.insertRecord(ledgerId, cats.first, 35_50L, RecordType.EXPENSE, 1700000000000L, "咖啡", null, emptyList(), accountId = acct1)
+        accountRepo.createTransfer(acct2, acct1, 100_00L, feeCents = 10L, occurredAt = 1700000500000L, note = "转零钱")
+        accountRepo.calibrateBalance(acct1, 260_00L, note = "对账")
+
+        // CSV 在开启账户模式时应包含「账户」列和转账行
+        val csvWithAccounts = CsvExport.exportToCsv(db, prefs)
+        assertTrue(csvWithAccounts.contains("日期,时间,账本,账户,一级分类,二级分类,类型,金额(元),备注,标签"))
+        assertTrue(csvWithAccounts.contains("银行卡→微信"))
+        assertTrue(csvWithAccounts.contains("手续费 ¥0.10"))
+
+        // 备份 JSON 全量往返
+        val dto = JsonBackup.createBackupDto(db, prefs)
+        assertTrue(dto.hasUserData())
+        assertEquals(true, dto.accountModeEnabled)
+        assertEquals(2, dto.accounts?.size)
+        assertEquals(1, dto.accountTransfers?.size)
+        assertEquals(1, dto.accountAdjustments?.size)
+
+        val jsonStr = JsonBackup.encodeDto(dto)
+        val restoreDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            prefs.setAccountModeEnabled(false)
+            val result = JsonBackup.restoreFromJson(restoreDb, jsonStr, prefs)
+            assertTrue(result.isSuccess)
+            assertEquals(true, prefs.accountModeEnabled.first())
+            assertEquals(2, restoreDb.accountDao().count())
+            assertEquals(1, restoreDb.accountTransferDao().count())
+            assertEquals(1, restoreDb.accountAdjustmentDao().count())
+            val restoredRecord = restoreDb.recordDao().getAllRecords().first().single()
+            assertEquals(acct1, restoredRecord.accountId)
+
+            // 模拟旧版 v1 备份（去掉 account 字段与 record.accountId）-> 无损恢复并自动关闭账户模式 + 补齐 4 个预置账户
+            val legacyObj = JSONObject(jsonStr).apply {
+                remove("accountModeEnabled")
+                remove("accounts")
+                remove("accountTransfers")
+                remove("accountAdjustments")
+                val recs = getJSONArray("records")
+                for (i in 0 until recs.length()) {
+                    recs.getJSONObject(i).remove("accountId")
+                }
+            }
+            val legacyRes = JsonBackup.restoreFromJson(restoreDb, legacyObj.toString(), prefs)
+            assertTrue(legacyRes.isSuccess)
+            assertEquals(false, prefs.accountModeEnabled.first())
+            assertEquals(4, restoreDb.accountDao().count())
+            assertNull(restoreDb.recordDao().getAllRecords().first().single().accountId)
+
+            // 未开启账户模式且无账户关联/转账时，CSV 保持原 9 列
+            val csvLegacy = CsvExport.exportToCsv(restoreDb, prefs)
+            assertTrue(csvLegacy.contains("日期,时间,账本,一级分类,二级分类,类型,金额(元),备注,标签"))
+            assertFalse(csvLegacy.contains("日期,时间,账本,账户,"))
+        } finally {
+            restoreDb.close()
+        }
+    }
+
+    @Test
+    fun migrationFromV4ToV5PreservesRecordsAndSeedsPresetAccounts() = runBlocking {
+        val dbFile = context.getDatabasePath(migrationDbName)
+        dbFile.parentFile?.mkdirs()
+
+        val schemaStream = javaClass.classLoader!!.getResourceAsStream("com.example.jizhang.data.db.AppDatabase/4.json")!!
+        val schemaJson = JSONObject(schemaStream.bufferedReader().use { it.readText() })
+        val dbObj = schemaJson.getJSONObject("database")
+        val rawDb = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        val entities = dbObj.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val e = entities.getJSONObject(i)
+            val tableName = e.getString("tableName")
+            rawDb.execSQL(e.getString("createSql").replace("`\${TABLE_NAME}`", "`$tableName`"))
+            val indices = e.optJSONArray("indices")
+            if (indices != null) {
+                for (j in 0 until indices.length()) {
+                    rawDb.execSQL(indices.getJSONObject(j).getString("createSql").replace("`\${TABLE_NAME}`", "`$tableName`"))
+                }
+            }
+        }
+        rawDb.version = 4
+        rawDb.execSQL("INSERT INTO ledgers VALUES (1, '日常', 'art:ledger_daily', -1, 0, 0, 1000)")
+        rawDb.execSQL("INSERT INTO categories VALUES (10, NULL, '餐饮', 'art:food', -1, 0, 0, 0, 1)")
+        rawDb.execSQL("INSERT INTO records VALUES (100, 1, 10, 2850, 0, 1700000000000, '老流水', NULL, 1000, 1000, NULL, NULL)")
+        rawDb.close()
+
+        val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
+            .addMigrations(AppDatabase.MIGRATION_4_5)
+            .build()
+        try {
+            val recs = upgraded.recordDao().getAllRecords().first()
+            assertEquals(1, recs.size)
+            assertEquals(2850L, recs[0].amountCents)
+            assertNull(recs[0].accountId)
+
+            val accounts = upgraded.accountDao().getAllAccounts().first()
+            assertEquals(4, accounts.size)
+            assertEquals(listOf("微信", "支付宝", "银行卡", "现金"), accounts.map { it.name })
+        } finally {
+            upgraded.close()
+        }
+    }
+}
