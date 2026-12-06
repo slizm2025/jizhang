@@ -1,7 +1,7 @@
 package com.example.jizhang.ui.stats
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -415,12 +416,19 @@ private fun PolarRhythmClockSection(buckets: List<TimeSlotBucket>) {
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val surfaceColor = MaterialTheme.colorScheme.surface
 
-    val popFraction by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = if (isReducedMotion) spring(stiffness = Spring.StiffnessHigh)
-        else spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
-        label = "clockPetalPop"
-    )
+    val popAnim = remember { Animatable(1f) }
+    LaunchedEffect(safeIdx, isReducedMotion) {
+        if (isReducedMotion) {
+            popAnim.snapTo(1f)
+        } else {
+            popAnim.snapTo(0f)
+            popAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+    }
+    val popFraction = popAnim.value
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -436,30 +444,30 @@ private fun PolarRhythmClockSection(buckets: List<TimeSlotBucket>) {
                 modifier = Modifier.size(164.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // 四向钟点刻度标签
+                // 四向钟点边界刻度标签（与四时段 22–05 / 05–11 / 11–17 / 17–22 顺时针严格对齐）
                 Text(
-                    text = "00",
+                    text = "22",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
                 Text(
-                    text = "06",
+                    text = "05",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 )
                 Text(
-                    text = "12",
+                    text = "11",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
                 Text(
-                    text = "18",
+                    text = "17",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -620,9 +628,12 @@ private fun PolarRhythmClockSection(buckets: List<TimeSlotBucket>) {
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
                     )
                     Text(
-                        text = "${focused.count} 笔 · 笔均 ¥${Money.formatCents(avgPerTx)}",
+                        text = "${focused.count}笔 · 均 ¥${Money.formatCents(avgPerTx)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 

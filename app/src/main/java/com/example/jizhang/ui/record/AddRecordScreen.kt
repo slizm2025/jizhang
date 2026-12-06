@@ -119,9 +119,18 @@ fun AddRecordScreen(
 
     var isKeyboardMinimized by remember { mutableStateOf(false) }
     var isNoteFocused by remember { mutableStateOf(false) }
+    var wasImeVisible by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTagBar by remember { mutableStateOf(false) }
+
+    // 系统返回键或键盘自带收起按钮隐藏输入法时不会自动失焦，主动清除焦点以立即恢复底部数字键盘
+    LaunchedEffect(isImeVisible) {
+        if (wasImeVisible && !isImeVisible && isNoteFocused) {
+            focusManager.clearFocus()
+        }
+        wasImeVisible = isImeVisible
+    }
 
     val hideCustomKeypadForIme = isImeVisible || isNoteFocused
 

@@ -382,17 +382,19 @@ fun BudgetScreen(
                                             size = arcSize,
                                             style = Stroke(width = strokePx, cap = StrokeCap.Round)
                                         )
-                                        // 已花费弧
-                                        val sweep = (ratio.coerceIn(0f, 1f) * 180f * animProgress.value).coerceAtLeast(0.5f)
-                                        drawArc(
-                                            color = color,
-                                            startAngle = 180f,
-                                            sweepAngle = sweep,
-                                            useCenter = false,
-                                            topLeft = arcTopLeft,
-                                            size = arcSize,
-                                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                                        )
+                                        // 已花费弧（仅在产生支出后绘制，避免 0 支出时在起点残留圆点）
+                                        if (uiState.totalUsedCents > 0L) {
+                                            val sweep = (ratio.coerceIn(0f, 1f) * 180f * animProgress.value).coerceAtLeast(0.5f)
+                                            drawArc(
+                                                color = color,
+                                                startAngle = 180f,
+                                                sweepAngle = sweep,
+                                                useCenter = false,
+                                                topLeft = arcTopLeft,
+                                                size = arcSize,
+                                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                            )
+                                        }
                                         // 今日时间刻度指针
                                         if (isCurrentMonth) {
                                             val deg = 180.0 + monthTimeRatio * 180.0
@@ -448,7 +450,10 @@ fun BudgetScreen(
                                         )
                                         Text(
                                             text = when {
-                                                showDailyAllowanceInGauge && isCurrentMonth -> "余 ${remainingDays} 天日均可用 · 点击切回总额"
+                                                showDailyAllowanceInGauge && isCurrentMonth -> {
+                                                    if (remain > 0L) "余 ${remainingDays} 天日均可用 · 点击切回总额"
+                                                    else "本月预算已用尽 · 点击切回总额"
+                                                }
                                                 remain >= 0L -> if (isCurrentMonth) "剩余可用 · 今日 ${today.dayOfMonth} 日" else "月度结余预算"
                                                 else -> "已超出月度预算"
                                             },

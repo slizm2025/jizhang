@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +104,7 @@ fun CalendarBillView(
     val selectedDayIncome = remember(selectedRecords) {
         selectedRecords.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalTeaColors.current.isDark
     val haptic = LocalHapticFeedback.current
     val showTodayJump = yearMonth != currentYm || selectedDate != today
     var dragAccumulated by remember(yearMonth) { mutableFloatStateOf(0f) }
@@ -412,7 +412,11 @@ fun CalendarBillView(
                             contentScale = ContentScale.Fit
                         )
                         Text(
-                            text = if (isFuture) "静候此日到来" else "今日零消费 · 静享清欢",
+                            text = when {
+                                isFuture -> "静候此日到来"
+                                selectedDate == today -> "今日零消费 · 静享清欢"
+                                else -> "当日零消费 · 静享清欢"
+                            },
                             fontFamily = FontFamily.Serif,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -562,12 +566,20 @@ private fun CalendarDailySparkline(
     val selectedIdx = remember(cells, selectedDate) {
         cells.indexOfFirst { it.date == selectedDate }.coerceAtLeast(0)
     }
+    var lastEmittedDate by remember(cells) { mutableStateOf(selectedDate) }
+    SideEffect {
+        lastEmittedDate = selectedDate
+    }
 
     fun pickDate(xPx: Float, widthPx: Float) {
         if (widthPx <= 0f) return
         val norm = (xPx / widthPx).coerceIn(0f, 1f)
         val idx = (norm * (cells.size - 1)).roundToInt().coerceIn(0, cells.lastIndex)
-        onSelectDate(cells[idx].date)
+        val target = cells[idx].date
+        if (target != lastEmittedDate) {
+            lastEmittedDate = target
+            onSelectDate(target)
+        }
     }
 
     Box(

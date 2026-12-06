@@ -40,7 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import android.graphics.Matrix as AndroidMatrix
@@ -202,11 +205,11 @@ fun TeaFlowAuraCard(
 ) {
     val teaColors = LocalTeaColors.current
     val isReducedMotion = LocalReducedMotion.current
-    val angle = if (isReducedMotion) {
-        35f
+    val angleState: State<Float> = if (isReducedMotion) {
+        remember { mutableFloatStateOf(35f) }
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "teaFlowAura")
-        val animatedAngle by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -215,20 +218,22 @@ fun TeaFlowAuraCard(
             ),
             label = "teaFlowAuraAngle"
         )
-        animatedAngle
     }
 
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val baseRim = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val sweepColorInts = intArrayOf(
-        baseRim.toArgb(),
-        teaColors.auraPrimary.toArgb(),
-        teaColors.auraAccent.toArgb(),
-        baseRim.toArgb(),
-        teaColors.auraTeal.toArgb(),
-        teaColors.auraPrimary.toArgb(),
-        baseRim.toArgb()
-    )
+    val sweepColorInts = remember(baseRim, teaColors) {
+        intArrayOf(
+            baseRim.toArgb(),
+            teaColors.auraPrimary.toArgb(),
+            teaColors.auraAccent.toArgb(),
+            baseRim.toArgb(),
+            teaColors.auraTeal.toArgb(),
+            teaColors.auraPrimary.toArgb(),
+            baseRim.toArgb()
+        )
+    }
+    val shaderMatrix = remember { AndroidMatrix() }
 
     Box(
         modifier = modifier
@@ -248,9 +253,11 @@ fun TeaFlowAuraCard(
                 val cornerPx = cornerRadius.toPx()
                 val cx = size.width / 2f
                 val cy = size.height / 2f
+                // 仅在绘制阶段读取 angleState.value，避免每帧触发整个卡片与子内容重组
                 val shader = AndroidSweepGradient(cx, cy, sweepColorInts, null)
-                val matrix = AndroidMatrix().apply { setRotate(angle, cx, cy) }
-                shader.setLocalMatrix(matrix)
+                shaderMatrix.reset()
+                shaderMatrix.setRotate(angleState.value, cx, cy)
+                shader.setLocalMatrix(shaderMatrix)
                 drawRoundRect(
                     brush = ShaderBrush(shader),
                     topLeft = Offset(halfStroke, halfStroke),
