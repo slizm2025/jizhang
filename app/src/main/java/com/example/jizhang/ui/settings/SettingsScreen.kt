@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -71,8 +73,10 @@ import com.example.jizhang.data.update.UpdatePhase
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
+import com.example.jizhang.ui.common.AppleSectionHeader
+import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.AppleBlue
+import com.example.jizhang.ui.theme.adaptIconTint
 import com.example.jizhang.ui.update.MirrorPrefixConfigDialog
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
@@ -146,46 +150,43 @@ fun SettingsScreen(
         uri?.let { viewModel.readBackupFile(context, it) }
     }
 
+    val listState = rememberLazyListState()
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Text(
-                        "设置与备份",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.2).sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Text(
+                            "设置与备份",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
-                }
-            )
+                )
+                TopBarScrollDivider(visible = listState.canScrollBackward)
+            }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    "身份与收入模式",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
+                AppleSectionHeader(title = "身份与收入模式")
             }
 
             item {
@@ -252,14 +253,7 @@ fun SettingsScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "基础数据管理",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
+                AppleSectionHeader(title = "基础数据管理")
             }
 
             item {
@@ -437,14 +431,7 @@ fun SettingsScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "数据备份与导出",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp)
-                )
+                AppleSectionHeader(title = "数据备份与导出")
             }
 
             item {
@@ -630,14 +617,14 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "重新检索本地快照",
-                                tint = AppleBlue,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = "重新检索",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = AppleBlue
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -759,7 +746,7 @@ fun SettingsScreen(
                                         text = "检查",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = AppleBlue
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -939,13 +926,13 @@ private fun SnapshotRow(
             "恢复",
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (enabled) AppleBlue else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
         )
     }
 }
 
 /**
- * 设置页统一可爱图标徽章：与全站 CuteIconBadge 保持一致的柔和底色、圆角与描边风格
+ * 设置页统一可爱图标徽章：与全站 CuteIconBadge 保持一致的柔和底色、圆角与描边风格（自动适配深色柔底）
  */
 @Composable
 private fun SettingIconBadge(
@@ -954,11 +941,12 @@ private fun SettingIconBadge(
     contentDescription: String? = null
 ) {
     val corner = RoundedCornerShape(12.dp)
+    val resolvedBg = adaptIconTint(bgTint)
     Box(
         modifier = Modifier
             .size(40.dp)
             .clip(corner)
-            .background(bgTint)
+            .background(resolvedBg)
             .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), corner),
         contentAlignment = Alignment.Center
     ) {

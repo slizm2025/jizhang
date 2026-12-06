@@ -17,9 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import com.example.jizhang.data.db.entity.RecordType
-import com.example.jizhang.ui.theme.ExcludeGray
-import com.example.jizhang.ui.theme.ExpenseRed
-import com.example.jizhang.ui.theme.IncomeGreen
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.Money
 
 private val AppleNumberEase = CubicBezierEasing(0.25f, 1.0f, 0.5f, 1.0f)
@@ -34,12 +32,13 @@ fun MoneyText(
     showSign: Boolean = true,
     animateOnChange: Boolean = true
 ) {
+    val teaColors = LocalTeaColors.current
     val isNegative = amountCents < 0L
     val absFormatted = Money.formatCents(kotlin.math.abs(amountCents))
     val (sign, color) = when (type) {
-        RecordType.EXPENSE -> Pair("-", ExpenseRed)
-        RecordType.INCOME -> Pair("+", IncomeGreen)
-        RecordType.EXCLUDE -> Pair("", ExcludeGray)
+        RecordType.EXPENSE -> Pair("-", teaColors.expense)
+        RecordType.INCOME -> Pair("+", teaColors.income)
+        RecordType.EXCLUDE -> Pair("", teaColors.exclude)
         else -> Pair(if (isNegative) "-" else "", Color.Unspecified)
     }
 
@@ -106,15 +105,19 @@ fun AnimatedAmountDisplay(
 ) {
     val formatted = Money.formatCentsPlain(amountCents)
     val isReducedMotion = LocalReducedMotion.current
+    val tabularStyle = TextStyle(
+        fontSize = fontSize,
+        fontFamily = fontFamily,
+        fontWeight = fontWeight,
+        color = color,
+        letterSpacing = letterSpacing,
+        fontFeatureSettings = "tnum"
+    )
 
     if (isReducedMotion) {
         Text(
             text = formatted,
-            fontSize = fontSize,
-            fontFamily = fontFamily,
-            fontWeight = fontWeight,
-            color = color,
-            letterSpacing = letterSpacing,
+            style = tabularStyle,
             modifier = modifier
         )
     } else {
@@ -139,11 +142,7 @@ fun AnimatedAmountDisplay(
         ) { text ->
             Text(
                 text = text,
-                fontSize = fontSize,
-                fontFamily = fontFamily,
-                fontWeight = fontWeight,
-                color = color,
-                letterSpacing = letterSpacing,
+                style = tabularStyle,
                 modifier = modifier
             )
         }

@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.jizhang.ui.theme.TeaLeaf
 import com.example.jizhang.util.DateRange
 import java.time.LocalDate
 import java.time.YearMonth
@@ -102,7 +101,7 @@ fun TeaDatePickerDialog(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(TeaLeaf.copy(alpha = 0.12f))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                         .appleClickable(role = Role.Button, pressedScale = 0.94f) {
                             selectedDate = today
                             displayMonth = YearMonth.from(today)
@@ -114,7 +113,7 @@ fun TeaDatePickerDialog(
                         text = "今天",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TeaLeaf
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -191,7 +190,7 @@ fun TeaDatePickerDialog(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
-                                        if (isSelected) TeaLeaf
+                                        if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                     )
                                     .appleClickable(role = Role.Button, pressedScale = 0.95f) {
@@ -209,7 +208,7 @@ fun TeaDatePickerDialog(
                                     text = "${yr}年",
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -260,14 +259,14 @@ fun TeaDatePickerDialog(
                                                 .clip(CircleShape)
                                                 .background(
                                                     when {
-                                                        isSelected -> TeaLeaf
-                                                        isToday -> TeaLeaf.copy(alpha = 0.12f)
+                                                        isSelected -> MaterialTheme.colorScheme.primary
+                                                        isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                                         else -> Color.Transparent
                                                     }
                                                 )
                                                 .then(
                                                     if (isToday && !isSelected) {
-                                                        Modifier.border(1.dp, TeaLeaf.copy(alpha = 0.55f), CircleShape)
+                                                        Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape)
                                                     } else Modifier
                                                 )
                                                 .appleClickable(role = Role.Button, pressedScale = 0.90f) {
@@ -284,8 +283,8 @@ fun TeaDatePickerDialog(
                                                     else -> FontWeight.Normal
                                                 },
                                                 color = when {
-                                                    isSelected -> Color.White
-                                                    isToday -> TeaLeaf
+                                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                                    isToday -> MaterialTheme.colorScheme.primary
                                                     else -> MaterialTheme.colorScheme.onSurface
                                                 },
                                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")

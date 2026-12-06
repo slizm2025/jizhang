@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import android.app.DatePickerDialog
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,8 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.KeyboardType
 import java.time.YearMonth
-import androidx.compose.ui.platform.LocalContext
-import java.util.Calendar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,9 +91,10 @@ import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.MoneyText
+import com.example.jizhang.ui.common.TeaDatePickerDialog
+import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.ExpenseRed
-import com.example.jizhang.ui.theme.IncomeGreen
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.util.Locale
@@ -111,11 +111,15 @@ fun StatsScreen(
     val uiState by viewModel.uiState.collectAsState()
     val selectedGranularity by viewModel.selectedGranularity.collectAsState()
     val selectedType by viewModel.selectedType.collectAsState()
-    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val teaColors = LocalTeaColors.current
+    val incomeColor = teaColors.income
+    val expenseColor = teaColors.expense
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var showAccountDropdown by remember { mutableStateOf(false) }
     var showMonthDropdown by remember { mutableStateOf(false) }
     var showYearDropdown by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var periodPicker by remember { mutableStateOf<TimeGranularity?>(null) }
     var hideEmptyMonthsInYear by remember { mutableStateOf(false) }
     var selectedYearMonthIndex by remember { mutableStateOf<Int?>(null) }
@@ -139,6 +143,18 @@ fun StatsScreen(
                 )
             )
         }
+    }
+
+    if (showDatePicker) {
+        TeaDatePickerDialog(
+            initialDate = uiState.selectedDate,
+            title = "选择统计日期",
+            onDismiss = { showDatePicker = false },
+            onConfirm = { picked ->
+                viewModel.selectDate(picked)
+                showDatePicker = false
+            }
+        )
     }
 
     periodPicker?.let { granularity ->
@@ -205,154 +221,155 @@ fun StatsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Text(
-                        "财务透视",
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.3).sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    // 范围切换胶囊：当前账本 / 全部汇总
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showLedgerDropdown = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val currentLedger = uiState.ledgers.find { it.id == uiState.currentLedgerId }
-                        if (uiState.currentLedgerId != null) {
-                            LedgerInlineIcon(
-                                ledgerName = currentLedger?.name,
-                                fallbackEmoji = currentLedger?.icon ?: "📖",
-                                size = 16.dp
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                        }
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
                         Text(
-                            text = if (uiState.currentLedgerId == null) "全部账本" else currentLedger?.name ?: "账本",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            "财务透视",
+                            style = MaterialTheme.typography.titleLarge
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = "切换账本",
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        AppleDropdownMenu(
-                            expanded = showLedgerDropdown,
-                            onDismissRequest = { showLedgerDropdown = false }
-                        ) {
-                            AppleDropdownMenuItem(
-                                text = "全部账本汇总",
-                                icon = "📚",
-                                isSelected = uiState.currentLedgerId == null,
-                                onClick = {
-                                    viewModel.selectLedger(null)
-                                    showLedgerDropdown = false
-                                }
-                            )
-                            uiState.ledgers.forEach { ledger ->
-                                AppleDropdownMenuItem(
-                                    text = ledger.name,
-                                    leadingContent = {
-                                        LedgerInlineIcon(
-                                            ledgerName = ledger.name,
-                                            fallbackEmoji = ledger.icon,
-                                            size = 18.dp
-                                        )
-                                    },
-                                    isSelected = uiState.currentLedgerId == ledger.id,
-                                    onClick = {
-                                        viewModel.selectLedger(ledger.id)
-                                        showLedgerDropdown = false
-                                    }
-                                )
-                            }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
-                    }
-                    if (uiState.accountModeEnabled && uiState.accounts.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val currentAcct = uiState.accounts.find { it.id == uiState.currentAccountId }
+                    },
+                    actions = {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showAccountDropdown = true }
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showLedgerDropdown = true }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (currentAcct != null) {
-                                AccountInlineIcon(icon = currentAcct.icon, name = currentAcct.name, size = 15.dp)
+                            val currentLedger = uiState.ledgers.find { it.id == uiState.currentLedgerId }
+                            if (uiState.currentLedgerId != null) {
+                                LedgerInlineIcon(
+                                    ledgerName = currentLedger?.name,
+                                    fallbackEmoji = currentLedger?.icon ?: "📖",
+                                    size = 16.dp
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                             }
                             Text(
-                                text = currentAcct?.name ?: "全部账户",
-                                fontSize = 12.sp,
+                                text = if (uiState.currentLedgerId == null) "全部账本" else currentLedger?.name ?: "账本",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Icon(
                                 Icons.Default.KeyboardArrowDown,
-                                contentDescription = "切换账户",
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                contentDescription = "切换账本",
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.primary
                             )
+
                             AppleDropdownMenu(
-                                expanded = showAccountDropdown,
-                                onDismissRequest = { showAccountDropdown = false }
+                                expanded = showLedgerDropdown,
+                                onDismissRequest = { showLedgerDropdown = false }
                             ) {
                                 AppleDropdownMenuItem(
-                                    text = "全部账户",
-                                    isSelected = uiState.currentAccountId == null,
+                                    text = "全部账本汇总",
+                                    icon = "📚",
+                                    isSelected = uiState.currentLedgerId == null,
                                     onClick = {
-                                        viewModel.selectAccount(null)
-                                        showAccountDropdown = false
+                                        viewModel.selectLedger(null)
+                                        showLedgerDropdown = false
                                     }
                                 )
-                                uiState.accounts.forEach { acct ->
+                                uiState.ledgers.forEach { ledger ->
                                     AppleDropdownMenuItem(
-                                        text = acct.name,
+                                        text = ledger.name,
                                         leadingContent = {
-                                            AccountInlineIcon(icon = acct.icon, name = acct.name, size = 18.dp)
+                                            LedgerInlineIcon(
+                                                ledgerName = ledger.name,
+                                                fallbackEmoji = ledger.icon,
+                                                size = 18.dp
+                                            )
                                         },
-                                        isSelected = uiState.currentAccountId == acct.id,
+                                        isSelected = uiState.currentLedgerId == ledger.id,
                                         onClick = {
-                                            viewModel.selectAccount(acct.id)
-                                            showAccountDropdown = false
+                                            viewModel.selectLedger(ledger.id)
+                                            showLedgerDropdown = false
                                         }
                                     )
                                 }
                             }
                         }
+                        if (uiState.accountModeEnabled && uiState.accounts.isNotEmpty()) {
+                            val currentAcct = uiState.accounts.find { it.id == uiState.currentAccountId }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showAccountDropdown = true }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (currentAcct != null) {
+                                    AccountInlineIcon(icon = currentAcct.icon, name = currentAcct.name, size = 15.dp)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                                Text(
+                                    text = currentAcct?.name ?: "全账户",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "切换账户",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                AppleDropdownMenu(
+                                    expanded = showAccountDropdown,
+                                    onDismissRequest = { showAccountDropdown = false }
+                                ) {
+                                    AppleDropdownMenuItem(
+                                        text = "全部账户",
+                                        isSelected = uiState.currentAccountId == null,
+                                        onClick = {
+                                            viewModel.selectAccount(null)
+                                            showAccountDropdown = false
+                                        }
+                                    )
+                                    uiState.accounts.forEach { acct ->
+                                        AppleDropdownMenuItem(
+                                            text = acct.name,
+                                            leadingContent = {
+                                                AccountInlineIcon(icon = acct.icon, name = acct.name, size = 18.dp)
+                                            },
+                                            isSelected = uiState.currentAccountId == acct.id,
+                                            onClick = {
+                                                viewModel.selectAccount(acct.id)
+                                                showAccountDropdown = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-            )
+                )
+                TopBarScrollDivider(visible = listState.canScrollBackward)
+            }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. 时间颗粒度 (日/周/月/年) & 支出/收入 双分段控制器
@@ -407,12 +424,12 @@ fun StatsScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surface)
-                            .size(34.dp)
+                            .size(44.dp)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "前一期",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -425,21 +442,10 @@ fun StatsScreen(
                                 when (uiState.granularity) {
                                     TimeGranularity.MONTH -> showMonthDropdown = true
                                     TimeGranularity.YEAR -> showYearDropdown = true
-                                    else -> {
-                                        val d = uiState.selectedDate
-                                        DatePickerDialog(
-                                            context,
-                                            { _, y, m, dayOfMonth ->
-                                                viewModel.selectDate(java.time.LocalDate.of(y, m + 1, dayOfMonth))
-                                            },
-                                            d.year,
-                                            d.monthValue - 1,
-                                            d.dayOfMonth
-                                        ).show()
-                                    }
+                                    else -> showDatePicker = true
                                 }
                             }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -517,12 +523,12 @@ fun StatsScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surface)
-                            .size(34.dp)
+                            .size(44.dp)
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "后一期",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -554,7 +560,7 @@ fun StatsScreen(
                                         text = "¥${Money.formatCents(uiState.periodIncomeCents)}",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = IncomeGreen,
+                                        color = incomeColor,
                                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
@@ -565,7 +571,7 @@ fun StatsScreen(
                                         text = "¥${Money.formatCents(uiState.periodExpenseCents)}",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ExpenseRed,
+                                        color = expenseColor,
                                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
@@ -576,7 +582,7 @@ fun StatsScreen(
                                         text = "${if (yearBalance < 0) "-" else ""}¥${Money.formatCents(kotlin.math.abs(yearBalance))}",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (yearBalance >= 0) MaterialTheme.colorScheme.onSurface else ExpenseRed,
+                                        color = if (yearBalance >= 0) MaterialTheme.colorScheme.onSurface else expenseColor,
                                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
                                     )
                                 }
@@ -602,11 +608,11 @@ fun StatsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(IncomeGreen))
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(incomeColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(ExpenseRed))
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(expenseColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 }
@@ -688,14 +694,14 @@ fun StatsScreen(
                                                     .width(6.dp)
                                                     .height((88 * incRatio).dp)
                                                     .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                    .background(if (item.incomeCents > 0L) IncomeGreen else Color.Transparent)
+                                                    .background(if (item.incomeCents > 0L) incomeColor else Color.Transparent)
                                             )
                                             Box(
                                                 modifier = Modifier
                                                     .width(6.dp)
                                                     .height((88 * expRatio).dp)
                                                     .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                    .background(if (item.expenseCents > 0L) ExpenseRed else Color.Transparent)
+                                                    .background(if (item.expenseCents > 0L) expenseColor else Color.Transparent)
                                             )
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -802,7 +808,7 @@ fun StatsScreen(
                                             text = "¥${Money.formatCents(row.incomeCents)}",
                                             style = numStyle,
                                             fontWeight = if (row.incomeCents > 0L) FontWeight.Medium else FontWeight.Normal,
-                                            color = (if (row.incomeCents > 0L) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
+                                            color = (if (row.incomeCents > 0L) incomeColor else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
                                             textAlign = TextAlign.End,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -812,7 +818,7 @@ fun StatsScreen(
                                             text = "¥${Money.formatCents(row.expenseCents)}",
                                             style = numStyle,
                                             fontWeight = if (row.expenseCents > 0L) FontWeight.Medium else FontWeight.Normal,
-                                            color = (if (row.expenseCents > 0L) ExpenseRed else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
+                                            color = (if (row.expenseCents > 0L) expenseColor else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = dimAlpha),
                                             textAlign = TextAlign.End,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -823,7 +829,7 @@ fun StatsScreen(
                                             text = "${balPrefix}¥${Money.formatCents(kotlin.math.abs(row.balanceCents))}",
                                             style = numStyle,
                                             fontWeight = if (row.hasRecords) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = (if (row.balanceCents < 0L) ExpenseRed else MaterialTheme.colorScheme.onSurface).copy(alpha = dimAlpha),
+                                            color = (if (row.balanceCents < 0L) expenseColor else MaterialTheme.colorScheme.onSurface).copy(alpha = dimAlpha),
                                             textAlign = TextAlign.End,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1121,11 +1127,11 @@ fun StatsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ExpenseRed))
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(expenseColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(IncomeGreen))
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(incomeColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 }
@@ -1163,7 +1169,7 @@ fun StatsScreen(
                                                         .width(8.dp)
                                                         .height((80 * expRatio).dp)
                                                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                        .background(if (dayItem.expenseCents > 0) ExpenseRed else Color.Transparent)
+                                                        .background(if (dayItem.expenseCents > 0) expenseColor else Color.Transparent)
                                                 )
                                                 // 收入柱
                                                 Box(
@@ -1171,7 +1177,7 @@ fun StatsScreen(
                                                         .width(8.dp)
                                                         .height((80 * incRatio).dp)
                                                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                        .background(if (dayItem.incomeCents > 0) IncomeGreen else Color.Transparent)
+                                                        .background(if (dayItem.incomeCents > 0) incomeColor else Color.Transparent)
                                                 )
                                             }
                                             Spacer(modifier = Modifier.height(6.dp))
@@ -1206,11 +1212,11 @@ fun StatsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(ExpenseRed))
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(expenseColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(IncomeGreen))
+                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(incomeColor))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 }
@@ -1299,8 +1305,8 @@ fun StatsScreen(
                                         )
                                     }
 
-                                    drawSmoothAreaAndLine(incomePoints, IncomeGreen)
-                                    drawSmoothAreaAndLine(expensePoints, ExpenseRed)
+                                    drawSmoothAreaAndLine(incomePoints, incomeColor)
+                                    drawSmoothAreaAndLine(expensePoints, expenseColor)
                                 }
 
                                 Spacer(modifier = Modifier.height(8.dp))

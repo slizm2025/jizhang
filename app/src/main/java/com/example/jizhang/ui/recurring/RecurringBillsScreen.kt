@@ -1,6 +1,5 @@
 package com.example.jizhang.ui.recurring
 
-import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -95,6 +94,7 @@ import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.LedgerInlineIcon
+import com.example.jizhang.ui.common.TeaDatePickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.ClayCoral
 import com.example.jizhang.ui.theme.HoneyAmber
@@ -1522,22 +1522,26 @@ private fun RecurringBillEditorDialog(
                     }
                 }
 
-                // 下次到期日期
+                // 下次到期日期（统一使用品牌 TeaDatePickerDialog）
+                var showNextDuePicker by remember { mutableStateOf(false) }
+                if (showNextDuePicker) {
+                    TeaDatePickerDialog(
+                        initialDate = nextDueDate,
+                        title = "选择下次日期",
+                        onDismiss = { showNextDuePicker = false },
+                        onConfirm = { picked ->
+                            nextDueEpochDay = picked.toEpochDay()
+                            showNextDuePicker = false
+                        }
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                         .appleClickable(pressedScale = 0.98f) {
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, dayOfMonth ->
-                                    nextDueEpochDay = LocalDate.of(year, month + 1, dayOfMonth).toEpochDay()
-                                },
-                                nextDueDate.year,
-                                nextDueDate.monthValue - 1,
-                                nextDueDate.dayOfMonth
-                            ).show()
+                            showNextDuePicker = true
                         }
                         .padding(horizontal = 12.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

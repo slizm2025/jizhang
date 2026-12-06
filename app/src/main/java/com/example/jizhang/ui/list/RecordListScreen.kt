@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,13 +95,12 @@ import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.MoneyText
+import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
+import com.example.jizhang.ui.common.appleCombinedClickable
 import com.example.jizhang.ui.common.recordCardItems
 import com.example.jizhang.ui.common.timelineCardItems
-import com.example.jizhang.ui.theme.BudgetGreen
-import com.example.jizhang.ui.theme.BudgetRed
-import com.example.jizhang.ui.theme.BudgetYellow
-import com.example.jizhang.ui.theme.ClayCoral
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
@@ -131,6 +132,8 @@ fun RecordListScreen(
     var showSortDropdown by remember { mutableStateOf(false) }
     var selectedRecordForAction by remember { mutableStateOf<RecordWithCategoryAndTags?>(null) }
     var editingTransfer by remember { mutableStateOf<TransferWithAccountNames?>(null) }
+    val listState = rememberLazyListState()
+    val teaColors = LocalTeaColors.current
 
     LaunchedEffect(autoNotice) {
         autoNotice?.let { msg ->
@@ -142,113 +145,110 @@ fun RecordListScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(
-                                0.75.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(14.dp)
-                            )
-                            .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { showLedgerDropdown = true }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val currentLedger = uiState.ledgers.find { it.id == uiState.currentLedgerId }
-                        if (uiState.currentLedgerId != null) {
-                            LedgerInlineIcon(
-                                ledgerName = currentLedger?.name,
-                                fallbackEmoji = currentLedger?.icon ?: "📖",
-                                size = 18.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = if (uiState.currentLedgerId == null) "全部账本" else currentLedger?.name ?: "账本",
-                            fontSize = 15.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.1).sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = "切换账本",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        AppleDropdownMenu(
-                            expanded = showLedgerDropdown,
-                            onDismissRequest = { showLedgerDropdown = false }
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { showLedgerDropdown = true }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AppleDropdownMenuItem(
-                                text = "全部账本汇总",
-                                icon = "📚",
-                                isSelected = uiState.currentLedgerId == null,
-                                onClick = {
-                                    viewModel.selectLedger(null)
-                                    showLedgerDropdown = false
-                                }
+                            val currentLedger = uiState.ledgers.find { it.id == uiState.currentLedgerId }
+                            if (uiState.currentLedgerId != null) {
+                                LedgerInlineIcon(
+                                    ledgerName = currentLedger?.name,
+                                    fallbackEmoji = currentLedger?.icon ?: "📖",
+                                    size = 20.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = if (uiState.currentLedgerId == null) "全部账本" else currentLedger?.name ?: "账本",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontSize = 19.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            uiState.ledgers.forEach { ledger ->
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "切换账本",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            AppleDropdownMenu(
+                                expanded = showLedgerDropdown,
+                                onDismissRequest = { showLedgerDropdown = false }
+                            ) {
                                 AppleDropdownMenuItem(
-                                    text = ledger.name,
-                                    leadingContent = {
-                                        LedgerInlineIcon(
-                                            ledgerName = ledger.name,
-                                            fallbackEmoji = ledger.icon,
-                                            size = 18.dp
-                                        )
-                                    },
-                                    isSelected = uiState.currentLedgerId == ledger.id,
+                                    text = "全部账本汇总",
+                                    icon = "📚",
+                                    isSelected = uiState.currentLedgerId == null,
                                     onClick = {
-                                        viewModel.selectLedger(ledger.id)
+                                        viewModel.selectLedger(null)
                                         showLedgerDropdown = false
                                     }
                                 )
+                                uiState.ledgers.forEach { ledger ->
+                                    AppleDropdownMenuItem(
+                                        text = ledger.name,
+                                        leadingContent = {
+                                            LedgerInlineIcon(
+                                                ledgerName = ledger.name,
+                                                fallbackEmoji = ledger.icon,
+                                                size = 18.dp
+                                            )
+                                        },
+                                        isSelected = uiState.currentLedgerId == ledger.id,
+                                        onClick = {
+                                            viewModel.selectLedger(ledger.id)
+                                            showLedgerDropdown = false
+                                        }
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                actions = {
-                    Row(
-                        modifier = Modifier.padding(end = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (uiState.accountModeEnabled) {
+                    },
+                    actions = {
+                        Row(
+                            modifier = Modifier.padding(end = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (uiState.accountModeEnabled) {
+                                HomeTopActionIcon(
+                                    iconRes = R.drawable.ic_nav_accounts,
+                                    contentDescription = "账户与资产",
+                                    onClick = onNavigateToAccounts
+                                )
+                            }
                             HomeTopActionIcon(
-                                iconRes = R.drawable.ic_nav_accounts,
-                                contentDescription = "账户与资产",
-                                onClick = onNavigateToAccounts
+                                iconRes = R.drawable.ic_nav_search,
+                                contentDescription = "搜索",
+                                onClick = onNavigateToSearch
+                            )
+                            HomeTopActionIcon(
+                                iconRes = R.drawable.ic_nav_stats,
+                                contentDescription = "统计分析",
+                                onClick = onNavigateToStats
+                            )
+                            HomeTopActionIcon(
+                                iconRes = R.drawable.ic_nav_settings,
+                                contentDescription = "设置与备份",
+                                onClick = onNavigateToSettings
                             )
                         }
-                        HomeTopActionIcon(
-                            iconRes = R.drawable.ic_nav_search,
-                            contentDescription = "搜索",
-                            onClick = onNavigateToSearch
-                        )
-                        HomeTopActionIcon(
-                            iconRes = R.drawable.ic_nav_stats,
-                            contentDescription = "统计分析",
-                            onClick = onNavigateToStats
-                        )
-                        HomeTopActionIcon(
-                            iconRes = R.drawable.ic_nav_settings,
-                            contentDescription = "设置与备份",
-                            onClick = onNavigateToSettings
-                        )
                     }
-                }
-            )
+                )
+                TopBarScrollDivider(visible = listState.canScrollBackward)
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -302,7 +302,7 @@ fun RecordListScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
-                    // 顶部：月份切换 & 分类预算
+                    // 顶部：月份切换 & 周期 / 预算（轻盈纯排版入口，去胶囊噪音）
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -310,15 +310,14 @@ fun RecordListScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                .clip(RoundedCornerShape(8.dp))
                                 .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { showMonthPicker = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = DateRange.formatYearMonthDisplay(uiState.currentYearMonth),
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -326,7 +325,7 @@ fun RecordListScreen(
                             Icon(
                                 Icons.Default.KeyboardArrowDown,
                                 contentDescription = "切换月份",
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
@@ -348,59 +347,47 @@ fun RecordListScreen(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (uiState.pendingRecurringCount > 0) {
-                                            ClayCoral.copy(alpha = 0.14f)
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-                                        }
-                                    )
+                                    .clip(RoundedCornerShape(8.dp))
                                     .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToRecurring() }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    painter = painterResource(
-                                        id = if (uiState.pendingRecurringCount > 0) {
-                                            R.drawable.ic_recurring_remind
-                                        } else {
-                                            R.drawable.ic_setting_recurring
-                                        }
-                                    ),
-                                    contentDescription = "周期",
-                                    modifier = Modifier.size(15.dp),
-                                    contentScale = ContentScale.Fit
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                if (uiState.pendingRecurringCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(teaColors.expense)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                }
                                 Text(
                                     text = if (uiState.pendingRecurringCount > 0) {
                                         "周期 ${uiState.pendingRecurringCount}"
                                     } else {
                                         "周期"
                                     },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (uiState.pendingRecurringCount > 0) ClayCoral else MaterialTheme.colorScheme.onTertiaryContainer
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (uiState.pendingRecurringCount > 0) teaColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToBudget() }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "预算",
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -408,7 +395,7 @@ fun RecordListScreen(
                                     Icons.Default.ChevronRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -461,12 +448,13 @@ fun RecordListScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "本月收入",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             MoneyText(
                                 amountCents = uiState.monthIncomeCents,
+                                type = RecordType.INCOME,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 showSign = false
@@ -482,7 +470,7 @@ fun RecordListScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "月结余",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -713,6 +701,7 @@ fun RecordListScreen(
                     }
                 } else if (useMixedTimeline) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -729,7 +718,7 @@ fun RecordListScreen(
                                 ) {
                                     Text(
                                         text = "${dayGroup.dateStr} ${dayGroup.dayOfWeekStr}",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -737,14 +726,14 @@ fun RecordListScreen(
                                         if (dayGroup.totalExpenseCents > 0) {
                                             Text(
                                                 text = "支 ¥${Money.formatCents(dayGroup.totalExpenseCents)}",
-                                                fontSize = 12.sp,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         if (dayGroup.totalIncomeCents > 0) {
                                             Text(
                                                 text = "收 ¥${Money.formatCents(dayGroup.totalIncomeCents)}",
-                                                fontSize = 12.sp,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -779,6 +768,7 @@ fun RecordListScreen(
                     }
                 } else if (uiState.sortOrder == RecordSortOrder.TIME_DESC) {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -795,7 +785,7 @@ fun RecordListScreen(
                                 ) {
                                     Text(
                                         text = "${dayGroup.dateStr} ${dayGroup.dayOfWeekStr}",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -803,14 +793,14 @@ fun RecordListScreen(
                                         if (dayGroup.totalExpenseCents > 0) {
                                             Text(
                                                 text = "支 ¥${Money.formatCents(dayGroup.totalExpenseCents)}",
-                                                fontSize = 12.sp,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         if (dayGroup.totalIncomeCents > 0) {
                                             Text(
                                                 text = "收 ¥${Money.formatCents(dayGroup.totalIncomeCents)}",
-                                                fontSize = 12.sp,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -832,6 +822,7 @@ fun RecordListScreen(
                 } else {
                     // 金额排序模式：单卡按金额严格排列，每条附带日期
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -982,23 +973,18 @@ private fun HomeTopActionIcon(
     contentDescription: String,
     onClick: () -> Unit
 ) {
+    // 纯净无框图标，保留 44dp 舒适触控热区，去除外框视觉噪音
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                0.75.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                RoundedCornerShape(13.dp)
-            )
+            .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(CircleShape)
             .appleClickable(role = Role.Button, pressedScale = 0.90f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Image(
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(23.dp),
             contentScale = ContentScale.Fit
         )
     }
@@ -1010,102 +996,168 @@ private fun IdentityProfileStrip(
     onClick: () -> Unit
 ) {
     val profile = uiState.userProfile
-    when (profile.mode) {
-        UserIdentityMode.UNSET -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                    .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+    val teaColors = LocalTeaColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        when (profile.mode) {
+            UserIdentityMode.UNSET -> {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_setting_profile_unset),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "配置身份 · 生活费 / 薪资",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = "配置身份模式",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        UserIdentityMode.STUDENT -> {
-            val status = SalaryCalculator.calculateStudentStatus(
-                allowanceCents = profile.monthlyAllowanceCents,
-                spentCents = uiState.monthExpenseCents,
-                targetYearMonth = uiState.currentYearMonth
-            )
-            val usedRatio = if (status.allowanceCents > 0L) {
-                (status.spentCents.toFloat() / status.allowanceCents).coerceIn(0f, 1f)
-            } else 0f
-            val barColor = when {
-                status.remainingCents < 0L -> BudgetRed
-                usedRatio >= 0.8f -> BudgetYellow
-                else -> BudgetGreen
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Image(
-                            painter = painterResource(id = R.drawable.ic_art_mode_student),
-                            contentDescription = "学生模式",
+                            painter = painterResource(id = R.drawable.ic_setting_profile_unset),
+                            contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             contentScale = ContentScale.Fit
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (status.remainingCents >= 0L) {
-                                "余 ¥${Money.formatCents(status.remainingCents)}"
-                            } else {
-                                "超 ¥${Money.formatCents(-status.remainingCents)}"
-                            },
+                            text = "配置身份 · 生活费 / 薪资",
                             fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = "配置身份模式",
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            UserIdentityMode.STUDENT -> {
+                val status = SalaryCalculator.calculateStudentStatus(
+                    allowanceCents = profile.monthlyAllowanceCents,
+                    spentCents = uiState.monthExpenseCents,
+                    targetYearMonth = uiState.currentYearMonth
+                )
+                val usedRatio = if (status.allowanceCents > 0L) {
+                    (status.spentCents.toFloat() / status.allowanceCents).coerceIn(0f, 1f)
+                } else 0f
+                val barColor = when {
+                    status.remainingCents < 0L -> teaColors.budgetOver
+                    usedRatio >= 0.8f -> teaColors.budgetWarning
+                    else -> teaColors.budgetSafe
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
+                        .padding(vertical = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_art_mode_student),
+                                contentDescription = "学生模式",
+                                modifier = Modifier.size(18.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (status.remainingCents >= 0L) {
+                                    "余 ¥${Money.formatCents(status.remainingCents)}"
+                                } else {
+                                    "超 ¥${Money.formatCents(-status.remainingCents)}"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Medium,
+                                color = if (status.remainingCents >= 0L) MaterialTheme.colorScheme.onSurface else teaColors.budgetOver
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (status.remainingDays > 0) {
+                                    "日均 ¥${Money.formatCents(status.dailyAvailableCents)}"
+                                } else {
+                                    "本月已结"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(usedRatio)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(barColor)
+                        )
+                    }
+                }
+            }
+            UserIdentityMode.CAREER -> {
+                val breakdown = SalaryCalculator.calculate(profile)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_art_mode_career),
+                            contentDescription = "职场模式",
+                            modifier = Modifier.size(18.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "实发 ¥${Money.formatCents(breakdown.netSalaryCents)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Medium,
-                            color = if (status.remainingCents >= 0L) MaterialTheme.colorScheme.onSurface else BudgetRed
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (status.remainingDays > 0) {
-                                "日均 ¥${Money.formatCents(status.dailyAvailableCents)}"
-                            } else {
-                                "本月已结"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
+                            text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents + breakdown.otherDeductionCents)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             Icons.Default.ChevronRight,
                             contentDescription = null,
@@ -1114,71 +1166,11 @@ private fun IdentityProfileStrip(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(usedRatio)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(barColor)
-                    )
-                }
-            }
-        }
-        UserIdentityMode.CAREER -> {
-            val breakdown = SalaryCalculator.calculate(profile)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_art_mode_career),
-                        contentDescription = "职场模式",
-                        modifier = Modifier.size(18.dp),
-                        contentScale = ContentScale.Fit
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "实发 ¥${Money.formatCents(breakdown.netSalaryCents)}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents + breakdown.otherDeductionCents)}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RecordRowItem(
     record: RecordWithCategoryAndTags,
@@ -1190,7 +1182,8 @@ internal fun RecordRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
+            .appleCombinedClickable(
+                pressedScale = 0.985f,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -1220,55 +1213,21 @@ internal fun RecordRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val subtitle = buildString {
-                if (showDatePrefix) {
-                    append(DateRange.formatDate(record.occurredAt))
-                    if (record.note.isNotEmpty()) append(" · ")
-                }
-                if (record.note.isNotEmpty()) {
-                    append(record.note)
-                }
-            }
             val showAccount = showAccountBadge && !record.accountName.isNullOrBlank()
-            if (subtitle.isNotEmpty() || showAccount) {
+            val metaText = buildList {
+                if (showAccount) add(record.accountName.orEmpty())
+                if (showDatePrefix) add(DateRange.formatDate(record.occurredAt))
+                if (record.note.isNotEmpty()) add(record.note)
+            }.joinToString(" · ")
+            if (metaText.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (showAccount) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AccountInlineIcon(
-                                icon = record.accountIcon,
-                                name = record.accountName,
-                                size = 12.dp
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = record.accountName.orEmpty(),
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Text(
+                    text = metaText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -1288,10 +1247,11 @@ private fun HomeTransferRowItem(
     transfer: TransferWithAccountNames,
     onClick: () -> Unit
 ) {
+    val teaColors = LocalTeaColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .appleClickable(pressedScale = 0.99f, onClick = onClick)
+            .appleClickable(pressedScale = 0.985f, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1299,7 +1259,7 @@ private fun HomeTransferRowItem(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFFECF6F0)),
+                .background(teaColors.iconMint),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -1327,7 +1287,7 @@ private fun HomeTransferRowItem(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = sub,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1338,7 +1298,7 @@ private fun HomeTransferRowItem(
 
         Text(
             text = "¥${Money.formatCents(transfer.amountCents)}",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

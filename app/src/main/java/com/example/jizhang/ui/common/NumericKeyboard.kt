@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ fun NumericKeyboard(
     onToggleMinimize: () -> Unit = {},
     categoryHint: String? = null,
     categoryLeadingIcon: (@Composable () -> Unit)? = null,
+    applyBackgroundAndInsets: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
@@ -63,7 +66,15 @@ fun NumericKeyboard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .then(
+                if (applyBackgroundAndInsets) {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                        .navigationBarsPadding()
+                } else {
+                    Modifier
+                }
+            )
     ) {
         // 键盘顶部实时金额与计算结果条（视线聚焦区，展开和收起均醒目展示）
         Row(
@@ -106,36 +117,41 @@ fun NumericKeyboard(
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = amountInput,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    letterSpacing = (-0.5).sp
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 if (evaluatedValue != null && evaluatedValue != amountInput) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "= ¥$evaluatedValue",
-                        fontSize = 16.sp,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
 
-            // 折叠/展开控制手柄按钮
+            // 折叠/展开控制手柄按钮（补齐舒适触控热区）
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .sizeIn(minWidth = 38.dp, minHeight = 36.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .appleClickable(role = Role.Button, pressedScale = 0.92f) {
                         onToggleMinimize()
-                    }
-                    .padding(4.dp)
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isMinimized) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                     contentDescription = if (isMinimized) "展开键盘" else "最小化键盘",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }

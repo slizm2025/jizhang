@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,8 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -65,16 +65,16 @@ import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleListDivider
+import com.example.jizhang.ui.common.AppleSectionHeader
 import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.LocalReducedMotion
+import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.BudgetGreen
-import com.example.jizhang.ui.theme.BudgetRed
-import com.example.jizhang.ui.theme.BudgetYellow
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.util.Locale
@@ -91,6 +91,8 @@ fun BudgetScreen(
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var editingCategoryBudget by remember { mutableStateOf<BudgetCategoryItem?>(null) }
     val isReducedMotion = LocalReducedMotion.current
+    val listState = rememberLazyListState()
+    val teaColors = LocalTeaColors.current
 
     val animProgress = remember { Animatable(0f) }
     LaunchedEffect(uiState.selectedYearMonth, uiState.currentLedgerId, isReducedMotion) {
@@ -111,98 +113,104 @@ fun BudgetScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "分类预算",
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            letterSpacing = (-0.2).sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showLedgerDropdown = true }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (uiState.currentLedgerId != null) {
-                                val cur = uiState.ledgers.find { it.id == uiState.currentLedgerId }
-                                LedgerInlineIcon(
-                                    ledgerName = cur?.name,
-                                    fallbackEmoji = cur?.icon ?: "📖",
-                                    size = 15.dp
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (uiState.currentLedgerId == null) "全部账本" else uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                "分类预算",
+                                style = MaterialTheme.typography.titleLarge
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "切换账本", modifier = Modifier.size(14.dp))
-                            AppleDropdownMenu(expanded = showLedgerDropdown, onDismissRequest = { showLedgerDropdown = false }) {
-                                AppleDropdownMenuItem(
-                                    text = "全部账本",
-                                    icon = "📚",
-                                    isSelected = uiState.currentLedgerId == null,
-                                    onClick = {
-                                        viewModel.selectLedger(null)
-                                        showLedgerDropdown = false
-                                    }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) { showLedgerDropdown = true }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (uiState.currentLedgerId != null) {
+                                    val cur = uiState.ledgers.find { it.id == uiState.currentLedgerId }
+                                    LedgerInlineIcon(
+                                        ledgerName = cur?.name,
+                                        fallbackEmoji = cur?.icon ?: "📖",
+                                        size = 15.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                                Text(
+                                    text = if (uiState.currentLedgerId == null) "全部账本" else uiState.ledgers.find { it.id == uiState.currentLedgerId }?.name ?: "账本",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                                uiState.ledgers.forEach { ledger ->
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "切换账本",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                AppleDropdownMenu(expanded = showLedgerDropdown, onDismissRequest = { showLedgerDropdown = false }) {
                                     AppleDropdownMenuItem(
-                                        text = ledger.name,
-                                        leadingContent = {
-                                            LedgerInlineIcon(
-                                                ledgerName = ledger.name,
-                                                fallbackEmoji = ledger.icon,
-                                                size = 18.dp
-                                            )
-                                        },
-                                        isSelected = uiState.currentLedgerId == ledger.id,
+                                        text = "全部账本",
+                                        icon = "📚",
+                                        isSelected = uiState.currentLedgerId == null,
                                         onClick = {
-                                            viewModel.selectLedger(ledger.id)
+                                            viewModel.selectLedger(null)
                                             showLedgerDropdown = false
                                         }
                                     )
+                                    uiState.ledgers.forEach { ledger ->
+                                        AppleDropdownMenuItem(
+                                            text = ledger.name,
+                                            leadingContent = {
+                                                LedgerInlineIcon(
+                                                    ledgerName = ledger.name,
+                                                    fallbackEmoji = ledger.icon,
+                                                    size = 18.dp
+                                                )
+                                            },
+                                            isSelected = uiState.currentLedgerId == ledger.id,
+                                            onClick = {
+                                                viewModel.selectLedger(ledger.id)
+                                                showLedgerDropdown = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
+                )
+                TopBarScrollDivider(visible = listState.canScrollBackward)
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
-                shape = CircleShape,
-                modifier = Modifier.shadow(elevation = 6.dp, shape = CircleShape)
+                shape = RoundedCornerShape(18.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "设置预算", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+                Icon(Icons.Default.Add, contentDescription = "设置预算", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
             }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 月份选择
@@ -293,9 +301,9 @@ fun BudgetScreen(
                             val ratio = uiState.totalUsedCents.toFloat() / uiState.totalBudgetCents
                             val remain = uiState.totalBudgetCents - uiState.totalUsedCents
                             val color = when {
-                                ratio < 0.8f -> BudgetGreen
-                                ratio <= 1.0f -> BudgetYellow
-                                else -> BudgetRed
+                                ratio < 0.8f -> teaColors.budgetSafe
+                                ratio <= 1.0f -> teaColors.budgetWarning
+                                else -> teaColors.budgetOver
                             }
 
                             Row(
@@ -314,7 +322,7 @@ fun BudgetScreen(
                                         fontSize = 28.sp,
                                         fontFamily = FontFamily.Serif,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (remain >= 0) MaterialTheme.colorScheme.onSurface else BudgetRed
+                                        color = if (remain >= 0) MaterialTheme.colorScheme.onSurface else teaColors.budgetOver
                                     )
                                 }
                                 Box(
@@ -358,7 +366,7 @@ fun BudgetScreen(
                                 Text(
                                     text = if (remain >= 0) "余 ¥${Money.formatCents(remain)}" else "超 ¥${Money.formatCents(-remain)}",
                                     fontSize = 12.sp,
-                                    color = if (remain >= 0) MaterialTheme.colorScheme.primary else BudgetRed,
+                                    color = if (remain >= 0) MaterialTheme.colorScheme.primary else teaColors.budgetOver,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -377,13 +385,7 @@ fun BudgetScreen(
 
             // 分类预算列表 Header
             item {
-                Text(
-                    "分类预算",
-                    fontSize = 15.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp
-                )
+                AppleSectionHeader(title = "分类预算")
             }
 
             if (uiState.categoryBudgets.isEmpty()) {
@@ -403,9 +405,9 @@ fun BudgetScreen(
                                 val ratio = if (b.budgetCents > 0) b.usedCents.toFloat() / b.budgetCents else 0f
                                 val remain = b.budgetCents - b.usedCents
                                 val progressColor = when {
-                                    ratio < 0.8f -> BudgetGreen
-                                    ratio <= 1.0f -> BudgetYellow
-                                    else -> BudgetRed
+                                    ratio < 0.8f -> teaColors.budgetSafe
+                                    ratio <= 1.0f -> teaColors.budgetWarning
+                                    else -> teaColors.budgetOver
                                 }
 
                                 Column(

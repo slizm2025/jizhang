@@ -1,6 +1,5 @@
 package com.example.jizhang.ui.search
 
-import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -85,13 +84,14 @@ import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.EmptyLedgerIllustration
 import com.example.jizhang.ui.common.MoneyText
+import com.example.jizhang.ui.common.TeaDatePickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.common.recordCardItems
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.RecordSortOrder
+import java.time.Instant
 import java.time.LocalDate
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -130,44 +130,43 @@ fun SearchScreen(
     // 默认折叠筛选面板，聚焦搜索框与结果列表，需要时随时一键展开
     var isFilterExpanded by rememberSaveable { mutableStateOf(false) }
     var showSortDropdown by remember { mutableStateOf(false) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var pendingRangeStartDate by remember { mutableStateOf<LocalDate?>(null) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (isFilterExpanded) 180f else 0f,
         label = "filterChevron"
     )
 
     fun showCustomRangePicker() {
-        val startCal = Calendar.getInstance()
-        filter.from?.let { startCal.timeInMillis = it }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val fromDate = LocalDate.of(year, month + 1, dayOfMonth)
-                val endCal = Calendar.getInstance()
-                if (filter.to != null) {
-                    val inclusiveEnd = DateRange.toInclusiveLocalDate(filter.to)
-                    endCal.set(inclusiveEnd.year, inclusiveEnd.monthValue - 1, inclusiveEnd.dayOfMonth)
-                } else {
-                    endCal.set(year, month, dayOfMonth)
-                }
-                DatePickerDialog(
-                    context,
-                    { _, endYear, endMonth, endDay ->
-                        val toDate = LocalDate.of(endYear, endMonth + 1, endDay)
-                        viewModel.updateCustomDateRange(fromDate, toDate)
-                    },
-                    endCal.get(Calendar.YEAR),
-                    endCal.get(Calendar.MONTH),
-                    endCal.get(Calendar.DAY_OF_MONTH)
-                ).apply {
-                    setTitle("结束日期")
-                }.show()
-            },
-            startCal.get(Calendar.YEAR),
-            startCal.get(Calendar.MONTH),
-            startCal.get(Calendar.DAY_OF_MONTH)
-        ).apply {
-            setTitle("开始日期")
-        }.show()
+        showStartDatePicker = true
+    }
+
+    if (showStartDatePicker) {
+        val initialStart = filter.from?.let {
+            Instant.ofEpochMilli(it).atZone(DateRange.zoneId).toLocalDate()
+        } ?: LocalDate.now(DateRange.zoneId)
+        TeaDatePickerDialog(
+            initialDate = initialStart,
+            title = "选择开始日期",
+            onDismiss = { showStartDatePicker = false },
+            onConfirm = { pickedFrom ->
+                showStartDatePicker = false
+                pendingRangeStartDate = pickedFrom
+            }
+        )
+    }
+
+    pendingRangeStartDate?.let { fromDate ->
+        val initialEnd = filter.to?.let { DateRange.toInclusiveLocalDate(it) } ?: fromDate
+        TeaDatePickerDialog(
+            initialDate = initialEnd,
+            title = "选择结束日期",
+            onDismiss = { pendingRangeStartDate = null },
+            onConfirm = { pickedTo ->
+                pendingRangeStartDate = null
+                viewModel.updateCustomDateRange(fromDate, pickedTo)
+            }
+        )
     }
 
     Scaffold(

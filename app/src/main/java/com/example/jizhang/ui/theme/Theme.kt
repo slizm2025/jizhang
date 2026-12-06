@@ -9,9 +9,11 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -91,6 +93,93 @@ private val GardenDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFF8DDD8)
 )
 
+/**
+ * 素雅茶笺扩展语义色板（深浅主题自动适配，确保 WCAG AA 对比度与深色柔和质感）
+ */
+@Immutable
+data class TeaExtendedColors(
+    val income: Color,
+    val expense: Color,
+    val warning: Color,
+    val exclude: Color,
+    val budgetSafe: Color,
+    val budgetWarning: Color,
+    val budgetOver: Color,
+    val iconMint: Color,
+    val iconWarm: Color,
+    val iconSky: Color,
+    val iconCoral: Color,
+    val iconLavender: Color,
+    val iconCream: Color,
+    val auraGlow: Color,
+    val auraPrimary: Color,
+    val auraAccent: Color,
+    val auraTeal: Color,
+    val isDark: Boolean
+)
+
+val LightTeaExtendedColors = TeaExtendedColors(
+    income = TeaLeaf,
+    expense = ClayCoral,
+    warning = HoneyAmber,
+    exclude = QuietSage,
+    budgetSafe = TeaLeaf,
+    budgetWarning = HoneyAmber,
+    budgetOver = ClayCoral,
+    iconMint = Color(0xFFECF6F0),
+    iconWarm = Color(0xFFFAF3E8),
+    iconSky = Color(0xFFEDF5FB),
+    iconCoral = Color(0xFFFDF0EE),
+    iconLavender = Color(0xFFF3EFF9),
+    iconCream = Color(0xFFF7F4EE),
+    auraGlow = Color(0x28266A46),
+    auraPrimary = Color(0xD934875B),
+    auraAccent = Color(0xB8C98A32),
+    auraTeal = Color(0x8C3C7A72),
+    isDark = false
+)
+
+val DarkTeaExtendedColors = TeaExtendedColors(
+    income = Moonleaf,
+    expense = ClayCoralBright,
+    warning = HoneyAmberBright,
+    exclude = QuietMoon,
+    budgetSafe = Moonleaf,
+    budgetWarning = HoneyAmberBright,
+    budgetOver = ClayCoralBright,
+    iconMint = DarkIconMint,
+    iconWarm = DarkIconWarm,
+    iconSky = DarkIconSky,
+    iconCoral = DarkIconCoral,
+    iconLavender = DarkIconLavender,
+    iconCream = DarkIconCream,
+    auraGlow = Color(0x387CC292),
+    auraPrimary = Color(0xEB7CC292),
+    auraAccent = Color(0xCCE5B567),
+    auraTeal = Color(0xA67CB6AA),
+    isDark = true
+)
+
+val LocalTeaColors = staticCompositionLocalOf { LightTeaExtendedColors }
+
+/**
+ * 将历史浅色图标粉彩底色平滑映射到当前主题（浅色保持原味，深色转为低明度柔底）
+ */
+@Composable
+fun adaptIconTint(lightTint: Color): Color {
+    val tea = LocalTeaColors.current
+    if (!tea.isDark) return lightTint
+    return when (lightTint) {
+        Color(0xFFECF6F0), Color(0xFFEAF3EE), Color(0xFFEBF6EE), Color(0xFFE6F3EC) -> tea.iconMint
+        Color(0xFFFAF3E8), Color(0xFFFAF3E6) -> tea.iconWarm
+        Color(0xFFEDF5FB), Color(0xFFEDF6F5), Color(0xFFEDF4F7) -> tea.iconSky
+        Color(0xFFFDF0EE) -> tea.iconCoral
+        Color(0xFFF3EFF9), Color(0xFFF3F0FA) -> tea.iconLavender
+        Color(0xFFF7F4EE), Color(0xFFF3F6F4) -> tea.iconCream
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+}
+
 // 温润圆角
 val AppleShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -100,14 +189,14 @@ val AppleShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-// 标题用衬线增添书卷气与精致度，正文与数字用无衬线保持利落清晰
+// 标题用衬线增添书卷气与精致度，正文与数字用无衬线保持利落清晰（严格收口至规范字阶）
 val AppleTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Bold,
         fontSize = 34.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-0.4).sp
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Serif,
@@ -116,19 +205,33 @@ val AppleTypography = Typography(
         lineHeight = 31.sp,
         letterSpacing = (-0.2).sp
     ),
-    titleLarge = TextStyle(
+    headlineSmall = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
-        letterSpacing = (-0.1).sp
+        letterSpacing = (-0.2).sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = (-0.1).sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -144,12 +247,33 @@ val AppleTypography = Typography(
         lineHeight = 20.sp,
         letterSpacing = 0.sp
     ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
+    ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.1.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
     )
 )
 
@@ -160,23 +284,29 @@ fun JiZhangTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) GardenDarkColorScheme else GardenLightColorScheme
+    val teaColors = if (darkTheme) DarkTeaExtendedColors else LightTeaExtendedColors
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        DisposableEffect(view, darkTheme, colorScheme) {
-            val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+        DisposableEffect(view, darkTheme) {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
             onDispose { }
         }
     }
 
     ProvideAppleAccessibility {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            shapes = AppleShapes,
-            typography = AppleTypography,
-            content = content
-        )
+        CompositionLocalProvider(LocalTeaColors provides teaColors) {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                shapes = AppleShapes,
+                typography = AppleTypography,
+                content = content
+            )
+        }
     }
 }

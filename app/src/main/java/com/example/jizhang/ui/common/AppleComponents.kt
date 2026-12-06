@@ -1,8 +1,14 @@
 package com.example.jizhang.ui.common
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,10 +43,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.graphics.Matrix as AndroidMatrix
+import android.graphics.SweepGradient as AndroidSweepGradient
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import com.example.jizhang.ui.theme.LocalTeaColors
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -168,6 +184,110 @@ fun AppleCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
         content = content
+    )
+}
+
+/**
+ * 玉青流光卡片 (TeaFlowAuraCard)
+ * 外围绘制 1.75dp 克制慢速旋转的「玉青 × 暖金」扫光描边与柔和微光，
+ * 自动适配深浅主题与系统 Reduced Motion（减弱动态效果时降级为静态优雅渐变描边）。
+ */
+@Composable
+fun TeaFlowAuraCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    borderWidth: Dp = 1.75.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val teaColors = LocalTeaColors.current
+    val isReducedMotion = LocalReducedMotion.current
+    val angle = if (isReducedMotion) {
+        35f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "teaFlowAura")
+        val animatedAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "teaFlowAuraAngle"
+        )
+        animatedAngle
+    }
+
+    val shape = RoundedCornerShape(cornerRadius)
+    val baseRim = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val sweepColorInts = intArrayOf(
+        baseRim.toArgb(),
+        teaColors.auraPrimary.toArgb(),
+        teaColors.auraAccent.toArgb(),
+        baseRim.toArgb(),
+        teaColors.auraTeal.toArgb(),
+        teaColors.auraPrimary.toArgb(),
+        baseRim.toArgb()
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = teaColors.auraGlow,
+                spotColor = teaColors.auraGlow
+            )
+            .clip(shape)
+            .background(containerColor)
+            .drawWithContent {
+                drawContent()
+                val strokePx = borderWidth.toPx()
+                val halfStroke = strokePx / 2f
+                val cornerPx = cornerRadius.toPx()
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val shader = AndroidSweepGradient(cx, cy, sweepColorInts, null)
+                val matrix = AndroidMatrix().apply { setRotate(angle, cx, cy) }
+                shader.setLocalMatrix(matrix)
+                drawRoundRect(
+                    brush = ShaderBrush(shader),
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius(
+                        (cornerPx - halfStroke).coerceAtLeast(0f),
+                        (cornerPx - halfStroke).coerceAtLeast(0f)
+                    ),
+                    style = Stroke(width = strokePx)
+                )
+            }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
+}
+
+/**
+ * 顶栏滚动分离细线：当下方列表滚动离顶时柔和浮现，避免内容直接生硬撞入顶栏。
+ */
+@Composable
+fun TopBarScrollDivider(
+    visible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 0.85f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "topBarScrollDividerAlpha"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha))
     )
 }
 

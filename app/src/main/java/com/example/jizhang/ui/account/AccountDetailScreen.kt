@@ -61,11 +61,7 @@ import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.ClayCoral
-import com.example.jizhang.ui.theme.ExcludeGray
-import com.example.jizhang.ui.theme.ExpenseRed
-import com.example.jizhang.ui.theme.IncomeGreen
-import com.example.jizhang.ui.theme.TeaLeaf
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 
@@ -168,7 +164,7 @@ fun AccountDetailScreen(
                         viewModel.deleteAdjustment(adj.id)
                         deletingAdjustment = null
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral)
+                    colors = ButtonDefaults.textButtonColors(contentColor = LocalTeaColors.current.expense)
                 ) {
                     Text("确认撤销")
                 }
@@ -238,7 +234,7 @@ fun AccountDetailScreen(
                                         "¥${Money.formatCents(acctBalance.balanceCents)}",
                                         fontSize = 26.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (acctBalance.balanceCents < 0L) ClayCoral
+                                        color = if (acctBalance.balanceCents < 0L) LocalTeaColors.current.expense
                                         else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -269,7 +265,7 @@ fun AccountDetailScreen(
                                         "+¥${Money.formatCents(uiState.monthInflowCents)}",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = IncomeGreen
+                                        color = LocalTeaColors.current.income
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
@@ -278,7 +274,7 @@ fun AccountDetailScreen(
                                         "-¥${Money.formatCents(uiState.monthOutflowCents)}",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = ExpenseRed
+                                        color = LocalTeaColors.current.expense
                                     )
                                 }
                             }
@@ -295,7 +291,7 @@ fun AccountDetailScreen(
                                             Icon(
                                                 Icons.Default.Add,
                                                 contentDescription = null,
-                                                tint = TeaLeaf,
+                                                tint = LocalTeaColors.current.income,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         },
@@ -427,9 +423,9 @@ fun AccountDetailScreen(
                                                         )
                                                     }
                                                     val (prefix, color) = when (rec.type) {
-                                                        RecordType.INCOME -> "+" to IncomeGreen
-                                                        RecordType.EXPENSE -> "-" to ExpenseRed
-                                                        else -> "" to ExcludeGray
+                                                        RecordType.INCOME -> "+" to LocalTeaColors.current.income
+                                                        RecordType.EXPENSE -> "-" to LocalTeaColors.current.expense
+                                                        else -> "" to LocalTeaColors.current.exclude
                                                     }
                                                     Text(
                                                         "$prefix¥${Money.formatCents(rec.amountCents)}",
@@ -501,7 +497,7 @@ fun AccountDetailScreen(
                                                         text = (if (item.isIncoming) "+" else "-") + "¥${Money.formatCents(displayCents)}",
                                                         fontSize = 15.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (item.isIncoming) IncomeGreen else ExpenseRed
+                                                        color = if (item.isIncoming) LocalTeaColors.current.income else LocalTeaColors.current.expense
                                                     )
                                                 }
                                             }
@@ -551,7 +547,7 @@ fun AccountDetailScreen(
                                                         text = (if (positive) "+" else "-") + "¥${Money.formatCents(kotlin.math.abs(adj.deltaCents))}",
                                                         fontSize = 15.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (positive) IncomeGreen else ExpenseRed
+                                                        color = if (positive) LocalTeaColors.current.income else LocalTeaColors.current.expense
                                                     )
                                                 }
                                             }

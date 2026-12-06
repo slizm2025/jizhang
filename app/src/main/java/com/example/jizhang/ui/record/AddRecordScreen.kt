@@ -1,8 +1,6 @@
 package com.example.jizhang.ui.record
 
 import android.widget.Toast
-import android.app.DatePickerDialog
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,7 +9,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -21,9 +18,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,20 +39,18 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -69,20 +68,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.data.db.entity.RecordType
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
 import com.example.jizhang.ui.common.AccountIconCatalog
 import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleDropdownMenu
@@ -91,10 +93,11 @@ import com.example.jizhang.ui.common.AppleSegmentedControl
 import com.example.jizhang.ui.common.CategoryAvatar
 import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.LedgerInlineIcon
-import com.example.jizhang.ui.common.LocalReducedMotion
 import com.example.jizhang.ui.common.NumericKeyboard
+import com.example.jizhang.ui.common.TeaDatePickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.util.DateRange
+import java.time.Instant
 import java.time.LocalDate
 import java.util.Calendar
 
@@ -109,8 +112,18 @@ fun AddRecordScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
     var isKeyboardMinimized by remember { mutableStateOf(false) }
+    var isNoteFocused by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTagBar by remember { mutableStateOf(false) }
+
+    val hideCustomKeypadForIme = isImeVisible || isNoteFocused
 
     LaunchedEffect(recordId, initialEpochDay, initialAccountId) {
         if (recordId != null && recordId > 0) {
@@ -137,172 +150,135 @@ fun AddRecordScreen(
         }
     }
 
+    if (showDatePicker) {
+        val currentLocalDate = Instant.ofEpochMilli(uiState.occurredAt)
+            .atZone(DateRange.zoneId)
+            .toLocalDate()
+        TeaDatePickerDialog(
+            initialDate = currentLocalDate,
+            title = "选择记账日期",
+            onDismiss = { showDatePicker = false },
+            onConfirm = { picked ->
+                val newCal = Calendar.getInstance()
+                newCal.timeInMillis = uiState.occurredAt
+                newCal.set(Calendar.YEAR, picked.year)
+                newCal.set(Calendar.MONTH, picked.monthValue - 1)
+                newCal.set(Calendar.DAY_OF_MONTH, picked.dayOfMonth)
+                viewModel.setOccurredAt(newCal.timeInMillis)
+                showDatePicker = false
+            }
+        )
+    }
+
+    val typePairs = listOf(
+        Pair("支出", RecordType.EXPENSE),
+        Pair("收入", RecordType.INCOME),
+        Pair("不计入", RecordType.EXCLUDE)
+    )
+    val selectedTypeIndex = typePairs.indexOfFirst { it.second == uiState.type }.coerceAtLeast(0)
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Text(
-                        if (recordId != null) "编辑流水" else "记一笔",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.2).sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    title = {
+                        // 将「支出/收入/不计入」分段选择器整合进顶栏，为二级分类宫格释放整行空间
+                        AppleSegmentedControl(
+                            items = typePairs.map { it.first },
+                            selectedIndex = selectedTypeIndex,
+                            onSelect = { idx -> viewModel.setType(typePairs[idx].second) },
+                            height = 34.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 6.dp)
+                        )
+                    },
+                    actions = {
+                        // 账本切换轻入口（与顶栏同排对齐）
+                        val currentLedger = uiState.ledgers.find { it.id == uiState.selectedLedgerId }
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) {
+                                    if (uiState.ledgers.isNotEmpty()) {
+                                        showLedgerDropdown = true
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LedgerInlineIcon(
+                                    ledgerName = currentLedger?.name,
+                                    fallbackEmoji = currentLedger?.icon ?: "📖",
+                                    size = 16.dp
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = currentLedger?.name ?: "账本",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 68.dp)
+                                )
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "选择账本",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AppleDropdownMenu(
+                                expanded = showLedgerDropdown,
+                                onDismissRequest = { showLedgerDropdown = false }
+                            ) {
+                                uiState.ledgers.forEach { ledger ->
+                                    AppleDropdownMenuItem(
+                                        text = ledger.name,
+                                        leadingContent = {
+                                            LedgerInlineIcon(
+                                                ledgerName = ledger.name,
+                                                fallbackEmoji = ledger.icon,
+                                                size = 18.dp
+                                            )
+                                        },
+                                        isSelected = uiState.selectedLedgerId == ledger.id,
+                                        onClick = {
+                                            viewModel.setLedgerId(ledger.id)
+                                            showLedgerDropdown = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                )
+            }
         }
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
+                .padding(top = paddingValues.calculateTopPadding())
         ) {
-            // Apple 分段选择器
-            val typePairs = listOf(
-                Pair("支出", RecordType.EXPENSE),
-                Pair("收入", RecordType.INCOME),
-                Pair("不计入", RecordType.EXCLUDE)
-            )
-            val selectedTypeIndex = typePairs.indexOfFirst { it.second == uiState.type }.coerceAtLeast(0)
-
-            // 顶部核心控制区：左侧分段选择，右侧账本与日期胶囊（高度紧凑整合）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 分段选择器（占左侧主体）
-                AppleSegmentedControl(
-                    items = typePairs.map { it.first },
-                    selectedIndex = selectedTypeIndex,
-                    onSelect = { idx -> viewModel.setType(typePairs[idx].second) },
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // 账本选择胶囊（统一下拉选择）
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            0.75.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .appleClickable(role = Role.DropdownList, pressedScale = 0.94f) {
-                            if (uiState.ledgers.isNotEmpty()) {
-                                showLedgerDropdown = true
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 7.dp)
-                ) {
-                    val currentLedger = uiState.ledgers.find { it.id == uiState.selectedLedgerId }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LedgerInlineIcon(
-                            ledgerName = currentLedger?.name,
-                            fallbackEmoji = currentLedger?.icon ?: "📖",
-                            size = 15.dp
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = currentLedger?.name ?: "账本",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            Icons.Default.KeyboardArrowDown,
-                            contentDescription = "选择账本",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AppleDropdownMenu(
-                        expanded = showLedgerDropdown,
-                        onDismissRequest = { showLedgerDropdown = false }
-                    ) {
-                        uiState.ledgers.forEach { ledger ->
-                            AppleDropdownMenuItem(
-                                text = ledger.name,
-                                leadingContent = {
-                                    LedgerInlineIcon(
-                                        ledgerName = ledger.name,
-                                        fallbackEmoji = ledger.icon,
-                                        size = 18.dp
-                                    )
-                                },
-                                isSelected = uiState.selectedLedgerId == ledger.id,
-                                onClick = {
-                                    viewModel.setLedgerId(ledger.id)
-                                    showLedgerDropdown = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // 日期选择胶囊
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            RoundedCornerShape(12.dp)
-                        )
-                        .appleClickable(role = Role.Button, pressedScale = 0.94f) {
-                            val cal = Calendar.getInstance()
-                            cal.timeInMillis = uiState.occurredAt
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, dayOfMonth ->
-                                    val newCal = Calendar.getInstance()
-                                    newCal.timeInMillis = uiState.occurredAt
-                                    newCal.set(Calendar.YEAR, year)
-                                    newCal.set(Calendar.MONTH, month)
-                                    newCal.set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                                    viewModel.setOccurredAt(newCal.timeInMillis)
-                                },
-                                cal.get(Calendar.YEAR),
-                                cal.get(Calendar.MONTH),
-                                cal.get(Calendar.DAY_OF_MONTH)
-                            ).show()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.CalendarToday,
-                        contentDescription = "日期",
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    val fullDate = DateRange.formatDate(uiState.occurredAt)
-                    val currentYearPrefix = "${LocalDate.now(DateRange.zoneId).year}-"
-                    Text(
-                        text = fullDate.removePrefix(currentYearPrefix),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
 
             // 账户选择行（仅开启「账户模式」后展示：方式 A 边框柔光纯图标 + 超出横向滑动）
             if (uiState.accountModeEnabled) {
@@ -551,90 +527,6 @@ fun AddRecordScreen(
                 }
             }
 
-            // 备注输入框与标签水平滚动条（单行合并或极简展示，彻底节省顶部空间）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(142.dp)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            0.75.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (uiState.note.isEmpty()) {
-                        Text(
-                            text = "添加备注...",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
-                    }
-                    BasicTextField(
-                        value = uiState.note,
-                        onValueChange = { viewModel.setNote(it) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // 标签单行横向滚动胶囊
-                if (uiState.tags.isNotEmpty()) {
-                    val tagScrollState = rememberScrollState()
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(tagScrollState),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        uiState.tags.forEach { tag ->
-                            val isSelected = uiState.selectedTagIds.contains(tag.id)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.toggleTag(tag.id) },
-                                shape = RoundedCornerShape(8.dp),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = Color.Transparent,
-                                    selectedBorderColor = Color.Transparent
-                                ),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                label = {
-                                    Text(
-                                        "#${tag.name}",
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                modifier = Modifier.height(28.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
             // 一级分类水平胶囊导航栏（Apple 风格横向标签栏，先选一级分类）
             val primaryCategories = uiState.categories.filter { it.parentId == null }
             if (primaryCategories.isNotEmpty()) {
@@ -717,6 +609,10 @@ fun AddRecordScreen(
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .appleClickable(role = Role.RadioButton, pressedScale = 0.93f) {
+                                    if (hideCustomKeypadForIme) {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                    }
                                     viewModel.setCategoryId(cat.id)
                                 }
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -750,25 +646,236 @@ fun AddRecordScreen(
                 uiState.categories.find { it.id == pid }?.name
             }
 
-            // 底部数字键盘（顶部实时显示输入与计算结果）
-            NumericKeyboard(
-                amountInput = uiState.amountInput,
-                onInputChanged = { viewModel.setAmountInput(it) },
-                onConfirm = { viewModel.saveRecord() },
-                isMinimized = isKeyboardMinimized,
-                onToggleMinimize = { isKeyboardMinimized = !isKeyboardMinimized },
-                categoryHint = currentSelectedCategory?.name,
-                categoryLeadingIcon = currentSelectedCategory?.let { cat ->
-                    {
-                        CategoryInlineIcon(
-                            categoryName = cat.name,
-                            parentCategoryName = currentParentName,
-                            fallbackEmoji = cat.icon,
-                            size = 18.dp
-                        )
+            // 底部一体化输入底座：日期（TeaDatePickerDialog）+ 备注（IME 联动防遮挡）+ #标签 + 数字键盘（无缝延伸至手势条）
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                    .imePadding()
+                    .navigationBarsPadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+                )
+
+                // 可展开的标签快选条（点击 #标签 或已有选中标签时可便捷管理）
+                AnimatedVisibility(
+                    visible = showTagBar && uiState.tags.isNotEmpty(),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    val tagScrollState = rememberScrollState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(tagScrollState)
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        uiState.tags.forEach { tag ->
+                            val isSelected = uiState.selectedTagIds.contains(tag.id)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        0.75.dp,
+                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                    .appleClickable(role = Role.Checkbox, pressedScale = 0.94f) {
+                                        viewModel.toggleTag(tag.id)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "#${tag.name}",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
-            )
+
+                // 日期 + 备注输入 + #标签/收起 系统输入法紧贴工具带
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (hideCustomKeypadForIme) 8.dp else 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // 日期按钮（统一品牌 TeaDatePickerDialog）
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                0.75.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                showDatePicker = true
+                            }
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.CalendarToday,
+                            contentDescription = "日期",
+                            modifier = Modifier.size(13.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val fullDate = DateRange.formatDate(uiState.occurredAt)
+                        val currentYearPrefix = "${LocalDate.now(DateRange.zoneId).year}-"
+                        Text(
+                            text = fullDate.removePrefix(currentYearPrefix),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // 备注输入框（获得焦点弹出系统输入法时，自绘数字键盘自动收起，备注框紧贴输入法顶边绝不遮挡）
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                width = if (isNoteFocused) 1.25.dp else 0.75.dp,
+                                color = if (isNoteFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (uiState.note.isEmpty()) {
+                            Text(
+                                text = "添加备注…",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.note,
+                            onValueChange = { viewModel.setNote(it) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isNoteFocused = it.isFocused }
+                        )
+                    }
+
+                    // 输入法弹出时显示「收起」一键返回数字键盘；常态下显示「#标签」切换
+                    if (hideCustomKeypadForIme) {
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "完成",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    } else if (uiState.tags.isNotEmpty()) {
+                        val tagCount = uiState.selectedTagIds.size
+                        val tagActive = showTagBar || tagCount > 0
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (tagActive) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surface
+                                )
+                                .border(
+                                    0.75.dp,
+                                    if (tagActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                                    showTagBar = !showTagBar
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (tagCount > 0) "#$tagCount" else "#标签",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (tagActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                // 底部自绘数字键盘（系统输入法弹出时自动折叠，避免双键盘叠罗汉）
+                AnimatedVisibility(
+                    visible = !hideCustomKeypadForIme,
+                    enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                    exit = fadeOut(tween(120)) + shrinkVertically(tween(140))
+                ) {
+                    NumericKeyboard(
+                        amountInput = uiState.amountInput,
+                        onInputChanged = { viewModel.setAmountInput(it) },
+                        onConfirm = { viewModel.saveRecord() },
+                        isMinimized = isKeyboardMinimized,
+                        onToggleMinimize = { isKeyboardMinimized = !isKeyboardMinimized },
+                        categoryHint = currentSelectedCategory?.name,
+                        categoryLeadingIcon = currentSelectedCategory?.let { cat ->
+                            {
+                                CategoryInlineIcon(
+                                    categoryName = cat.name,
+                                    parentCategoryName = currentParentName,
+                                    fallbackEmoji = cat.icon,
+                                    size = 18.dp
+                                )
+                            }
+                        },
+                        applyBackgroundAndInsets = false
+                    )
+                }
+            }
         }
     }
 }

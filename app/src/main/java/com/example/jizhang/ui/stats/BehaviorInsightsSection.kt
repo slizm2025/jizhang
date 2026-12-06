@@ -48,12 +48,9 @@ import com.example.jizhang.data.stats.TimePatternInsight
 import com.example.jizhang.data.stats.YoYBaselineInsight
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
+import com.example.jizhang.ui.common.AppleSectionHeader
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.ClayCoral
-import com.example.jizhang.ui.theme.ExpenseRed
-import com.example.jizhang.ui.theme.HoneyAmber
-import com.example.jizhang.ui.theme.IncomeGreen
-import com.example.jizhang.ui.theme.TeaLeaf
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.Money
 import kotlin.math.abs
 
@@ -67,15 +64,8 @@ fun BehaviorInsightsBlock(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 板块标题（简洁克制，无多余标签）
-        Text(
-            text = "消费行为洞察",
-            fontFamily = FontFamily.Serif,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        )
+        // 板块标题（统一 AppleSectionHeader）
+        AppleSectionHeader(title = "消费行为洞察")
 
         // 1. 拿铁因子雷达（高频小额漏水）
         LatteFactorCard(
@@ -123,7 +113,7 @@ private fun LatteFactorCard(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(HoneyAmber.copy(alpha = 0.14f)),
+                            .background(LocalTeaColors.current.warning.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -150,12 +140,12 @@ private fun LatteFactorCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (selected) HoneyAmber.copy(alpha = 0.18f)
+                                    if (selected) LocalTeaColors.current.warning.copy(alpha = 0.18f)
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                 )
                                 .border(
                                     0.75.dp,
-                                    if (selected) HoneyAmber else Color.Transparent,
+                                    if (selected) LocalTeaColors.current.warning else Color.Transparent,
                                     RoundedCornerShape(8.dp)
                                 )
                                 .appleClickable(role = Role.RadioButton) { onSelectThreshold(opt) }
@@ -165,7 +155,7 @@ private fun LatteFactorCard(
                                 text = "≤¥${opt / 100}",
                                 fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) HoneyAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selected) LocalTeaColors.current.warning else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -213,38 +203,51 @@ private fun LatteFactorCard(
                             .fillMaxWidth((latte.sharePercent / 100f).coerceIn(0f, 1f))
                             .height(5.dp)
                             .clip(CircleShape)
-                            .background(HoneyAmber)
+                            .background(LocalTeaColors.current.warning)
                     )
                 }
 
                 if (latte.topContributors.isNotEmpty()) {
+                    // 去除嵌套小卡，改用 0.5dp 细分割线与 12sp 清晰排版分列
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        latte.topContributors.forEach { item ->
+                        latte.topContributors.forEachIndexed { idx, item ->
+                            if (idx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.5.dp)
+                                        .height(30.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                    .padding(horizontal = 8.dp, vertical = 7.dp)
+                                    .padding(horizontal = if (idx == 0) 2.dp else 8.dp)
                             ) {
                                 Text(
                                     text = item.label,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "${item.count}笔 · ¥${Money.formatCents(item.totalCents)}",
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -274,7 +277,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(TeaLeaf.copy(alpha = 0.13f)),
+                            .background(LocalTeaColors.current.income.copy(alpha = 0.13f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -294,7 +297,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
 
                 timePattern.weekendVsWeekdayPercent?.let { pct ->
                     val isHigher = pct >= 0.0
-                    val badgeColor = if (isHigher) ClayCoral else TeaLeaf
+                    val badgeColor = if (isHigher) LocalTeaColors.current.expense else LocalTeaColors.current.income
                     val sign = if (isHigher) "+" else ""
                     Box(
                         modifier = Modifier
@@ -320,14 +323,14 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                     subLabel = "${timePattern.weekdayDays}天 · 总¥${Money.formatCents(timePattern.weekdayTotalCents)}",
                     avgCents = timePattern.weekdayDailyAvgCents,
                     fraction = (timePattern.weekdayDailyAvgCents / maxDaily).coerceIn(0f, 1f),
-                    barColor = TeaLeaf
+                    barColor = LocalTeaColors.current.income
                 )
                 DayTypeBarRow(
                     label = "周末日均",
                     subLabel = "${timePattern.weekendDays}天 · 总¥${Money.formatCents(timePattern.weekendTotalCents)}",
                     avgCents = timePattern.weekendDailyAvgCents,
                     fraction = (timePattern.weekendDailyAvgCents / maxDaily).coerceIn(0f, 1f),
-                    barColor = HoneyAmber
+                    barColor = LocalTeaColors.current.warning
                 )
             }
 
@@ -342,7 +345,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
             ) {
                 timePattern.buckets.forEach { bucket ->
                     val heightFraction = (bucket.totalCents / maxBucket).coerceIn(0.08f, 1f)
-                    val barColor = if (bucket.isLateNight && bucket.totalCents > 0L) ClayCoral else TeaLeaf
+                    val barColor = if (bucket.isLateNight && bucket.totalCents > 0L) LocalTeaColors.current.expense else LocalTeaColors.current.income
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -387,8 +390,8 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (timePattern.lateNightCount > 0) ClayCoral.copy(alpha = 0.10f)
-                        else TeaLeaf.copy(alpha = 0.08f)
+                        if (timePattern.lateNightCount > 0) LocalTeaColors.current.expense.copy(alpha = 0.10f)
+                        else LocalTeaColors.current.income.copy(alpha = 0.08f)
                     )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -409,7 +412,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                     text = lateMsg,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (timePattern.lateNightCount > 0) ClayCoral else TeaLeaf
+                    color = if (timePattern.lateNightCount > 0) LocalTeaColors.current.expense else LocalTeaColors.current.income
                 )
             }
         }
@@ -462,7 +465,7 @@ private fun DayTypeBarRow(
 @Composable
 private fun YoYBaselineCard(baseline: YoYBaselineInsight) {
     val isUp = baseline.deltaCents > 0L
-    val accent = if (isUp) ExpenseRed else IncomeGreen
+    val accent = if (isUp) LocalTeaColors.current.expense else LocalTeaColors.current.income
     val pctText = baseline.growthPercent?.let { pct ->
         val sign = if (pct >= 0.0) "+" else ""
         "${sign}${String.format("%.1f", pct)}%"
@@ -480,7 +483,7 @@ private fun YoYBaselineCard(baseline: YoYBaselineInsight) {
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(TeaLeaf.copy(alpha = 0.11f)),
+                    .background(LocalTeaColors.current.income.copy(alpha = 0.11f)),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -571,7 +574,7 @@ private fun FrequentNotesCard(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(TeaLeaf.copy(alpha = 0.12f)),
+                            .background(LocalTeaColors.current.income.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
@@ -606,8 +609,8 @@ private fun FrequentNotesCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val rankColor = when (idx) {
-                        0 -> HoneyAmber
-                        1 -> TeaLeaf
+                        0 -> LocalTeaColors.current.warning
+                        1 -> LocalTeaColors.current.income
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Box(

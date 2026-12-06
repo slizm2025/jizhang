@@ -15,7 +15,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -150,6 +152,34 @@ fun Modifier.appleClickable(
             indication = null, // 由 applePressAnimation 提供高保真触控缩放，避免遮罩冲突
             enabled = enabled,
             role = role,
+            onClick = onClick
+        )
+}
+
+/**
+ * 带有物理弹簧反馈的点击 + 长按组合 Modifier，统一流水行与账户行的按压触感
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.appleCombinedClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.985f,
+    role: Role? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+
+    this
+        .applePressAnimation(
+            pressedScale = pressedScale,
+            interactionSource = interactionSource
+        )
+        .combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onLongClick = onLongClick,
             onClick = onClick
         )
 }

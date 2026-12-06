@@ -138,7 +138,7 @@ fun CalendarBillView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .appleClickable(role = Role.Button, pressedScale = 0.9f) {
                                         onSelectYearMonth(yearMonth.minusMonths(1))
@@ -148,20 +148,19 @@ fun CalendarBillView(
                                 Icon(
                                     Icons.Default.ChevronLeft,
                                     contentDescription = "上个月",
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
                                 text = "${yearMonth.year}.${yearMonth.monthValue}",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             val canGoNext = yearMonth.isBefore(currentYm.plusMonths(1))
                             Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .then(
                                         if (canGoNext) {
@@ -175,7 +174,7 @@ fun CalendarBillView(
                                 Icon(
                                     Icons.Default.ChevronRight,
                                     contentDescription = "下个月",
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(20.dp),
                                     tint = if (canGoNext) MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
                                 )
@@ -184,7 +183,7 @@ fun CalendarBillView(
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Box(
                                     modifier = Modifier
-                                        .size(22.dp)
+                                        .size(30.dp)
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.primaryContainer)
                                         .appleClickable(role = Role.Button, pressedScale = 0.9f) {
@@ -194,7 +193,7 @@ fun CalendarBillView(
                                 ) {
                                     Text(
                                         text = "今",
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -315,14 +314,14 @@ fun CalendarBillView(
                             if (selectedDayExpense > 0L) {
                                 Text(
                                     text = "支 ¥${Money.formatCents(selectedDayExpense)}",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (selectedDayIncome > 0L) {
                                 Text(
                                     text = "收 ¥${Money.formatCents(selectedDayIncome)}",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     color = if (isDark) Moonleaf else TeaLeaf
                                 )
                             }

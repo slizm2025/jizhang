@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,12 +65,9 @@ import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSectionHeader
+import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
-import com.example.jizhang.ui.theme.Celadon
-import com.example.jizhang.ui.theme.ClayCoral
-import com.example.jizhang.ui.theme.HoneyAmber
-import com.example.jizhang.ui.theme.QuietSage
-import com.example.jizhang.ui.theme.TeaLeaf
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.Money
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +78,8 @@ fun ProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val teaColors = LocalTeaColors.current
 
     LaunchedEffect(Unit) {
         viewModel.message.collect { msg ->
@@ -90,42 +90,29 @@ fun ProfileScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Text(
-                        "身份与收入模式",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.2).sp
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    if (!uiState.isFirstSetup) {
-                        TextButton(
-                            onClick = { viewModel.disableIdentityMode(onDisabled = onNavigateBack) }
-                        ) {
-                            Text(
-                                text = "关闭模式",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = ClayCoral
-                            )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    ),
+                    title = {
+                        Text(
+                            "身份与收入模式",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     }
-                }
-            )
+                )
+                TopBarScrollDivider(visible = listState.canScrollBackward)
+            }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
@@ -201,7 +188,7 @@ fun ProfileScreen(
                                     text = "关闭身份模式",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ClayCoral
+                                    color = teaColors.expense
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -457,6 +444,7 @@ private fun CareerModeContent(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // 薪资构成比例条
+                val careerTea = LocalTeaColors.current
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -466,16 +454,16 @@ private fun CareerModeContent(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (netRatio > 0.01f) {
-                        Box(modifier = Modifier.weight(netRatio).height(8.dp).background(TeaLeaf))
+                        Box(modifier = Modifier.weight(netRatio).height(8.dp).background(careerTea.income))
                     }
                     if (socialRatio > 0.01f) {
-                        Box(modifier = Modifier.weight(socialRatio).height(8.dp).background(Celadon))
+                        Box(modifier = Modifier.weight(socialRatio).height(8.dp).background(MaterialTheme.colorScheme.secondary))
                     }
                     if (taxRatio > 0.01f) {
-                        Box(modifier = Modifier.weight(taxRatio).height(8.dp).background(HoneyAmber))
+                        Box(modifier = Modifier.weight(taxRatio).height(8.dp).background(careerTea.warning))
                     }
                     if (otherRatio > 0.01f) {
-                        Box(modifier = Modifier.weight(otherRatio).height(8.dp).background(ClayCoral))
+                        Box(modifier = Modifier.weight(otherRatio).height(8.dp).background(careerTea.expense))
                     }
                 }
 
@@ -487,17 +475,17 @@ private fun CareerModeContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     BreakdownMiniItem(
-                        dotColor = TeaLeaf,
+                        dotColor = careerTea.income,
                         label = "税前月薪",
                         value = "¥${Money.formatCents(breakdown.grossSalaryCents)}"
                     )
                     BreakdownMiniItem(
-                        dotColor = Celadon,
+                        dotColor = MaterialTheme.colorScheme.secondary,
                         label = "五险一金",
                         value = "-¥${Money.formatCents(breakdown.totalSocialAndFundCents)}"
                     )
                     BreakdownMiniItem(
-                        dotColor = HoneyAmber,
+                        dotColor = careerTea.warning,
                         label = "预估个税",
                         value = "-¥${Money.formatCents(breakdown.personalTaxCents)}"
                     )
@@ -552,7 +540,7 @@ private fun CareerModeContent(
                             text = "合计 -¥${Money.formatCents(breakdown.totalSocialAndFundCents)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Celadon
+                            color = MaterialTheme.colorScheme.secondary
                         )
                     }
                 )
@@ -638,7 +626,7 @@ private fun CareerModeContent(
                             text = "预估个税 -¥${Money.formatCents(breakdown.personalTaxCents)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = HoneyAmber
+                            color = LocalTeaColors.current.warning
                         )
                     }
                 )
@@ -810,7 +798,7 @@ private fun ProfileNumberField(
             Text(
                 text = helperText,
                 fontSize = 11.sp,
-                color = QuietSage,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp)
             )
         }

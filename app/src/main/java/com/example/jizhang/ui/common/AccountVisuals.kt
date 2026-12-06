@@ -18,6 +18,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.jizhang.R
+import com.example.jizhang.ui.theme.adaptIconTint
 
 data class AccountIconEntry(
     val key: String,
@@ -108,11 +109,12 @@ fun AccountAvatar(
 ) {
     val entry = AccountIconCatalog.resolve(icon, name)
     val radius = (size.value * 0.30f).dp
+    val resolvedBg = adaptIconTint(entry.bgTint)
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(entry.bgTint),
+            .background(resolvedBg),
         contentAlignment = Alignment.Center
     ) {
         Image(

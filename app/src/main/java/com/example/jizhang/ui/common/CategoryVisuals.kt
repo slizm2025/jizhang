@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jizhang.R
+import com.example.jizhang.ui.theme.adaptIconTint
 
 data class CuteIconEntry(
     val key: String,            // 存入数据库的标识，如 "art:breakfast"
@@ -548,11 +549,12 @@ fun CuteIconBadge(
     size: Dp = 40.dp
 ) {
     val corner = RoundedCornerShape((size.value * 0.30f).dp)
+    val resolvedBg = adaptIconTint(entry.bgTint)
     Box(
         modifier = modifier
             .size(size)
             .clip(corner)
-            .background(entry.bgTint)
+            .background(resolvedBg)
             .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), corner),
         contentAlignment = Alignment.Center
     ) {
