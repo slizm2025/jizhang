@@ -123,8 +123,7 @@ fun AccountEditorDialog(
                         name = it.take(20)
                         errorMsg = null
                     },
-                    label = { Text("账户名称") },
-                    placeholder = { Text("如：微信、招行储蓄卡、现金") },
+                    label = { Text("名称") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -136,23 +135,12 @@ fun AccountEditorDialog(
                         initialBalanceText = it
                         errorMsg = null
                     },
-                    label = { Text(if (editing == null) "初始余额（元）" else "期初初始余额（元）") },
-                    supportingText = if (editing != null) {
-                        { Text("如需快速对账，建议返回账户页使用「校准余额」", fontSize = 11.sp) }
-                    } else {
-                        null
-                    },
+                    label = { Text("初始余额") },
+                    prefix = { Text("¥ ") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    "选择图标",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 LazyVerticalGrid(
@@ -212,17 +200,15 @@ fun AccountEditorDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("计入总资产", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            "关闭后余额不汇总至顶部总资产（如代管金/校园卡）",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        "计入总资产",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = includeInTotal,
                         onCheckedChange = { includeInTotal = it }
@@ -242,7 +228,7 @@ fun AccountEditorDialog(
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(if (editing.archived) "恢复启用" else "归档账户")
+                                Text(if (editing.archived) "恢复" else "归档")
                             }
                         }
                         if (onDelete != null) {
@@ -254,7 +240,7 @@ fun AccountEditorDialog(
                                 colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("删除账户")
+                                Text("删除")
                             }
                         }
                     }
@@ -351,7 +337,7 @@ fun TransferDialog(
     if (showDatePicker) {
         TeaDatePickerDialog(
             initialDate = selectedDate,
-            title = "选择转账日期",
+            title = "选择日期",
             onDismiss = { showDatePicker = false },
             onConfirm = { picked ->
                 selectedDate = picked
@@ -476,7 +462,8 @@ fun TransferDialog(
                         amountText = it
                         errorMsg = null
                     },
-                    label = { Text("转账金额（元）") },
+                    label = { Text("金额") },
+                    prefix = { Text("¥ ") },
                     placeholder = { Text("0.00") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -490,12 +477,13 @@ fun TransferDialog(
                         feeText = it
                         errorMsg = null
                     },
-                    label = { Text("手续费（选填，元）") },
-                    placeholder = { Text("如微信提现费 0.10，不填为 0") },
+                    label = { Text("手续费") },
+                    prefix = { Text("¥ ") },
+                    placeholder = { Text("0.00") },
                     supportingText = if (parsedAmount > 0L && parsedFee > 0L) {
                         {
                             Text(
-                                "转出实扣 ¥${Money.formatCents(parsedAmount + parsedFee)} · 转入到账 ¥${Money.formatCents(parsedAmount)}",
+                                "实扣 ¥${Money.formatCents(parsedAmount + parsedFee)} · 到账 ¥${Money.formatCents(parsedAmount)}",
                                 fontSize = 11.sp,
                                 color = TeaLeaf
                             )
@@ -525,7 +513,7 @@ fun TransferDialog(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("转账日期", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("日期", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         DateRange.formatDayDisplay(selectedDate),
@@ -537,8 +525,7 @@ fun TransferDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(60) },
-                    label = { Text("备注（选填）") },
-                    placeholder = { Text("如：微信提现到招行") },
+                    label = { Text("备注") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -553,7 +540,7 @@ fun TransferDialog(
                         colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("删除这笔转账")
+                        Text("删除")
                     }
                 }
 
@@ -595,7 +582,7 @@ fun TransferDialog(
                 },
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text(if (editingTransfer == null) "确认转账" else "保存修改")
+                Text(if (editingTransfer == null) "转账" else "保存")
             }
         },
         dismissButton = {
@@ -694,7 +681,7 @@ fun CalibrateBalanceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "当前账面余额：¥${Money.formatCents(accountWithBalance.balanceCents)}",
+                    text = "账面 ¥${Money.formatCents(accountWithBalance.balanceCents)}",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -705,35 +692,31 @@ fun CalibrateBalanceDialog(
                         targetText = it
                         errorMsg = null
                     },
-                    label = { Text("当前实际余额（元）") },
+                    label = { Text("实际余额") },
+                    prefix = { Text("¥ ") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (deltaCents != null) {
-                    val previewText = when {
-                        deltaCents > 0L -> "将生成一笔校准记录：+¥${Money.formatCents(deltaCents)}（不计入收支统计）"
-                        deltaCents < 0L -> "将生成一笔校准记录：-¥${Money.formatCents(-deltaCents)}（不计入收支统计）"
-                        else -> "与当前账面余额一致，无需生成校准记录"
+                if (deltaCents != null && deltaCents != 0L) {
+                    val previewText = if (deltaCents > 0L) {
+                        "差额 +¥${Money.formatCents(deltaCents)} · 不计收支"
+                    } else {
+                        "差额 -¥${Money.formatCents(-deltaCents)} · 不计收支"
                     }
                     Text(
                         text = previewText,
                         fontSize = 12.sp,
-                        color = when {
-                            deltaCents > 0L -> TeaLeaf
-                            deltaCents < 0L -> ClayCoral
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        color = if (deltaCents > 0L) TeaLeaf else ClayCoral
                     )
                 }
 
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it.take(50) },
-                    label = { Text("备注（选填）") },
-                    placeholder = { Text("如：月底核对微信零钱") },
+                    label = { Text("备注") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()

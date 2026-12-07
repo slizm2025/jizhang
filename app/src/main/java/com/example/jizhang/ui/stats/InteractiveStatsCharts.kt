@@ -139,6 +139,93 @@ internal fun ChartMiniToggle(
     }
 }
 
+/**
+ * 分类分布纯图标双态切换胶囊（环盘 icon ↔ 玻璃果冻罐 icon，以图表意）
+ */
+@Composable
+private fun CategoryViewIconToggle(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf("环盘视图", "果冻罐视图").forEachIndexed { idx, desc ->
+            val selected = idx == selectedIndex
+            val iconColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+                    .semantics { contentDescription = desc }
+                    .appleClickable(role = Role.Tab, pressedScale = 0.94f) { onSelect(idx) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.size(15.dp)) {
+                    val strokeW = 1.6.dp.toPx()
+                    if (idx == 0) {
+                        // 分段环盘图标
+                        val pad = strokeW * 0.85f
+                        val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                        val tl = Offset(pad, pad)
+                        drawArc(
+                            color = iconColor,
+                            startAngle = -85f,
+                            sweepAngle = 200f,
+                            useCenter = false,
+                            topLeft = tl,
+                            size = arcSize,
+                            style = Stroke(width = strokeW + 0.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = iconColor.copy(alpha = if (selected) 0.55f else 0.45f),
+                            startAngle = 140f,
+                            sweepAngle = 110f,
+                            useCenter = false,
+                            topLeft = tl,
+                            size = arcSize,
+                            style = Stroke(width = strokeW + 0.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    } else {
+                        // 玻璃梅森果冻罐图标（木塞盖 + 罐身 + 罐内双层果冻）
+                        val w = size.width
+                        val h = size.height
+                        // 木塞盖
+                        drawRoundRect(
+                            color = iconColor,
+                            topLeft = Offset(w * 0.30f, h * 0.06f),
+                            size = Size(w * 0.40f, h * 0.16f),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                        // 玻璃罐身
+                        drawRoundRect(
+                            color = iconColor,
+                            topLeft = Offset(w * 0.14f, h * 0.27f),
+                            size = Size(w * 0.72f, h * 0.67f),
+                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                            style = Stroke(width = strokeW)
+                        )
+                        // 罐内两颗小果冻色块
+                        drawRoundRect(
+                            color = iconColor.copy(alpha = if (selected) 0.42f else 0.32f),
+                            topLeft = Offset(w * 0.25f, h * 0.57f),
+                            size = Size(w * 0.50f, h * 0.27f),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // =========================================================================
 // 1. 径向弹射环盘 ↔ 矩形树图（CategoryStructureCard）
 // =========================================================================
@@ -171,25 +258,15 @@ fun CategoryStructureCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = if (selectedType == RecordType.EXPENSE) "支出结构分布" else "收入来源构成",
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (ranks.isNotEmpty()) {
-                        Text(
-                            text = "${ranks.size} 个分类",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    text = if (selectedType == RecordType.EXPENSE) "支出分布" else "收入构成",
+                    fontSize = 16.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 if (ranks.isNotEmpty() && totalCents > 0L) {
-                    ChartMiniToggle(
-                        options = listOf("环盘", "面积块"),
+                    CategoryViewIconToggle(
                         selectedIndex = viewMode,
                         onSelect = { viewMode = it }
                     )
@@ -392,14 +469,8 @@ fun CategoryStructureCard(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     } else {
-                                        val periodLabel = when (granularity) {
-                                            TimeGranularity.DAY -> "今日总"
-                                            TimeGranularity.WEEK -> "本周总"
-                                            TimeGranularity.MONTH -> "月度总"
-                                            TimeGranularity.YEAR -> "年度总"
-                                        }
                                         Text(
-                                            text = if (selectedType == RecordType.EXPENSE) "${periodLabel}支出" else "${periodLabel}收入",
+                                            text = if (selectedType == RecordType.EXPENSE) "总支出" else "总收入",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -487,7 +558,7 @@ fun CategoryStructureCard(
                 }
             } else {
                 EmptyLedgerIllustration(
-                    title = "暂无统计数据",
+                    title = "暂无数据",
                     imageSize = 124.dp,
                     imageRes = R.drawable.illus_stats_empty,
                     modifier = Modifier.fillMaxWidth()
@@ -1546,7 +1617,7 @@ private fun CategoryJellyJarView(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "¥${Money.formatCents(highlightCat.totalCents)} · 明细",
+                        text = "¥${Money.formatCents(highlightCat.totalCents)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
@@ -1631,7 +1702,7 @@ fun InteractiveMonthlyTrendCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "12 个月收支走势",
+                    text = "近12月走势",
                     fontSize = 16.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
@@ -1927,15 +1998,22 @@ fun InteractiveMonthlyTrendCard(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Canvas(
                             modifier = Modifier
-                                .width(12.dp)
-                                .height(1.5.dp)
-                                .background(teaColors.warning)
-                        )
+                                .width(14.dp)
+                                .height(2.dp)
+                        ) {
+                            drawLine(
+                                color = teaColors.warning,
+                                start = Offset(0f, size.height / 2f),
+                                end = Offset(size.width, size.height / 2f),
+                                strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx()))
+                            )
+                        }
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "月均支出 ¥${Money.formatCents(avgExpCents)}",
+                            text = "月均 ¥${Money.formatCents(avgExpCents)}",
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = teaColors.warning
                         )
@@ -1943,7 +2021,7 @@ fun InteractiveMonthlyTrendCard(
                 }
             } else {
                 Spacer(modifier = Modifier.height(12.dp))
-                Text("暂无走势数据", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("暂无数据", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1972,7 +2050,7 @@ fun InteractiveWeeklyTrendCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "本周每日收支走势",
+                    "每日收支",
                     fontSize = 16.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
@@ -2207,7 +2285,7 @@ fun TeaSankeyFlowCard(
                 add(
                     SankeyNode(
                         id = "other",
-                        label = "其他支出",
+                        label = "其他",
                         amountCents = otherSum,
                         color = fallbackMutedColor
                     )
@@ -2294,20 +2372,12 @@ fun TeaSankeyFlowCard(
                         }
                         if (sel.categoryId != null) {
                             Spacer(modifier = Modifier.width(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "明细",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                            Icon(
+                                Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }

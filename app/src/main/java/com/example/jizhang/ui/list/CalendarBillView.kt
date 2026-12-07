@@ -242,9 +242,9 @@ fun CalendarBillView(
                                 text = buildString {
                                     append("${grid.zeroSpendDaysCount}天")
                                     if (grid.zeroSpendStreakDays > 0) {
-                                        append(" · 连${grid.zeroSpendStreakDays}天")
+                                        append(" · 连${grid.zeroSpendStreakDays}")
                                     } else if (grid.longestZeroSpendStreak > 0) {
-                                        append(" · 最长${grid.longestZeroSpendStreak}天")
+                                        append(" · 最长${grid.longestZeroSpendStreak}")
                                     }
                                 },
                                 fontSize = 11.sp,
@@ -672,7 +672,7 @@ private fun HeatmapLegendRow(
     ) {
         if (selectedLevel != null) {
             Text(
-                text = "共 $matchedCount 天",
+                text = "$matchedCount 天",
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary

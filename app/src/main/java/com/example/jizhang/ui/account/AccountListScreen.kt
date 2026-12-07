@@ -179,7 +179,7 @@ fun AccountListScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "当前余额：¥${Money.formatCents(item.balanceCents)}",
+                        "余额 ¥${Money.formatCents(item.balanceCents)}",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -189,13 +189,13 @@ fun AccountListScreen(
                         calibratingAccount = item
                     }
                     if (!item.account.archived && uiState.activeAccounts.size >= 2) {
-                        ActionDialogRow("从此账户转出", R.drawable.ic_account_transfer) {
+                        ActionDialogRow("转出", R.drawable.ic_account_transfer) {
                             actionAccount = null
                             transferInitialFromId = item.account.id
                             showTransferDialog = true
                         }
                     }
-                    ActionDialogRow("编辑账户信息", R.drawable.ic_nav_accounts) {
+                    ActionDialogRow("编辑账户", R.drawable.ic_nav_accounts) {
                         actionAccount = null
                         editingAccount = item.account
                     }
@@ -274,7 +274,7 @@ fun AccountListScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "净资产 · 计入 ${uiState.includedActiveCount} 个账户",
+                                text = "净资产",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -371,8 +371,8 @@ fun AccountListScreen(
                         if (uiState.excludedAssetsCents != 0L) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (hideAmounts) "未计入总资产：****"
-                                else "未计入总资产账户：¥${Money.formatCents(uiState.excludedAssetsCents)}",
+                                text = if (hideAmounts) "未计入 ****"
+                                else "未计入 ¥${Money.formatCents(uiState.excludedAssetsCents)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -408,7 +408,7 @@ fun AccountListScreen(
                     title = "我的账户",
                     trailing = {
                         Text(
-                            text = "${uiState.activeAccounts.size} 个活跃",
+                            text = "${uiState.activeAccounts.size} 个",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -453,7 +453,7 @@ fun AccountListScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "已归档账户 (${uiState.archivedAccounts.size})",
+                                "已归档 (${uiState.archivedAccounts.size})",
                                 fontSize = 15.sp,
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.SemiBold,
@@ -654,8 +654,8 @@ private fun AccountRowItem(
                 )
             }
             val subText = when {
-                !item.account.includeInTotal && !item.account.archived -> "不计入总资产"
-                ratio > 0f -> "占比 ${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%"
+                !item.account.includeInTotal && !item.account.archived -> "未计入"
+                ratio > 0f -> "${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%"
                 else -> null
             }
             if (subText != null) {

@@ -151,10 +151,10 @@ fun AccountDetailScreen(
         AlertDialog(
             onDismissRequest = { deletingAdjustment = null },
             shape = RoundedCornerShape(20.dp),
-            title = { Text("撤销这笔余额校准？", fontWeight = FontWeight.Bold) },
+            title = { Text("撤销余额校准？", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "撤销后将删除校准记录（$sign¥${Money.formatCents(kotlin.math.abs(adj.deltaCents))}），账户余额会自动回退。",
+                    "余额将回退 $sign¥${Money.formatCents(kotlin.math.abs(adj.deltaCents))}",
                     fontSize = 14.sp
                 )
             },
@@ -166,7 +166,7 @@ fun AccountDetailScreen(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = LocalTeaColors.current.expense)
                 ) {
-                    Text("确认撤销")
+                    Text("撤销")
                 }
             },
             dismissButton = {
@@ -226,7 +226,7 @@ fun AccountDetailScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        "当前余额",
+                                        "余额",
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -347,16 +347,10 @@ fun AccountDetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                "该账户暂无明细记录",
+                                "暂无明细",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                "记一笔、转账或校准余额后会按日期展示在这里",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -465,9 +459,9 @@ fun AccountDetailScreen(
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(
                                                             text = if (item.isIncoming) {
-                                                                "转入 · 来自 ${tr.fromAccountName}"
+                                                                "来自 ${tr.fromAccountName}"
                                                             } else {
-                                                                "转出 · 至 ${tr.toAccountName}"
+                                                                "转至 ${tr.toAccountName}"
                                                             },
                                                             fontSize = 15.sp,
                                                             fontWeight = FontWeight.Medium,
@@ -475,7 +469,7 @@ fun AccountDetailScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         val feePart = if (!item.isIncoming && tr.feeCents > 0L) {
-                                                            "含手续费 ¥${Money.formatCents(tr.feeCents)}"
+                                                            "手续费 ¥${Money.formatCents(tr.feeCents)}"
                                                         } else {
                                                             ""
                                                         }
@@ -538,7 +532,7 @@ fun AccountDetailScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Text(
-                                                            "${DateRange.formatTime(adj.occurredAt)} · 点击可撤销",
+                                                            DateRange.formatTime(adj.occurredAt),
                                                             fontSize = 12.sp,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )

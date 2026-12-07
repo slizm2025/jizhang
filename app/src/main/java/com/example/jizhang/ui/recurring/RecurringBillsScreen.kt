@@ -121,7 +121,7 @@ private data class QuickTemplate(
 private val QUICK_TEMPLATES = listOf(
     QuickTemplate(
         label = "AI 会员",
-        subLabel = "月付订阅",
+        subLabel = "每月",
         title = "Claude / Gemini",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "145",
@@ -132,8 +132,8 @@ private val QUICK_TEMPLATES = listOf(
         tintColor = Color(0xFFEAF3EE)
     ),
     QuickTemplate(
-        label = "VPS 年付",
-        subLabel = "年付主机",
+        label = "云主机",
+        subLabel = "每年",
         title = "云主机年付",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "120",
@@ -145,7 +145,7 @@ private val QUICK_TEMPLATES = listOf(
     ),
     QuickTemplate(
         label = "房租水电",
-        subLabel = "固定月支",
+        subLabel = "每月",
         title = "月度房租",
         type = RecordType.EXPENSE,
         defaultAmountYuan = "1500",
@@ -157,7 +157,7 @@ private val QUICK_TEMPLATES = listOf(
     ),
     QuickTemplate(
         label = "生活费",
-        subLabel = "定期入账",
+        subLabel = "每月入账",
         title = "月度生活费",
         type = RecordType.INCOME,
         defaultAmountYuan = "2000",
@@ -429,8 +429,8 @@ fun RecurringBillsScreen(
         AlertDialog(
             shape = RoundedCornerShape(20.dp),
             onDismissRequest = { billToDelete = null },
-            title = { Text("删除周期账单", fontWeight = FontWeight.Bold) },
-            text = { Text("删除「${target.title}」？历史已入账流水不受影响。") },
+            title = { Text("删除「${target.title}」？", fontWeight = FontWeight.Bold) },
+            text = { Text("历史流水不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -476,7 +476,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                         contentScale = ContentScale.Fit
                     )
                     Text(
-                        text = "月均固定支出",
+                        text = "固定支出",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -581,13 +581,13 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "本月已扣 ¥${Money.formatCents(summary.monthCompletedExpenseCents)}",
+                        text = "已扣 ¥${Money.formatCents(summary.monthCompletedExpenseCents)}",
                         fontSize = 11.sp,
                         color = TeaLeaf,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "本月待扣 ¥${Money.formatCents(summary.monthRemainingExpenseCents)}",
+                        text = "待扣 ¥${Money.formatCents(summary.monthRemainingExpenseCents)}",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -630,7 +630,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "月均固定收入",
+                        text = "固定收入",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -941,15 +941,7 @@ private fun RecurringEmptyGuideCard(
                     contentScale = ContentScale.Fit
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "订阅周期 · 轻松托管",
-                fontFamily = FontFamily.Serif,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // 2x2 图文快捷瓷片（直接复用现有 3D 泥塑图标）
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1195,13 +1187,13 @@ private fun RecurringBillEditorDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "累计已记 ${initialBill.recordedCount} 期",
+                            text = "已记 ${initialBill.recordedCount} 期",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "共 ¥${Money.formatCents(initialBill.recordedTotalCents)}",
+                            text = "¥${Money.formatCents(initialBill.recordedTotalCents)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1232,7 +1224,6 @@ private fun RecurringBillEditorDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("名称") },
-                    placeholder = { Text("Claude Pro / VPS / 房租") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1594,7 +1585,7 @@ private fun RecurringBillEditorDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("备注（选填）") },
+                    label = { Text("备注") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1609,7 +1600,7 @@ private fun RecurringBillEditorDialog(
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("立即入账并推进下期", fontSize = 13.sp)
+                        Text("立即入账", fontSize = 13.sp)
                     }
                 }
 

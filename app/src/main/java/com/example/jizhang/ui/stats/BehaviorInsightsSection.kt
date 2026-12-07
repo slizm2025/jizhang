@@ -87,7 +87,7 @@ fun BehaviorInsightsBlock(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 板块标题（统一 AppleSectionHeader）
-        AppleSectionHeader(title = "消费行为洞察")
+        AppleSectionHeader(title = "消费洞察")
 
         // 1. 拿铁因子雷达（高频小额漏水）
         LatteFactorCard(
@@ -147,7 +147,7 @@ private fun LatteFactorCard(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "拿铁因子雷达",
+                        text = "拿铁因子",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -186,7 +186,7 @@ private fun LatteFactorCard(
 
             if (latte.count == 0) {
                 Text(
-                    text = "当期暂无单笔 ≤¥${latte.thresholdCents / 100} 的小额零碎支出",
+                    text = "暂无小额支出",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -205,7 +205,7 @@ private fun LatteFactorCard(
                             style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
                         )
                         Text(
-                            text = "${latte.count} 笔小额累计 · 占总支出 ${String.format("%.1f", latte.sharePercent)}%",
+                            text = "${latte.count} 笔 · 占 ${String.format("%.1f", latte.sharePercent)}%",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -311,7 +311,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "消费时段画像",
+                        text = "消费时段",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -328,7 +328,7 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "周末日均 ${sign}${String.format("%.0f", pct)}%",
+                            text = "周末 ${sign}${String.format("%.0f", pct)}%",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = badgeColor
@@ -341,14 +341,14 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
             val maxDaily = maxOf(timePattern.weekdayDailyAvgCents, timePattern.weekendDailyAvgCents, 1L).toFloat()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayTypeBarRow(
-                    label = "工作日日均",
+                    label = "工作日",
                     subLabel = "${timePattern.weekdayDays}天 · 总¥${Money.formatCents(timePattern.weekdayTotalCents)}",
                     avgCents = timePattern.weekdayDailyAvgCents,
                     fraction = (timePattern.weekdayDailyAvgCents / maxDaily).coerceIn(0f, 1f),
                     barColor = LocalTeaColors.current.income
                 )
                 DayTypeBarRow(
-                    label = "周末日均",
+                    label = "周末",
                     subLabel = "${timePattern.weekendDays}天 · 总¥${Money.formatCents(timePattern.weekendTotalCents)}",
                     avgCents = timePattern.weekendDailyAvgCents,
                     fraction = (timePattern.weekendDailyAvgCents / maxDaily).coerceIn(0f, 1f),
@@ -363,36 +363,31 @@ private fun TimePatternCard(timePattern: TimePatternInsight) {
                 PolarRhythmClockSection(buckets = timePattern.buckets)
             }
 
-            // 深夜冲动消费提示条（22:00–02:00，已自动排除 00:00 周期账单）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (timePattern.lateNightCount > 0) LocalTeaColors.current.expense.copy(alpha = 0.10f)
-                        else LocalTeaColors.current.income.copy(alpha = 0.08f)
+            // 深夜消费数据条（仅存在深夜消费时展示，22:00–02:00 已自动排除 00:00 周期账单）
+            if (timePattern.lateNightCount > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(LocalTeaColors.current.expense.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_insight_night),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        contentScale = ContentScale.Fit
                     )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_insight_night),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    contentScale = ContentScale.Fit
-                )
-                val lateMsg = if (timePattern.lateNightCount > 0) {
-                    "深夜 (22:00–02:00) 消费 ${timePattern.lateNightCount} 笔，共 ¥${Money.formatCents(timePattern.lateNightTotalCents)}（占 ${String.format("%.1f", timePattern.lateNightSharePercent)}%）"
-                } else {
-                    "深夜 (22:00–02:00) 零冲动消费，作息与钱包都很克制"
+                    Text(
+                        text = "深夜 22–02 · ${timePattern.lateNightCount}笔 · ¥${Money.formatCents(timePattern.lateNightTotalCents)} (${String.format("%.1f", timePattern.lateNightSharePercent)}%)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = LocalTeaColors.current.expense,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                    )
                 }
-                Text(
-                    text = lateMsg,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (timePattern.lateNightCount > 0) LocalTeaColors.current.expense else LocalTeaColors.current.income
-                )
             }
         }
     }
@@ -613,10 +608,10 @@ private fun PolarRhythmClockSection(buckets: List<TimeSlotBucket>) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${focused.label} ${focused.rangeHint}",
+                            text = focused.rangeHint,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
@@ -765,23 +760,14 @@ private fun YoYBaselineCard(baseline: YoYBaselineInsight) {
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (baseline.isYoY) "${baseline.baselineLabel}同比" else "较${baseline.baselineLabel}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (!baseline.isYoY) {
-                        Text(
-                            text = "暂无去年数据",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    text = if (baseline.isYoY) "${baseline.baselineLabel}同比" else "较${baseline.baselineLabel}",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${baseline.baselineLabel} ¥${Money.formatCents(baseline.baselineExpenseCents)} → 当期 ¥${Money.formatCents(baseline.currentExpenseCents)}",
+                    text = "¥${Money.formatCents(baseline.baselineExpenseCents)} → ¥${Money.formatCents(baseline.currentExpenseCents)}",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
@@ -861,11 +847,6 @@ private fun FrequentNotesCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = "点击看明细",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             items.forEachIndexed { idx, item ->

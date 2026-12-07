@@ -3,9 +3,9 @@ package com.example.jizhang.util
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 
 enum class RecordSortOrder(val label: String, val shortLabel: String) {
-    TIME_DESC("按时间最新", "时间最新"),
-    AMOUNT_DESC("金额从大到小", "金额降序"),
-    AMOUNT_ASC("金额从小到大", "金额升序");
+    TIME_DESC("时间最新", "时间最新"),
+    AMOUNT_DESC("金额降序", "金额降序"),
+    AMOUNT_ASC("金额升序", "金额升序");
 
     companion object {
         fun sortRecords(

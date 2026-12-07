@@ -138,10 +138,10 @@ private data class DurableTemplate(
 )
 
 private val DURABLE_TEMPLATES = listOf(
-    DurableTemplate("主力手机", "3年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1095, "phone"),
-    DurableTemplate("无线耳机", "2年 · 按天折算", DurableCategory.HOBBY, DurableTrackingMode.BY_DAY, 730, "audio"),
-    DurableTemplate("笔记本电脑", "4年 · 按天折算", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1460, "laptop"),
-    DurableTemplate("冲锋衣 / 装备", "按次打卡计费", DurableCategory.FASHION, DurableTrackingMode.BY_USE, null, "fashion")
+    DurableTemplate("主力手机", "3年 · 按天", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1095, "phone"),
+    DurableTemplate("无线耳机", "2年 · 按天", DurableCategory.HOBBY, DurableTrackingMode.BY_DAY, 730, "audio"),
+    DurableTemplate("笔记本电脑", "4年 · 按天", DurableCategory.DIGITAL, DurableTrackingMode.BY_DAY, 1460, "laptop"),
+    DurableTemplate("冲锋衣 / 装备", "按次", DurableCategory.FASHION, DurableTrackingMode.BY_USE, null, "fashion")
 )
 
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -392,51 +392,29 @@ private fun DurableSummaryHeroCard(summary: DurablePortfolioSummary) {
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column {
+            Column {
+                Text(
+                    text = "日均成本",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "在用总日均成本",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "¥${Money.formatCents(summary.activeTotalDailyCostCents)}",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum")
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "¥${Money.formatCents(summary.activeTotalDailyCostCents)}",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum")
-                        )
-                        Text(
-                            text = " / 天",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                }
-
-                if (summary.activeCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(TeaLeaf.copy(alpha = 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "服役 ${summary.activeCount} 件",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TeaLeaf
-                        )
-                    }
+                    Text(
+                        text = " / 天",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
                 }
             }
 
@@ -449,13 +427,13 @@ private fun DurableSummaryHeroCard(summary: DurablePortfolioSummary) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 SummaryKpiItem(
-                    label = "在用总投入",
+                    label = "在用投入",
                     value = "¥${Money.formatCents(summary.activeGrossCostCents)}",
                     valueColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 SummaryKpiItem(
-                    label = "二手累计回血",
+                    label = "累计回血",
                     value = "¥${Money.formatCents(summary.totalRecoveredCents)}",
                     valueColor = if (summary.totalRecoveredCents > 0L) TeaLeaf else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -681,41 +659,36 @@ private fun DurableItemCard(
                 }
             }
 
-            // 回本进度细条
+            // 回本进度细条（纯进度条 + 右侧百分比，已回本由绿条与标题绿勾表意）
             metrics.paybackProgress?.let { progress ->
                 val pct = (progress * 100f).toInt().coerceIn(0, 100)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (metrics.isPaidBack) "已达成目标回本" else "物尽其用进度",
-                            fontSize = 11.sp,
-                            color = if (metrics.isPaidBack) TeaLeaf else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "$pct%",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (metrics.isPaidBack) TeaLeaf else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
+                            .weight(1f)
+                            .height(3.5.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progress.coerceIn(0f, 1f))
-                                .height(3.dp)
+                                .height(3.5.dp)
                                 .clip(CircleShape)
                                 .background(if (metrics.isPaidBack) TeaLeaf else HoneyAmber)
                         )
                     }
+                    Text(
+                        text = "$pct%",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (metrics.isPaidBack) TeaLeaf else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+                    )
                 }
             }
         }
@@ -771,19 +744,10 @@ private fun DurableEmptyCard(
                 )
             }
             Text(
-                text = if (isRetiredTab) "暂无已退役物品" else "记录你的第一件耐用品",
+                text = if (isRetiredTab) "暂无退役物品" else "添加第一件耐用品",
                 fontFamily = FontFamily.Serif,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = if (isRetiredTab) {
-                    "点开服役中物品可登记退役与二手回血"
-                } else {
-                    "按天或按次折算真实成本，越用越有回本感"
-                },
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (!isRetiredTab) {
@@ -915,8 +879,7 @@ private fun DurableItemEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("物品名称") },
-                    placeholder = { Text("如 iPhone 16 Pro / Sony 耳机") },
+                    label = { Text("名称") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -977,48 +940,45 @@ private fun DurableItemEditorDialog(
                 }
 
                 // 3D 物品图标点选条（支持自由微调如数码分类下选「电脑」或「手机」）
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("物品图标", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DURABLE_ICON_OPTIONS.forEach { opt ->
-                            val isPicked = opt.key == selectedIconKey
-                            Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(
-                                        if (isPicked) opt.accentTint.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isPicked) opt.accentTint else Color.Transparent,
-                                        RoundedCornerShape(11.dp)
-                                    )
-                                    .appleClickable(role = Role.RadioButton, pressedScale = 0.94f) {
-                                        selectedIconKey = opt.key
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Image(
-                                    painter = painterResource(id = opt.resId),
-                                    contentDescription = opt.label,
-                                    modifier = Modifier.size(26.dp),
-                                    contentScale = ContentScale.Fit
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DURABLE_ICON_OPTIONS.forEach { opt ->
+                        val isPicked = opt.key == selectedIconKey
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    if (isPicked) opt.accentTint.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = opt.label,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isPicked) opt.accentTint else MaterialTheme.colorScheme.onSurfaceVariant
+                                .border(
+                                    1.dp,
+                                    if (isPicked) opt.accentTint else Color.Transparent,
+                                    RoundedCornerShape(11.dp)
                                 )
-                            }
+                                .appleClickable(role = Role.RadioButton, pressedScale = 0.94f) {
+                                    selectedIconKey = opt.key
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                painter = painterResource(id = opt.resId),
+                                contentDescription = opt.label,
+                                modifier = Modifier.size(26.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = opt.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isPicked) opt.accentTint else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1041,7 +1001,8 @@ private fun DurableItemEditorDialog(
                     OutlinedTextField(
                         value = priceText,
                         onValueChange = { priceText = it },
-                        label = { Text("购入价 (元)") },
+                        label = { Text("购入价") },
+                        prefix = { Text("¥ ") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(12.dp),
@@ -1051,6 +1012,7 @@ private fun DurableItemEditorDialog(
                         value = extraCostText,
                         onValueChange = { extraCostText = it },
                         label = { Text("附加花费") },
+                        prefix = { Text("¥ ") },
                         placeholder = { Text("配件/维修") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1095,7 +1057,7 @@ private fun DurableItemEditorDialog(
                 // 目标服役年限（按天模式）
                 if (trackingMode == DurableTrackingMode.BY_DAY) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("目标回本周期（可选）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("目标周期", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val options = listOf<Pair<String, Int?>>("不设" to null, "1年" to 365, "2年" to 730, "3年" to 1095, "5年" to 1825)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1130,7 +1092,7 @@ private fun DurableItemEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("保修到期（可选）", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("保修到期", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (warrantyEndDate != null) {
                             Text(
                                 text = warrantyEndDate!!.format(DATE_FMT),
@@ -1171,7 +1133,7 @@ private fun DurableItemEditorDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("备注（可选）") },
+                    label = { Text("备注") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1292,7 +1254,7 @@ private fun DurableItemEditorDialog(
             containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除「${initialItem.name}」？", fontWeight = FontWeight.Bold) },
-            text = { Text("仅从耐用品库移除，不影响日常记账流水。") },
+            text = { Text("不影响日常记账流水。") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -1339,12 +1301,17 @@ private fun RetireDurableDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = {
-            Text("退役与二手回血", fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(
+                "退役 · ${item.name}",
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("登记「${item.name}」停止服役，将锁定最终持有天数与真实净成本：", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1363,7 +1330,8 @@ private fun RetireDurableDialog(
                 OutlinedTextField(
                     value = resaleText,
                     onValueChange = { resaleText = it },
-                    label = { Text("二手卖出回血金额 (元，可选)") },
+                    label = { Text("二手回血") },
+                    prefix = { Text("¥ ") },
                     placeholder = { Text("0.00") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1380,13 +1348,13 @@ private fun RetireDurableDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "最终服役 ${previewMetrics.ownedDays} 天 · 净成本 ¥${Money.formatCents(previewMetrics.netCostCents)}",
+                        text = "服役 ${previewMetrics.ownedDays} 天 · 净成本 ¥${Money.formatCents(previewMetrics.netCostCents)}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TeaLeaf
                     )
                     Text(
-                        text = "最终折合 ¥${Money.formatCents(previewMetrics.unitCostCents)}${previewMetrics.unitSuffix}",
+                        text = "折合 ¥${Money.formatCents(previewMetrics.unitCostCents)}${previewMetrics.unitSuffix}",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )

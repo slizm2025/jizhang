@@ -188,7 +188,7 @@ fun RecordListScreen(
                                 onDismissRequest = { showLedgerDropdown = false }
                             ) {
                                 AppleDropdownMenuItem(
-                                    text = "全部账本汇总",
+                                    text = "全部账本",
                                     icon = "📚",
                                     isSelected = uiState.currentLedgerId == null,
                                     onClick = {
@@ -403,9 +403,9 @@ fun RecordListScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // 核心数据：本月总支出
+                    // 核心数据：当月支出
                     Text(
-                        text = "本月支出",
+                        text = "支出",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
@@ -447,7 +447,7 @@ fun RecordListScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "本月收入",
+                                text = "收入",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -469,7 +469,7 @@ fun RecordListScreen(
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "月结余",
+                                text = "结余",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -504,7 +504,7 @@ fun RecordListScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "本月共 ${uiState.sortedRecords.size} 笔",
+                    text = "${uiState.sortedRecords.size} 笔",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -696,7 +696,7 @@ fun RecordListScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         EmptyLedgerIllustration(
-                            title = "本月茶笺尚空"
+                            title = "茶笺尚空"
                         )
                     }
                 } else if (useMixedTimeline) {
@@ -905,14 +905,21 @@ fun RecordListScreen(
                                             occurredAtMillis = record.occurredAt,
                                             note = record.note
                                         )
-                                        Toast.makeText(copyContext, "已复制「$title」到耐用品库（独立台账）", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(copyContext, "已加入耐用品", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
                             Text(
-                                text = "＋ 顺手加入耐用品库",
+                                text = "加入耐用品",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -957,11 +964,11 @@ fun RecordListScreen(
             onDismiss = { editingTransfer = null },
             onSave = { transferId, fromId, toId, amountCents, feeCents, occurredAt, note ->
                 viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note)
-                Toast.makeText(context, "已更新转账记录", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
             },
             onDelete = { id ->
                 viewModel.deleteTransfer(id)
-                Toast.makeText(context, "已删除转账记录", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -1006,43 +1013,7 @@ private fun IdentityProfileStrip(
         )
         Spacer(modifier = Modifier.height(10.dp))
         when (profile.mode) {
-            UserIdentityMode.UNSET -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .appleClickable(role = Role.Button, pressedScale = 0.98f) { onClick() }
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_setting_profile_unset),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "配置身份 · 生活费 / 薪资",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = "配置身份模式",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
+            UserIdentityMode.UNSET -> Unit
             UserIdentityMode.STUDENT -> {
                 val status = SalaryCalculator.calculateStudentStatus(
                     allowanceCents = profile.monthlyAllowanceCents,
@@ -1153,7 +1124,7 @@ private fun IdentityProfileStrip(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "扣 -¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents + breakdown.otherDeductionCents)}",
+                            text = "扣 ¥${Money.formatCents(breakdown.totalSocialAndFundCents + breakdown.personalTaxCents + breakdown.otherDeductionCents)}",
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1283,15 +1254,17 @@ private fun HomeTransferRowItem(
                 )
             }
             val feeText = if (transfer.feeCents > 0L) "手续费 ¥${Money.formatCents(transfer.feeCents)}" else ""
-            val sub = listOf("转账", feeText, transfer.note).filter { it.isNotBlank() }.joinToString(" · ")
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            val sub = listOf(feeText, transfer.note).filter { it.isNotBlank() }.joinToString(" · ")
+            if (sub.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(8.dp))

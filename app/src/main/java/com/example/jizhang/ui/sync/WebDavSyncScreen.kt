@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -362,7 +363,7 @@ fun WebDavSyncScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = if (savedConfig.isConfigured) savedConfig.providerDisplayName() else "独立云盘同步",
+                                        text = if (savedConfig.isConfigured) savedConfig.providerDisplayName() else "云同步",
                                         fontFamily = FontFamily.Serif,
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold
@@ -373,37 +374,47 @@ fun WebDavSyncScreen(
                                             .background(statusColor.copy(alpha = 0.14f))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
-                                        Text(
-                                            text = statusLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = statusColor
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            if (syncState.remoteEncrypted == true) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = "已加密",
+                                                    tint = statusColor,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = statusLabel,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = statusColor
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
                                 val subtitle = when {
                                     syncState.lastSyncedAt > 0L -> {
                                         val time = "${DateRange.formatDate(syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(syncState.lastSyncedAt)}"
-                                        val protection = when (syncState.remoteEncrypted) {
-                                            true -> "已加密"
-                                            false -> "未加密"
-                                            null -> "加密待确认"
-                                        }
-                                        "上次 $time · #${syncState.lastSyncedRevision} · $protection · ${savedConfig.displayRemotePath()}"
+                                        "$time · ${savedConfig.displayRemotePath()}"
                                     }
                                     savedConfig.isConfigured && savedConfig.provider == CloudSyncProvider.GOOGLE_DRIVE ->
                                         "${savedConfig.googleAccountDisplayLabel()} · ${savedConfig.displayRemotePath()}"
-                                    savedConfig.isConfigured -> "目录 ${savedConfig.displayRemotePath()}"
-                                    else -> "支持 Google 云盘 / 坚果云 / Alist"
+                                    savedConfig.isConfigured -> savedConfig.displayRemotePath()
+                                    else -> null
                                 }
-                                Text(
-                                    text = subtitle,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (subtitle != null) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -422,11 +433,13 @@ fun WebDavSyncScreen(
                             ) {
                                 Icon(Icons.Default.WarningAmber, contentDescription = null, tint = ClayCoral, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "双端均有改动，点此选择保留版本",
+                                    text = "双端有改动，选择保留版本",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ClayCoral
+                                    color = ClayCoral,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ClayCoral, modifier = Modifier.size(16.dp))
                             }
                         }
 
@@ -571,17 +584,15 @@ fun WebDavSyncScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = if (savedConfig.googleAuthorized) {
-                                            "各自 Google 账号独立隔离 · 仅访问本 App 目录"
-                                        } else {
-                                            "通过系统 Google 账号一键授权"
-                                        },
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    if (savedConfig.googleAuthorized) {
+                                        Text(
+                                            text = "仅访问本应用目录",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
 
@@ -625,13 +636,10 @@ fun WebDavSyncScreen(
                             OutlinedTextField(
                                 value = remoteDir,
                                 onValueChange = { remoteDir = it },
-                                label = { Text("云盘目录（我的云端硬盘）") },
+                                label = { Text("云盘目录") },
                                 placeholder = { Text("jizhang") },
                                 leadingIcon = {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                supportingText = {
-                                    Text("默认存于「我的云端硬盘/jizhang」，支持多级目录", fontSize = 11.sp)
                                 },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -681,13 +689,6 @@ fun WebDavSyncScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "常用模板",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
                         WEBDAV_PRESETS.forEach { preset ->
                             Box(
                                 modifier = Modifier
@@ -759,13 +760,10 @@ fun WebDavSyncScreen(
                             OutlinedTextField(
                                 value = remoteDir,
                                 onValueChange = { remoteDir = it },
-                                label = { Text("同步目录（多用户隔离）") },
+                                label = { Text("同步目录") },
                                 placeholder = { Text("jizhang/你的名字") },
                                 leadingIcon = {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                supportingText = {
-                                    Text("不同人填不同子目录即可完全隔离，如 jizhang/userA", fontSize = 11.sp)
                                 },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -826,7 +824,7 @@ fun WebDavSyncScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("自动云同步", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                Text("启动及记账后静默同步", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("启动与记账后同步", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = autoSyncEnabled,
@@ -849,10 +847,12 @@ fun WebDavSyncScreen(
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("仅 Wi-Fi 自动同步", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                Text("移动网络下不自动上传下载", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text(
+                                "仅 Wi-Fi 自动同步",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = syncWifiOnly,
                                 onCheckedChange = { checked ->
@@ -875,8 +875,8 @@ fun WebDavSyncScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("端到端加密 (AES-256)", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                Text("云端仅存密文，换机需填同口令", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("端到端加密", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text("换机需输入相同口令", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = encryptEnabled,
@@ -940,7 +940,7 @@ fun WebDavSyncScreen(
             shape = RoundedCornerShape(22.dp),
             onDismissRequest = { showDisconnectDialog = false },
             title = { Text("断开 Google 云盘？", fontWeight = FontWeight.Bold) },
-            text = { Text("仅断开本机连接，不会删除你 Google 云盘中已同步的备份文件。") },
+            text = { Text("仅断开连接，云端备份文件会保留。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -969,9 +969,9 @@ fun WebDavSyncScreen(
             text = {
                 Text(
                     if (isUpload) {
-                        "将使用本机全部账本、流水与周期订阅覆盖云端目录 ${savedConfig.displayRemotePath()}。"
+                        "用本机数据覆盖 ${savedConfig.displayRemotePath()}。"
                     } else {
-                        "将使用云端数据覆盖本机（覆盖前会自动在本地留存安全快照，可随时恢复）。"
+                        "用云端数据覆盖本机，覆盖前自动留存本地快照。"
                     }
                 )
             },
@@ -1053,11 +1053,6 @@ private fun WebDavConflictDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "本机与云端均存在独立改动，请选择保留哪一份：",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1089,7 +1084,7 @@ private fun WebDavConflictDialog(
                     )
                 }
                 Text(
-                    text = "注：选择保留云端前，会自动在本地保存安全快照。",
+                    text = "保留云端前自动留存本地快照",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

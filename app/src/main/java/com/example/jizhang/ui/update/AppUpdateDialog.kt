@@ -147,7 +147,7 @@ private fun UpdateAvailableDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "发现新版本 v${release.versionName}",
+                        text = "发现新版本",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
@@ -179,7 +179,7 @@ private fun UpdateAvailableDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = release.releaseNotes.ifBlank { "优化体验与细节修复，建议升级。" },
+                    text = release.releaseNotes.ifBlank { "体验优化与问题修复" },
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -198,7 +198,7 @@ private fun UpdateAvailableDialog(
                         Text("忽略此版", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("稍后再说")
+                        Text("稍后")
                     }
                 }
             }
@@ -343,7 +343,7 @@ private fun UpdateReadyDialog(
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "SHA-256 校验通过",
+                        text = "安装包已校验",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = primary
@@ -351,9 +351,9 @@ private fun UpdateReadyDialog(
                 }
                 Text(
                     text = if (needsPermission) {
-                        "首次内更新需开启「允许安装未知应用」权限，授权后即可无损升级。"
+                        "需先开启「安装未知应用」权限，升级不影响本地数据。"
                     } else {
-                        "点击安装即可无损覆盖升级，全部记账数据完整保留。"
+                        "升级不会影响本地记账数据。"
                     },
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp
@@ -407,7 +407,7 @@ private fun UpdateErrorDialog(
         },
         text = {
             Text(
-                text = "$message\n\n可在「设置 → 下载加速镜像」配置反代提速。",
+                text = "$message\n\n网络异常时可在设置中配置下载镜像。",
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp
             )
@@ -457,7 +457,7 @@ fun MirrorPrefixConfigDialog(
         text = {
             Column {
                 Text(
-                    text = "填入反代前缀提速，失败自动回退直连，留空即直连。",
+                    text = "填写 GitHub 镜像前缀，失败自动回退直连。",
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -493,7 +493,7 @@ fun MirrorPrefixConfigDialog(
                             onDismiss()
                         }
                     ) {
-                        Text("清空直连", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("恢复直连", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 TextButton(onClick = onDismiss) {

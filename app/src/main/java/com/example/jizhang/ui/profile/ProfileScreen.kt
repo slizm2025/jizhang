@@ -129,7 +129,6 @@ fun ProfileScreen(
                     IdentityModeCard(
                         iconRes = R.drawable.ic_art_mode_student,
                         title = "学生模式",
-                        subtitle = "固定生活费 · 日均余量",
                         selected = uiState.mode == UserIdentityMode.STUDENT,
                         onClick = { viewModel.selectMode(UserIdentityMode.STUDENT) },
                         modifier = Modifier.weight(1f)
@@ -137,7 +136,6 @@ fun ProfileScreen(
                     IdentityModeCard(
                         iconRes = R.drawable.ic_art_mode_career,
                         title = "职场模式",
-                        subtitle = "工资 · 五险一金与个税",
                         selected = uiState.mode == UserIdentityMode.CAREER,
                         onClick = { viewModel.selectMode(UserIdentityMode.CAREER) },
                         modifier = Modifier.weight(1f)
@@ -192,7 +190,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "关闭后隐藏首页身份栏，已填金额配置会自动保留",
+                                    text = "隐藏首页身份栏，已填配置保留",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -213,7 +211,6 @@ fun ProfileScreen(
 private fun IdentityModeCard(
     @DrawableRes iconRes: Int,
     title: String,
-    subtitle: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -261,12 +258,6 @@ private fun IdentityModeCard(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = subtitle,
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -288,7 +279,7 @@ private fun StudentModeContent(
         AppleCard {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "每月固定生活费",
+                    text = "月生活费",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -310,7 +301,7 @@ private fun StudentModeContent(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("按 30 天折合日均", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("日均", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "¥${Money.formatCents(dailyEstimate)} / 天",
                         fontSize = 13.sp,
@@ -335,7 +326,8 @@ private fun StudentModeContent(
                     ProfileNumberField(
                         value = uiState.allowanceInput,
                         onValueChange = onAllowanceChange,
-                        label = "每月生活费 (元)",
+                        label = "月生活费",
+                        prefix = "¥ ",
                         modifier = Modifier.weight(2f)
                     )
                     ProfileNumberField(
@@ -420,7 +412,7 @@ private fun CareerModeContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "预计月到手实发",
+                        text = "预计月实发",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -507,7 +499,8 @@ private fun CareerModeContent(
                     ProfileNumberField(
                         value = uiState.grossSalaryInput,
                         onValueChange = viewModel::updateGrossSalary,
-                        label = "税前月薪 (元)",
+                        label = "税前月薪",
+                        prefix = "¥ ",
                         modifier = Modifier.weight(2f)
                     )
                     ProfileNumberField(
@@ -520,7 +513,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.socialBaseInput,
                     onValueChange = viewModel::updateSocialBase,
-                    label = "缴费基数 (元)",
+                    label = "缴费基数",
+                    prefix = "¥ ",
                     placeholder = "留空默认同税前",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -534,10 +528,10 @@ private fun CareerModeContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AppleSectionHeader(
-                    title = "五险一金（个人扣除）",
+                    title = "五险一金",
                     trailing = {
                         Text(
-                            text = "合计 -¥${Money.formatCents(breakdown.totalSocialAndFundCents)}",
+                            text = "-¥${Money.formatCents(breakdown.totalSocialAndFundCents)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.secondary
@@ -593,7 +587,7 @@ private fun CareerModeContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("公积金比例：", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("公积金", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     listOf("5", "7", "8", "10", "12").forEach { rate ->
                         QuickPresetPill(
                             label = "$rate%",
@@ -606,7 +600,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.medicalExtraInput,
                     onValueChange = viewModel::updateMedicalExtra,
-                    label = "补充医疗 (元)",
+                    label = "补充医疗",
+                    prefix = "¥ ",
                     placeholder = "0",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -620,10 +615,10 @@ private fun CareerModeContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AppleSectionHeader(
-                    title = "个税专项附加扣除与其他",
+                    title = "个税与其他扣除",
                     trailing = {
                         Text(
-                            text = "预估个税 -¥${Money.formatCents(breakdown.personalTaxCents)}",
+                            text = "个税 -¥${Money.formatCents(breakdown.personalTaxCents)}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = LocalTeaColors.current.warning
@@ -633,7 +628,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.specialDeductionInput,
                     onValueChange = viewModel::updateSpecialDeduction,
-                    label = "专项附加扣除 (元/月)",
+                    label = "专项附加扣除 / 月",
+                    prefix = "¥ ",
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -654,7 +650,8 @@ private fun CareerModeContent(
                 ProfileNumberField(
                     value = uiState.otherDeductionInput,
                     onValueChange = viewModel::updateOtherDeduction,
-                    label = "其他扣除 (元/月)",
+                    label = "其他扣除 / 月",
+                    prefix = "¥ ",
                     placeholder = "工会 / 餐费 / 商险",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -677,11 +674,7 @@ private fun CareerModeContent(
                 onClick = viewModel::saveProfile
             )
             SecondaryActionButton(
-                text = if (uiState.hasRecordedThisMonth) {
-                    "再次入账 (¥${Money.formatCents(breakdown.netSalaryCents)})"
-                } else {
-                    "入账本月实发 (¥${Money.formatCents(breakdown.netSalaryCents)})"
-                },
+                text = if (uiState.hasRecordedThisMonth) "再次入账" else "一键入账",
                 onClick = viewModel::recordCurrentMonthIncome,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -697,7 +690,7 @@ private fun IncomeAccountSelectorRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "一键入账默认账户",
+            text = "入账账户",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -768,6 +761,7 @@ private fun ProfileNumberField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    prefix: String? = null,
     placeholder: String? = null,
     helperText: String? = null
 ) {
@@ -781,6 +775,7 @@ private fun ProfileNumberField(
                 }
             },
             label = { Text(label, fontSize = 12.sp) },
+            prefix = prefix?.let { p -> { Text(p, fontSize = 13.sp, fontWeight = FontWeight.Medium) } },
             placeholder = placeholder?.let { p -> { Text(p, fontSize = 12.sp) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

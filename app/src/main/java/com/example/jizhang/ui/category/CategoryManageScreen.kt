@@ -241,36 +241,6 @@ fun CategoryManageScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.DragIndicator,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = if (isGlobalSortMode || sortingParentId != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-                Text(
-                    text = when {
-                        isGlobalSortMode -> "按住上下拖动排序"
-                        sortingParentId != null -> "拖动把手调整顺序"
-                        else -> "长按排序 · 轻点编辑"
-                    },
-                    fontSize = 12.sp,
-                    color = if (isGlobalSortMode || sortingParentId != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
-
             // 用 Box 叠放顶部浮动提示胶囊，长按起手时列表不会发生纵向跳动
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (isGlobalSortMode) {
@@ -315,23 +285,13 @@ fun CategoryManageScreen(
 
                                         Spacer(modifier = Modifier.width(12.dp))
 
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = group.primary.name,
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = (-0.1).sp
-                                            )
-                                            if (group.children.isNotEmpty()) {
-                                                Text(
-                                                    text = "${group.children.size} 个二级分类",
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            text = group.primary.name,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.1).sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
 
                                         if (group.children.size >= 2) {
                                             IconButton(
@@ -596,10 +556,10 @@ fun CategoryManageScreen(
             AlertDialog(
                 shape = RoundedCornerShape(22.dp),
                 onDismissRequest = { categoryPendingHide = null },
-                title = { Text("确认隐藏一级分类？", fontWeight = FontWeight.Bold) },
+                title = { Text("隐藏「${cat.name}」？", fontWeight = FontWeight.Bold) },
                 text = {
                     Text(
-                        "将隐藏一级分类「${cat.name}」及其下全部二级分类。隐藏后不会再出现在记账选择中，但历史流水记录会完整保留。"
+                        "同时隐藏其子分类，历史记录将保留。"
                     )
                 },
                 confirmButton = {
@@ -706,14 +666,14 @@ private fun HideSubCategoryDialog(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "删除二级分类「${subCategory.name}」",
+                        text = "隐藏「${subCategory.name}」",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val countLabel = when (val c = recordCount) {
-                        null -> "正在查询关联流水…"
-                        0 -> "当前暂无关联历史流水"
-                        else -> "当前共有 $c 条历史流水记录"
+                        null -> "查询中…"
+                        0 -> "无关联记录"
+                        else -> "$c 条历史记录"
                     }
                     Text(
                         text = countLabel,
@@ -750,21 +710,13 @@ private fun HideSubCategoryDialog(
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "仅隐藏该分类，保留原记录",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "原历史流水仍保留在「${subCategory.name}」下，仅不再出现在记账选择中",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 16.sp
-                        )
-                    }
+                    Text(
+                        text = "仅隐藏，保留原记录",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 // 选项 2：将历史记录转移至其他二级分类后隐藏
@@ -814,22 +766,25 @@ private fun HideSubCategoryDialog(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "将历史记录转移至其他二级分类",
+                                text = "迁移记录至其他分类",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (canMigrate) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = when {
-                                    !canMigrate -> "当前收支类型下暂无其他可转移的二级分类"
-                                    (recordCount ?: 0) > 0 -> "将该分类下 ${recordCount} 条记录一并迁移到目标分类后再隐藏"
-                                    else -> "选择目标二级分类（当前无历史记录，确认后将直接隐藏）"
-                                },
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
+                            val migrateSub = when {
+                                !canMigrate -> "暂无其他可选分类"
+                                recordCount == 0 -> "当前无历史记录"
+                                else -> null
+                            }
+                            if (migrateSub != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = migrateSub,
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                            }
                         }
                     }
 
@@ -857,7 +812,7 @@ private fun HideSubCategoryDialog(
                                     )
                                 } else if (showOtherHeader) {
                                     Text(
-                                        text = "其他分类下的二级分类",
+                                        text = "其他分类",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -979,12 +934,10 @@ private fun DragStatusFloatingPill(prompt: SubDragPrompt) {
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = when {
-                    prompt.isDragging && !prompt.hasMoved ->
-                        "已拿起「${prompt.categoryName}」· 拖动到目标位置松手放置"
                     prompt.isDragging ->
-                        "正在移动「${prompt.categoryName}」· 松手放置到第 ${prompt.targetPosition} 位"
+                        "${prompt.categoryName} · 第 ${prompt.targetPosition} 位"
                     else ->
-                        "已将「${prompt.categoryName}」放置到第 ${prompt.targetPosition} 位"
+                        "已移至第 ${prompt.targetPosition} 位"
                 },
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1734,12 +1687,6 @@ private fun SubCategoryReorderList(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "松手放置",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primaryColor
-                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         Icons.Default.DragHandle,
@@ -2072,7 +2019,7 @@ private fun PrimaryCategoryReorderList(
                                     )
                                     if (group.children.isNotEmpty()) {
                                         Text(
-                                            text = "${group.children.size} 个二级分类",
+                                            text = "${group.children.size} 项",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -2211,18 +2158,12 @@ private fun PrimaryCategoryReorderList(
                             )
                             if (activeGroup.children.isNotEmpty()) {
                                 Text(
-                                    text = "${activeGroup.children.size} 个二级分类",
+                                    text = "${activeGroup.children.size} 项",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        Text(
-                            text = "松手放置",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = primaryColor
-                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             Icons.Default.DragHandle,

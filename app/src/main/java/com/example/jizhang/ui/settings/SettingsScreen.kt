@@ -186,7 +186,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                AppleSectionHeader(title = "身份与收入模式")
+                AppleSectionHeader(title = "身份模式")
             }
 
             item {
@@ -195,20 +195,20 @@ fun SettingsScreen(
                     UserIdentityMode.STUDENT -> Triple(
                         R.drawable.ic_art_mode_student,
                         Color(0xFFECF6F0),
-                        "学生模式 · 生活费 ¥${Money.formatCents(profile.monthlyAllowanceCents)}"
+                        "学生 · ¥${Money.formatCents(profile.monthlyAllowanceCents)}"
                     )
                     UserIdentityMode.CAREER -> {
                         val breakdown = SalaryCalculator.calculate(profile)
                         Triple(
                             R.drawable.ic_art_mode_career,
                             Color(0xFFFAF3E8),
-                            "职场模式 · 实发 ¥${Money.formatCents(breakdown.netSalaryCents)}"
+                            "职场 · ¥${Money.formatCents(breakdown.netSalaryCents)}"
                         )
                     }
                     UserIdentityMode.UNSET -> Triple(
                         R.drawable.ic_setting_profile_unset,
                         Color(0xFFEDF6F5),
-                        "未开启 · 点击配置学生生活费或职场薪资"
+                        "生活费 / 薪资规划"
                     )
                 }
                 val identityEnabled = profile.mode != UserIdentityMode.UNSET
@@ -223,11 +223,11 @@ fun SettingsScreen(
                         SettingIconBadge(
                             resId = profileIconRes,
                             bgTint = profileBgTint,
-                            contentDescription = "个人身份与收入规划"
+                            contentDescription = "身份与收入"
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("个人身份与收入规划", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text("身份与收入", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 profileSubtitle,
@@ -292,18 +292,16 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("账户模式", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (uiState.accountModeEnabled) {
-                                        "已开启 · 收支必选账户，支持转账与余额校准"
-                                    } else {
-                                        "默认关闭 · 开启后可管理微信/支付宝/银行卡余额"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (!uiState.accountModeEnabled) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "多账户余额与转账",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Switch(
@@ -332,7 +330,7 @@ fun SettingsScreen(
                                     Text("账户与资产", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        "${uiState.activeAccountCount} 个活跃账户 · 总资产 ¥${Money.formatCents(uiState.totalAssetsCents)}",
+                                        "${uiState.activeAccountCount} 个账户 · ¥${Money.formatCents(uiState.totalAssetsCents)}",
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -355,10 +353,10 @@ fun SettingsScreen(
                             SettingIconBadge(
                                 resId = R.drawable.ic_setting_category,
                                 bgTint = Color(0xFFFAF3E8),
-                                contentDescription = "两级分类管理"
+                                contentDescription = "分类管理"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
-                            Text("两级分类管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text("分类管理", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         }
 
@@ -410,19 +408,16 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("耐用品库", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                val durableSub = if (durableSummary.activeCount > 0) {
-                                    "${durableSummary.activeCount} 件服役 · 日均 ¥${Money.formatCents(durableSummary.activeTotalDailyCostCents)}/天"
-                                } else {
-                                    "大件日均成本 · 保修与二手回血"
+                                if (durableSummary.activeCount > 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        "${durableSummary.activeCount} 件服役 · ¥${Money.formatCents(durableSummary.activeTotalDailyCostCents)}/天",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    durableSub,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
                         }
@@ -455,9 +450,9 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val syncSub = when (webDavState.phase) {
                                     is WebDavSyncPhase.Syncing -> "正在同步…"
-                                    is WebDavSyncPhase.Conflict -> "发现版本差异 · 待处理"
+                                    is WebDavSyncPhase.Conflict -> "版本冲突"
                                     else -> when {
-                                        !webDavState.config.isConfigured -> "Google 云盘 / WebDAV · 未配置"
+                                        !webDavState.config.isConfigured -> "未配置"
                                         webDavState.syncState.lastSyncedAt > 0L -> {
                                             val t = "${DateRange.formatDate(webDavState.syncState.lastSyncedAt).drop(5)} ${DateRange.formatTime(webDavState.syncState.lastSyncedAt)}"
                                             "${webDavState.config.providerDisplayName()} · 上次 $t"
@@ -499,11 +494,11 @@ fun SettingsScreen(
                             SettingIconBadge(
                                 resId = R.drawable.ic_setting_backup_export,
                                 bgTint = Color(0xFFECF6F0),
-                                contentDescription = "导出 JSON 完整备份"
+                                contentDescription = "导出 JSON 备份"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("导出 JSON 完整备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("导出 JSON 备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val lastBackupStr = if (uiState.lastBackupTime > 0) {
                                     "上次 ${DateRange.formatDate(uiState.lastBackupTime).drop(5)} ${DateRange.formatTime(uiState.lastBackupTime)}"
@@ -537,11 +532,7 @@ fun SettingsScreen(
                                 contentDescription = "导出 CSV 表格"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("导出 CSV 表格", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text("Excel 表格", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text("导出 CSV 表格", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         }
 
                         AppleListDivider(startIndent = 70.dp)
@@ -560,14 +551,10 @@ fun SettingsScreen(
                             SettingIconBadge(
                                 resId = R.drawable.ic_setting_backup_import,
                                 bgTint = Color(0xFFFAF3E8),
-                                contentDescription = "导入恢复 JSON 备份"
+                                contentDescription = "导入 JSON 备份"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("导入恢复 JSON 备份", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text("恢复前自动留存快照", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text("导入 JSON 备份", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -604,27 +591,20 @@ fun SettingsScreen(
                     if (uiState.isImporting || uiState.isExporting) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .appleClickable(pressedScale = 0.94f) {
+                                .appleClickable(pressedScale = 0.92f) {
                                     viewModel.loadSnapshots(context, showFeedback = true)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                .padding(6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "重新检索本地快照",
+                                contentDescription = "刷新本地快照",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "重新检索",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -711,12 +691,12 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("检查新版本", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text("检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(2.dp))
                                 val subtitle = when (val phase = updateState.phase) {
                                     is UpdatePhase.Checking -> "正在检查…"
                                     is UpdatePhase.Downloading -> "正在下载 v${phase.release.versionName}"
-                                    is UpdatePhase.ReadyToInstall -> "v${phase.release.versionName} 已就绪，点此安装"
+                                    is UpdatePhase.ReadyToInstall -> "安装包已就绪"
                                     else -> "当前 v${updateState.currentVersionName}"
                                 }
                                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -742,11 +722,10 @@ fun SettingsScreen(
                                     }
                                 }
                                 else -> {
-                                    Text(
-                                        text = "检查",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
                                 }
                             }
@@ -766,11 +745,7 @@ fun SettingsScreen(
                                 contentDescription = "自动检查更新"
                             )
                             Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("自动检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text("静默检测新版本", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text("自动检查更新", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                             Switch(
                                 checked = updateState.autoCheckEnabled,
                                 onCheckedChange = { updateController.setAutoCheckEnabled(it) }
@@ -825,7 +800,7 @@ fun SettingsScreen(
             onDismissRequest = { viewModel.clearPendingImport() },
             title = { Text("确认恢复数据？", fontWeight = FontWeight.Bold) },
             text = {
-                Text("导入操作将使用备份文件【全量覆盖】当前应用的所有账本、分类与流水数据！确定继续吗？覆盖前会自动在本地生成快照。")
+                Text("将覆盖当前全部数据，覆盖前自动留存本地快照。")
             },
             confirmButton = {
                 TextButton(
@@ -850,7 +825,7 @@ fun SettingsScreen(
             onDismissRequest = { viewModel.clearSelectedSnapshot() },
             title = { Text("恢复该快照？", fontWeight = FontWeight.Bold) },
             text = {
-                Text("即将恢复快照「${snapshot.fileName}」中的数据。当前数据将在恢复前自动保存为新快照以备撤销。确定继续吗？")
+                Text("将恢复「${snapshot.fileName}」，当前数据会自动存为新快照。")
             },
             confirmButton = {
                 TextButton(

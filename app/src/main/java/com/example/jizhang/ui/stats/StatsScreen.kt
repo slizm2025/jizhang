@@ -148,7 +148,7 @@ fun StatsScreen(
     if (showDatePicker) {
         TeaDatePickerDialog(
             initialDate = uiState.selectedDate,
-            title = "选择统计日期",
+            title = "选择日期",
             onDismiss = { showDatePicker = false },
             onConfirm = { picked ->
                 viewModel.selectDate(picked)
@@ -190,7 +190,8 @@ fun StatsScreen(
                         OutlinedTextField(
                             value = month,
                             onValueChange = { month = it.filter(Char::isDigit).take(2) },
-                            label = { Text("月份（1–12）") },
+                            label = { Text("月份") },
+                            placeholder = { Text("1–12") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -274,7 +275,7 @@ fun StatsScreen(
                                 onDismissRequest = { showLedgerDropdown = false }
                             ) {
                                 AppleDropdownMenuItem(
-                                    text = "全部账本汇总",
+                                    text = "全部账本",
                                     icon = "📚",
                                     isSelected = uiState.currentLedgerId == null,
                                     onClick = {
@@ -542,7 +543,7 @@ fun StatsScreen(
                     AppleCard {
                         Column(modifier = Modifier.padding(20.dp)) {
                             Text(
-                                text = "${uiState.selectedYear}年 年度收支总览",
+                                text = "年度收支",
                                 fontSize = 15.sp,
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold,
@@ -554,7 +555,7 @@ fun StatsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("年度收入", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("收入", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "¥${Money.formatCents(uiState.periodIncomeCents)}",
@@ -565,7 +566,7 @@ fun StatsScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("年度支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "¥${Money.formatCents(uiState.periodExpenseCents)}",
@@ -576,7 +577,7 @@ fun StatsScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("年度结余", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("结余", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "${if (yearBalance < 0) "-" else ""}¥${Money.formatCents(kotlin.math.abs(yearBalance))}",
@@ -601,7 +602,7 @@ fun StatsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "${uiState.selectedYear}年 各月收支对比",
+                                    "各月收支",
                                     fontSize = 15.sp,
                                     fontFamily = FontFamily.Serif,
                                     fontWeight = FontWeight.Bold,
@@ -730,7 +731,7 @@ fun StatsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${uiState.selectedYear}年 各月收支数额",
+                                    text = "各月明细",
                                     fontSize = 15.sp,
                                     fontFamily = FontFamily.Serif,
                                     fontWeight = FontWeight.Bold,
@@ -779,7 +780,7 @@ fun StatsScreen(
                                         .padding(24.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("${uiState.selectedYear}年暂无收支记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("暂无记录", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
                                 displayedMonths.forEachIndexed { idx, row ->
@@ -965,24 +966,24 @@ fun StatsScreen(
                 }
             }
 
-            // 5. 分类排行榜（极简标题，右侧箭头以图表意可钻取）
-            item {
-                Text(
-                    "分类金额排行",
-                    fontSize = 16.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp
-                )
-            }
+            // 5. 分类排行榜（无数据时由上方空态插画呈现，不再重复展示空卡片）
+            if (uiState.categoryRanks.isNotEmpty()) {
+                item {
+                    Text(
+                        "分类排行",
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp
+                    )
+                }
 
-            item {
-                AppleCard {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        if (uiState.categoryRanks.isNotEmpty()) {
+                item {
+                    AppleCard {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             uiState.categoryRanks.forEachIndexed { index, item ->
                                 val percent = if (uiState.totalAmountCents > 0) (item.totalCents.toDouble() / uiState.totalAmountCents) * 100 else 0.0
                                 val rankBadgeBg = when (index) {
@@ -1100,8 +1101,6 @@ fun StatsScreen(
                                     }
                                 }
                             }
-                        } else {
-                            Text("当前时间段无分类排行数据", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
                     }
                 }
@@ -1118,23 +1117,12 @@ fun StatsScreen(
                                 .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (uiState.selectedType == RecordType.EXPENSE) "账户支出占比" else "账户收入占比",
-                                    fontSize = 16.sp,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "点击看明细",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = if (uiState.selectedType == RecordType.EXPENSE) "账户支出占比" else "账户收入占比",
+                                fontSize = 16.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold
+                            )
                             uiState.accountRanks.forEach { row ->
                                 val ratio = (row.totalCents.toDouble() / acctTotal.toDouble()).toFloat().coerceIn(0f, 1f)
                                 val displayName = row.accountName ?: "未关联账户"
@@ -1225,7 +1213,7 @@ fun StatsScreen(
             if (uiState.selectedType == RecordType.EXPENSE && uiState.topExpenses.isNotEmpty()) {
                 item {
                     Text(
-                        "单笔大额支出 Top 10",
+                        "大额支出 Top 10",
                         fontSize = 16.sp,
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,

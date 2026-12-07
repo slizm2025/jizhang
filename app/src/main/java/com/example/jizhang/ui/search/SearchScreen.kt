@@ -147,7 +147,7 @@ fun SearchScreen(
         } ?: LocalDate.now(DateRange.zoneId)
         TeaDatePickerDialog(
             initialDate = initialStart,
-            title = "选择开始日期",
+            title = "开始日期",
             onDismiss = { showStartDatePicker = false },
             onConfirm = { pickedFrom ->
                 showStartDatePicker = false
@@ -160,7 +160,7 @@ fun SearchScreen(
         val initialEnd = filter.to?.let { DateRange.toInclusiveLocalDate(it) } ?: fromDate
         TeaDatePickerDialog(
             initialDate = initialEnd,
-            title = "选择结束日期",
+            title = "结束日期",
             onDismiss = { pendingRangeStartDate = null },
             onConfirm = { pickedTo ->
                 pendingRangeStartDate = null
@@ -178,7 +178,7 @@ fun SearchScreen(
                 ),
                 title = {
                     Text(
-                        "搜索与筛选",
+                        "搜索",
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -208,7 +208,7 @@ fun SearchScreen(
             OutlinedTextField(
                 value = filter.keyword,
                 onValueChange = { viewModel.updateKeyword(it) },
-                placeholder = { Text("搜索备注或分类名...", fontSize = 14.sp) },
+                placeholder = { Text("备注 / 分类", fontSize = 14.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 trailingIcon = {
                     if (filter.keyword.isNotEmpty()) {
@@ -405,7 +405,7 @@ fun SearchScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // 日期筛选
-                        FilterSectionLabel("日期范围")
+                        FilterSectionLabel("日期")
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -436,14 +436,14 @@ fun SearchScreen(
                         }
 
                         // 收支类型
-                        FilterSectionLabel("收支类型")
+                        FilterSectionLabel("类型")
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             listOf(
-                                Pair("全部类型", null),
+                                Pair("全部", null),
                                 Pair("支出", RecordType.EXPENSE),
                                 Pair("收入", RecordType.INCOME),
                                 Pair("不计入", RecordType.EXCLUDE)
@@ -457,7 +457,7 @@ fun SearchScreen(
                         }
 
                         // 金额区间
-                        FilterSectionLabel("金额区间 (元)")
+                        FilterSectionLabel("金额")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -465,7 +465,7 @@ fun SearchScreen(
                         ) {
                             CompactAmountField(
                                 value = filter.minAmountStr,
-                                placeholder = "最低金额",
+                                placeholder = "最低",
                                 onValueChange = { input ->
                                     val clean = input.filter { it.isDigit() || it == '.' }
                                     if (clean.count { it == '.' } <= 1) viewModel.updateMinAmount(clean)
@@ -475,7 +475,7 @@ fun SearchScreen(
                             Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             CompactAmountField(
                                 value = filter.maxAmountStr,
-                                placeholder = "最高金额",
+                                placeholder = "最高",
                                 onValueChange = { input ->
                                     val clean = input.filter { it.isDigit() || it == '.' }
                                     if (clean.count { it == '.' } <= 1) viewModel.updateMaxAmount(clean)
@@ -499,7 +499,7 @@ fun SearchScreen(
                             ) {
                                 val isAllSelected = filter.primaryCategoryId == null && filter.categoryId == null
                                 SearchFilterChip(
-                                    label = "全部分类",
+                                    label = "全部",
                                     selected = isAllSelected,
                                     onClick = { viewModel.updatePrimaryCategoryId(null) },
                                     fontSize = 12.sp
@@ -566,13 +566,13 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 SearchFilterChip(
-                                    label = "全部账户",
+                                    label = "全部",
                                     selected = filter.accountId == null,
                                     onClick = { viewModel.updateAccountId(null) },
                                     fontSize = 12.sp
                                 )
                                 SearchFilterChip(
-                                    label = "未关联账户",
+                                    label = "未关联",
                                     selected = filter.accountId == -1L,
                                     onClick = { viewModel.updateAccountId(if (filter.accountId == -1L) null else -1L) },
                                     fontSize = 12.sp
@@ -630,7 +630,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (queryComplete) "共 ${uiState.results.size} 条记录" else "查询中…",
+                    text = if (queryComplete) "${uiState.results.size} 笔" else "查询中…",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -664,7 +664,7 @@ fun SearchScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyLedgerIllustration(
-                        title = "未找到匹配流水",
+                        title = "无匹配记录",
                         imageSize = 126.dp,
                         imageRes = R.drawable.illus_search_empty
                     )

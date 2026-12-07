@@ -165,7 +165,7 @@ fun AddRecordScreen(
             .toLocalDate()
         TeaDatePickerDialog(
             initialDate = currentLocalDate,
-            title = "选择记账日期",
+            title = "记账日期",
             onDismiss = { showDatePicker = false },
             onConfirm = { picked ->
                 val newCal = Calendar.getInstance()
@@ -289,28 +289,14 @@ fun AddRecordScreen(
         ) {
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 账户选择行（仅开启「账户模式」后展示：方式 A 边框柔光纯图标 + 超出横向滑动）
-            if (uiState.accountModeEnabled) {
+            // 账户选择行（仅开启「账户模式」且非「不计入」时展示；选「不计入」直接隐藏以释放空间）
+            if (uiState.accountModeEnabled && uiState.type != RecordType.EXCLUDE && uiState.accounts.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 3.dp)
                 ) {
-                    if (uiState.type == RecordType.EXCLUDE) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "「不计入」流水不增减账户余额",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else if (uiState.accounts.isNotEmpty()) {
-                        val showLegacyUnassignedSlot =
+                    val showLegacyUnassignedSlot =
                             uiState.editingRecordId != null && uiState.editingLegacyUnassignedAccount
                         val duplicateIconKeys = remember(uiState.accounts) {
                             AccountIconCatalog.duplicateIconKeys(
@@ -532,7 +518,6 @@ fun AddRecordScreen(
                                 )
                             }
                         }
-                    }
                 }
             }
 
@@ -777,7 +762,7 @@ fun AddRecordScreen(
                     ) {
                         if (uiState.note.isEmpty()) {
                             Text(
-                                text = "添加备注…",
+                                text = "备注",
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                             )
@@ -849,8 +834,8 @@ fun AddRecordScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (tagCount > 0) "#$tagCount" else "#标签",
-                                fontSize = 12.sp,
+                                text = if (tagCount > 0) "#$tagCount" else "#",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (tagActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )

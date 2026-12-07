@@ -143,7 +143,7 @@ fun BudgetScreen(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "分类预算",
+                                "预算",
                                 style = MaterialTheme.typography.titleLarge
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -296,7 +296,7 @@ fun BudgetScreen(
                                     contentScale = ContentScale.Fit
                                 )
                                 Text(
-                                    "月度总预算",
+                                    "总预算",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -448,18 +448,42 @@ fun BudgetScreen(
                                             color = if (remain >= 0L) MaterialTheme.colorScheme.onSurface else teaColors.budgetOver,
                                             style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum")
                                         )
-                                        Text(
-                                            text = when {
-                                                showDailyAllowanceInGauge && isCurrentMonth -> {
-                                                    if (remain > 0L) "余 ${remainingDays} 天日均可用 · 点击切回总额"
-                                                    else "本月预算已用尽 · 点击切回总额"
-                                                }
-                                                remain >= 0L -> if (isCurrentMonth) "剩余可用 · 今日 ${today.dayOfMonth} 日" else "月度结余预算"
-                                                else -> "已超出月度预算"
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        val gaugeSubLabel = when {
+                                            showDailyAllowanceInGauge && isCurrentMonth -> {
+                                                if (remain > 0L) "余 ${remainingDays} 天" else "预算已用尽"
+                                            }
+                                            remain >= 0L -> if (isCurrentMonth) "剩余可用" else "结余预算"
+                                            else -> null
+                                        }
+                                        if (gaugeSubLabel != null) {
+                                            Text(
+                                                text = gaugeSubLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (isCurrentMonth) {
+                                            Spacer(modifier = Modifier.height(5.dp))
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val activeDot = MaterialTheme.colorScheme.primary
+                                                val inactiveDot = MaterialTheme.colorScheme.outlineVariant
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = if (!showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(if (!showDailyAllowanceInGauge) activeDot else inactiveDot)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = if (showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(if (showDailyAllowanceInGauge) activeDot else inactiveDot)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -513,7 +537,7 @@ fun BudgetScreen(
             if (uiState.categoryBudgets.isEmpty()) {
                 item {
                     EmptyLedgerIllustration(
-                        title = "本月尚未设预算",
+                        title = "暂无分类预算",
                         imageSize = 126.dp,
                         imageRes = R.drawable.illus_budget_empty,
                         modifier = Modifier.fillMaxWidth()
@@ -661,7 +685,8 @@ fun BudgetScreen(
                         val clean = input.filter { it.isDigit() || it == '.' }
                         if (clean.count { it == '.' } <= 1) editAmount = clean
                     },
-                    label = { Text("预算金额 (元)") },
+                    label = { Text("预算金额") },
+                    prefix = { Text("¥ ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -709,7 +734,7 @@ fun BudgetScreen(
         AlertDialog(
             shape = RoundedCornerShape(22.dp),
             onDismissRequest = { showAddDialog = false },
-            title = { Text("设置月度预算", fontWeight = FontWeight.Bold) },
+            title = { Text("设置预算", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     // Apple 分段选择器
@@ -731,8 +756,6 @@ fun BudgetScreen(
 
                     if (!isTotalBudget && canSelectCategory) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Text("选择分类：", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(4.dp))
                         var catDropdown by remember { mutableStateOf(false) }
                         val currentCat = primaries.find { it.id == selectedCatId }
 
@@ -744,16 +767,28 @@ fun BudgetScreen(
                                 .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { catDropdown = true }
                                 .padding(12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (currentCat != null) {
-                                    CategoryInlineIcon(
-                                        categoryName = currentCat.name,
-                                        fallbackEmoji = currentCat.icon,
-                                        size = 18.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (currentCat != null) {
+                                        CategoryInlineIcon(
+                                            categoryName = currentCat.name,
+                                            fallbackEmoji = currentCat.icon,
+                                            size = 18.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(currentCat?.name ?: "选择分类", fontWeight = FontWeight.Medium)
                                 }
-                                Text(currentCat?.name ?: "点击选择分类", fontWeight = FontWeight.Medium)
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             AppleDropdownMenu(expanded = catDropdown, onDismissRequest = { catDropdown = false }) {
                                 primaries.forEach { cat ->
@@ -785,7 +820,8 @@ fun BudgetScreen(
                             val clean = input.filter { it.isDigit() || it == '.' }
                             if (clean.count { it == '.' } <= 1) amountInput = clean
                         },
-                        label = { Text("预算金额 (元)") },
+                        label = { Text("预算金额") },
+                        prefix = { Text("¥ ") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
