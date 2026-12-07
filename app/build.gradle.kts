@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.jizhang"
         minSdk = 31
         targetSdk = 34
-        versionCode = 27
-        versionName = "1.7.8"
+        versionCode = 28
+        versionName = "1.7.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
