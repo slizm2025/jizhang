@@ -183,12 +183,12 @@ fun FluidSplashScreen(
                 .padding(top = 14.dp, start = 24.dp, end = 24.dp)
         ) {
             Text(
-                text = "茶 园 记 账",
+                text = "YoDu",
                 style = TextStyle(
-                    fontSize = 22.sp,
+                    fontSize = 24.sp,
                     fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Normal,
-                    letterSpacing = 5.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 4.sp,
                     color = Color.White.copy(alpha = 0.96f),
                     shadow = jadeTextShadow
                 )

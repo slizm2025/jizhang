@@ -130,7 +130,7 @@ jobs:
           manifest = {
               "versionCode": int(os.environ["VERSION_CODE"]),
               "versionName": os.environ["VERSION_NAME"],
-              "releaseNotes": os.environ["NOTES"].strip() or f"茶园记账 v{os.environ['VERSION_NAME']} 更新",
+              "releaseNotes": os.environ["NOTES"].strip() or f"YoDu v{os.environ['VERSION_NAME']} 更新",
               "apkUrl": os.environ["APK_URL"],
               "fileName": os.environ["APK_NAME"],
               "sha256": os.environ["SHA256"],
@@ -151,7 +151,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}
-          name: 茶园记账 v${{ steps.version.outputs.version_name }} (Build ${{ steps.version.outputs.version_code }})
+          name: YoDu v${{ steps.version.outputs.version_name }} (Build ${{ steps.version.outputs.version_code }})
           body_path: release-dist/release_notes.md
           make_latest: true
           files: |
