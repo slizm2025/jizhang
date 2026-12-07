@@ -1,5 +1,7 @@
 package com.example.jizhang.data.datastore
 
+import com.example.jizhang.data.backup.BackupRestore
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -37,6 +39,7 @@ class UserPreferences(private val context: Context) {
         val KEY_WEBDAV_CONFIG_JSON = stringPreferencesKey("webdav_config_json")
         val KEY_WEBDAV_SYNC_STATE_JSON = stringPreferencesKey("webdav_sync_state_json")
         val KEY_ACCOUNT_MODE_ENABLED = booleanPreferencesKey("account_mode_enabled")
+        private val KEY_INCLUDE_ZERO_EXPENSE_MONTHS = booleanPreferencesKey("include_zero_expense_months")
         val KEY_LAST_USED_ACCOUNT_ID = longPreferencesKey("last_used_account_id")
 
         private val profileJson = Json {
@@ -48,6 +51,12 @@ class UserPreferences(private val context: Context) {
     val currentLedgerId: Flow<Long?> = context.dataStore.data.map { prefs ->
         prefs[KEY_CURRENT_LEDGER_ID]
     }.distinctUntilChanged()
+
+    val includeZeroExpenseMonths: Flow<Boolean> = context.dataStore.data.map { it[KEY_INCLUDE_ZERO_EXPENSE_MONTHS] ?: false }
+
+    suspend fun setIncludeZeroExpenseMonths(include: Boolean) {
+        context.dataStore.edit { it[KEY_INCLUDE_ZERO_EXPENSE_MONTHS] = include }
+    }
 
     val accountModeEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_ACCOUNT_MODE_ENABLED] ?: false
@@ -142,7 +151,7 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setAccountModeEnabled(enabled: Boolean) {
+    suspend fun setAccountModeEnabled(enabled: Boolean): Unit = BackupRestore.withExclusiveAccess {
         context.dataStore.edit { prefs ->
             prefs[KEY_ACCOUNT_MODE_ENABLED] = enabled
         }
@@ -164,7 +173,7 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun saveUserProfile(profile: UserProfile) {
+    suspend fun saveUserProfile(profile: UserProfile): Unit = BackupRestore.withExclusiveAccess {
         val serialized = profileJson.encodeToString(profile)
         context.dataStore.edit { prefs ->
             prefs[KEY_USER_PROFILE_JSON] = serialized
@@ -202,14 +211,14 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun saveDurableItems(items: List<DurableItem>) {
+    suspend fun saveDurableItems(items: List<DurableItem>): Unit = BackupRestore.withExclusiveAccess {
         val serialized = profileJson.encodeToString(items)
         context.dataStore.edit { prefs ->
             prefs[KEY_DURABLE_ITEMS_JSON] = serialized
         }
     }
 
-    suspend fun updateDurableItems(transform: (MutableList<DurableItem>) -> Unit) {
+    suspend fun updateDurableItems(transform: (MutableList<DurableItem>) -> Unit): Unit = BackupRestore.withExclusiveAccess {
         context.dataStore.edit { prefs ->
             val raw = prefs[KEY_DURABLE_ITEMS_JSON]
             val items = if (raw.isNullOrBlank()) {

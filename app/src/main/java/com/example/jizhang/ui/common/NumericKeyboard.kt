@@ -324,7 +324,7 @@ private fun AppleKeypadButton(
     }
 }
 
-private fun handleKeyPress(
+internal fun handleKeyPress(
     key: String,
     current: String,
     onInputChanged: (String) -> Unit,
@@ -348,8 +348,7 @@ private fun handleKeyPress(
             if (current.isNotEmpty() && (current.last() == '+' || current.last() == '-')) {
                 onInputChanged(current.dropLast(1) + key)
             } else {
-                val evaluated = evaluateSimpleExpression(current)
-                onInputChanged(evaluated + key)
+                onInputChanged(current + key)
             }
         }
         "." -> {

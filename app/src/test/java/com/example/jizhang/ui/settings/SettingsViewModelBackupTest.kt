@@ -67,7 +67,7 @@ class SettingsViewModelBackupTest {
             assertTrue(withTimeout(10000) { message.await() }.startsWith("导入失败"))
             val state = withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
             assertEquals(files.map { it.name }.toSet(), state.snapshots.map { it.fileName }.toSet())
-            assertNull(state.pendingImportJson)
+            assertNull(state.pendingImportFile)
         }
         assertEquals("original", database.ledgerDao().getLedgerById(1)?.name)
         files.forEach { assertTrue(it.exists()) }
@@ -128,5 +128,67 @@ class SettingsViewModelBackupTest {
         assertTrue(after.snapshots.none { it.fileName == oldFiles[0].name })
         assertEquals(exportedBytes.toString(Charsets.UTF_8.name()), after.snapshots.first().file.readText())
         Unit
+    }
+
+    @Test fun streamingImportFromUriRestoresExportedBackupIncludingLargePayloadsOver20MiB() = runBlocking {
+        // 构造超过原 20 MiB 上限的合法备份 JSON（通过备注填充模拟海量数据）
+        val baseJson = JsonBackup.createBackupJson(database)
+        val padding = " ".repeat(21 * 1024 * 1024)
+        val oversizedJson = "$baseJson$padding"
+        assertTrue(oversizedJson.length > 20 * 1024 * 1024)
+
+        // 修改当前库中的账本名，以便验证恢复生效
+        val ledger = database.ledgerDao().getLedgerById(1)!!
+        database.ledgerDao().update(ledger.copy(name = "modified"))
+
+        val importUri = Uri.parse("content://com.example.jizhang.test/large-backup.json")
+        val resolver = Shadows.shadowOf(context.contentResolver)
+        resolver.registerInputStream(importUri, oversizedJson.byteInputStream())
+
+        viewModel.readBackupFile(context, importUri)
+        val pendingState = withTimeout(10000) { viewModel.uiState.first { !it.isImporting && it.pendingImportFile != null } }
+        assertEquals(importUri, pendingState.pendingImportFile!!.uri)
+
+        // 再次注册流供确认恢复时流式读取解析
+        resolver.registerInputStream(importUri, oversizedJson.byteInputStream())
+        val msgDeferred = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.importJsonBackup(context, importUri)
+        val msg = withTimeout(20000) { msgDeferred.await() }
+        assertTrue("Expected restore success, got: $msg", msg.startsWith("导入恢复成功"))
+        val done = withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
+        assertNull(done.pendingImportFile)
+        assertEquals("original", database.ledgerDao().getLedgerById(1)?.name)
+    }
+
+    @Test fun readBackupFileRejectsNonJsonAndAcceptsUtf8BomJson() = runBlocking {
+        val resolver = Shadows.shadowOf(context.contentResolver)
+
+        // 1. 非 JSON 文件（例如文本或二进制头）在预检阶段直接拦截
+        val badUri = Uri.parse("content://com.example.jizhang.test/not-backup.txt")
+        resolver.registerInputStream(badUri, "PNG_FAKE_BINARY_CONTENT".byteInputStream())
+        val errDeferred = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.readBackupFile(context, badUri)
+        val errMsg = withTimeout(10000) { errDeferred.await() }
+        assertTrue("Expected non-JSON error, got: $errMsg", errMsg.contains("有效的 JSON"))
+        val afterBad = withTimeout(10000) { viewModel.uiState.first { !it.isImporting } }
+        assertNull(afterBad.pendingImportFile)
+
+        // 2. 带 UTF-8 BOM 前缀的合法 JSON 备份可以通过预检并完成流式恢复
+        val baseJson = JsonBackup.createBackupJson(database)
+        val bomBytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + baseJson.toByteArray(Charsets.UTF_8)
+        val ledger = database.ledgerDao().getLedgerById(1)!!
+        database.ledgerDao().update(ledger.copy(name = "before-bom"))
+
+        val bomUri = Uri.parse("content://com.example.jizhang.test/bom-backup.json")
+        resolver.registerInputStream(bomUri, bomBytes.inputStream())
+        viewModel.readBackupFile(context, bomUri)
+        val pending = withTimeout(10000) { viewModel.uiState.first { !it.isImporting && it.pendingImportFile != null } }
+        assertEquals(bomUri, pending.pendingImportFile!!.uri)
+
+        resolver.registerInputStream(bomUri, bomBytes.inputStream())
+        val okDeferred = async(start = CoroutineStart.UNDISPATCHED) { viewModel.message.first() }
+        viewModel.importJsonBackup(context, bomUri)
+        assertTrue(withTimeout(10000) { okDeferred.await() }.startsWith("导入恢复成功"))
+        assertEquals("original", database.ledgerDao().getLedgerById(1)?.name)
     }
 }

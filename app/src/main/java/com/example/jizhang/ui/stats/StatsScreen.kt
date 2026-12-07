@@ -52,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,12 +104,13 @@ import java.util.Locale
 @Composable
 fun StatsScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToSearch: (Long, Int, Long, Long, Long?) -> Unit,
-    onNavigateToKeywordSearch: (String, Int, Long, Long, Long?) -> Unit = { _, _, _, _, _ -> },
+    onNavigateToSearch: (Long, Int, Long, Long, Long?, Long?) -> Unit,
+    onNavigateToKeywordSearch: (String, Int, Long, Long, Long?, Long?) -> Unit = { _, _, _, _, _, _ -> },
     onNavigateToAccountSearch: (Long, Int, Long, Long, Long?) -> Unit = { _, _, _, _, _ -> },
     viewModel: StatsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val includeZeroExpenseMonths by viewModel.includeZeroExpenseMonths.collectAsState()
     val selectedGranularity by viewModel.selectedGranularity.collectAsState()
     val selectedType by viewModel.selectedType.collectAsState()
     val listState = rememberLazyListState()
@@ -123,13 +125,15 @@ fun StatsScreen(
     var periodPicker by remember { mutableStateOf<TimeGranularity?>(null) }
     var hideEmptyMonthsInYear by remember { mutableStateOf(false) }
     var selectedYearMonthIndex by remember { mutableStateOf<Int?>(null) }
-    var selectedHighlightCatId by remember { mutableStateOf<Long?>(null) }
+    var selectedHighlightCatId by rememberSaveable(
+        uiState.dateRangeFrom, uiState.dateRangeTo, uiState.granularity,
+        uiState.selectedType, uiState.currentLedgerId, uiState.currentAccountId
+    ) { mutableStateOf<Long?>(null) }
     val isReducedMotion = LocalReducedMotion.current
 
     // Apple 物理弹簧图表入场动效
     val animationProgress = remember { Animatable(0f) }
     LaunchedEffect(uiState.displayDateText, uiState.granularity, uiState.selectedType, uiState.currentLedgerId, isReducedMotion) {
-        selectedHighlightCatId = null
         selectedYearMonthIndex = null
         if (isReducedMotion) {
             animationProgress.snapTo(1f)
@@ -855,7 +859,7 @@ fun StatsScreen(
             }
 
             // 2. 主视觉签名：径向弹射环盘 ↔ 矩形树图双视图
-            item {
+            item(key = "category_structure") {
                 CategoryStructureCard(
                     ranks = uiState.categoryRanks,
                     totalCents = uiState.totalAmountCents,
@@ -865,7 +869,7 @@ fun StatsScreen(
                     selectedHighlightCatId = selectedHighlightCatId,
                     onSelectCategory = { selectedHighlightCatId = it },
                     onDrillDownCategory = { catId ->
-                        onNavigateToSearch(catId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
+                        onNavigateToSearch(catId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
                     }
                 )
             }
@@ -878,7 +882,7 @@ fun StatsScreen(
                         periodExpenseCents = uiState.periodExpenseCents,
                         expenseRanks = uiState.categoryRanks,
                         onDrillDownCategory = { catId ->
-                            onNavigateToSearch(catId, RecordType.EXPENSE, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
+                            onNavigateToSearch(catId, RecordType.EXPENSE, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
                         }
                     )
                 }
@@ -959,6 +963,8 @@ fun StatsScreen(
             } else if (uiState.granularity == TimeGranularity.MONTH) {
                 item {
                     InteractiveMonthlyTrendCard(
+                        includeZeroExpenseMonths = includeZeroExpenseMonths,
+                        onIncludeZeroExpenseMonthsChange = viewModel::setIncludeZeroExpenseMonths,
                         trendMonths = uiState.trendMonths,
                         selectedYearMonth = uiState.selectedYearMonth,
                         animationProgress = animationProgress.value
@@ -1009,7 +1015,7 @@ fun StatsScreen(
                                             else Color.Transparent
                                         )
                                         .appleClickable(role = Role.Button, pressedScale = 0.98f) {
-                                            onNavigateToSearch(item.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId)
+                                            onNavigateToSearch(item.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
                                         }
                                         .padding(horizontal = if (isRowHighlighted) 8.dp else 0.dp, vertical = 6.dp)
                                 ) {
@@ -1291,7 +1297,8 @@ fun StatsScreen(
                                 RecordType.EXPENSE,
                                 uiState.dateRangeFrom,
                                 uiState.dateRangeTo,
-                                uiState.currentLedgerId
+                                uiState.currentLedgerId,
+                                uiState.currentAccountId
                             )
                         }
                     )

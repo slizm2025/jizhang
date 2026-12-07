@@ -11,8 +11,7 @@ internal object RecordFormOptions {
     ): List<CategoryEntity> {
         val retained = all.find { it.id == retainedCategoryId }
         return all.filter { category ->
-            val matchesType = category.type == type ||
-                (type == RecordType.EXCLUDE && category.type == RecordType.EXPENSE)
+            val matchesType = RecordType.acceptsCategory(type, category.type)
             (!category.hidden && matchesType) ||
                 category.id == retained?.id || category.id == retained?.parentId
         }

@@ -13,6 +13,9 @@ import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.AccountTransferEntity
 import com.example.jizhang.di.ServiceLocator
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 
 enum class AccountDeleteResult {
     DELETED,
@@ -26,14 +29,29 @@ class AccountRepo(
     private val accountDao: AccountDao,
     private val transferDao: AccountTransferDao,
     private val adjustmentDao: AccountAdjustmentDao,
-    private val recordDao: RecordDao
+    private val recordDao: RecordDao,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() }
 ) {
+    private val balanceRefreshTick = MutableStateFlow(0L)
+
+    fun refreshBalances() {
+        balanceRefreshTick.update { it + 1L }
+    }
+
     val activeAccounts: Flow<List<AccountEntity>> = accountDao.getActiveAccounts()
     val allAccounts: Flow<List<AccountEntity>> = accountDao.getAllAccounts()
-    val allAccountsWithBalance: Flow<List<AccountWithBalance>> = accountDao.getAllAccountsWithBalance()
+    val allAccountsWithBalance: Flow<List<AccountWithBalance>> =
+        combine(accountDao.observeBalanceTablesChanged(), balanceRefreshTick) { _, _ ->
+            accountDao.getAllAccountsWithBalanceSync(nowProvider())
+        }
 
     fun observeAccountWithBalance(accountId: Long): Flow<AccountWithBalance?> =
-        accountDao.observeAccountWithBalance(accountId)
+        combine(accountDao.observeBalanceTablesChanged(), balanceRefreshTick) { _, _ ->
+            accountDao.getAccountWithBalanceSync(accountId, nowProvider())
+        }
+
+    suspend fun getAccountWithBalanceAt(accountId: Long, asOf: Long): AccountWithBalance? =
+        accountDao.getAccountWithBalanceSync(accountId, asOf)
 
     fun getTransfersByRange(from: Long, to: Long): Flow<List<TransferWithAccountNames>> =
         transferDao.getTransfersByRange(from, to)
@@ -166,6 +184,17 @@ class AccountRepo(
         return id
     }
 
+    suspend fun saveTransfer(
+        transferId: Long?, fromAccountId: Long, toAccountId: Long, amountCents: Long,
+        feeCents: Long, occurredAt: Long, note: String
+    ) {
+        if (transferId == null) {
+            createTransfer(fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+        } else {
+            updateTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+        }
+    }
+
     suspend fun updateTransfer(
         transferId: Long,
         fromAccountId: Long,
@@ -179,7 +208,7 @@ class AccountRepo(
         require(amountCents > 0L) { "转账金额必须大于 0" }
         require(feeCents >= 0L) { "手续费不能为负数" }
         database.withTransaction {
-            val existing = transferDao.getById(transferId) ?: return@withTransaction
+            val existing = checkNotNull(transferDao.getById(transferId)) { "转账记录已不存在" }
             requireNotNull(accountDao.getAccountById(fromAccountId)) { "转出账户不存在" }
             requireNotNull(accountDao.getAccountById(toAccountId)) { "转入账户不存在" }
             transferDao.update(
@@ -198,7 +227,7 @@ class AccountRepo(
     }
 
     suspend fun deleteTransfer(transferId: Long) {
-        transferDao.deleteById(transferId)
+        check(transferDao.deleteById(transferId) > 0) { "转账记录已不存在" }
         ServiceLocator.notifyCloudDataChangedIfInitialized()
     }
 
@@ -213,7 +242,7 @@ class AccountRepo(
         note: String = ""
     ): Long {
         val delta = database.withTransaction {
-            val current = accountDao.getAccountWithBalanceSync(accountId)
+            val current = accountDao.getAccountWithBalanceSync(accountId, occurredAt)
                 ?: throw IllegalArgumentException("账户不存在")
             val diff = targetBalanceCents - current.balanceCents
             if (diff == 0L) return@withTransaction 0L

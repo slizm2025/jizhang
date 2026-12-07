@@ -4,6 +4,8 @@ import androidx.room.Room
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.repo.CategoryRepo
+import com.example.jizhang.data.repo.AccountRepo
+import com.example.jizhang.data.backup.JsonBackup
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.util.DateRange
@@ -25,6 +27,9 @@ class RecurringBillControllerTest {
     private lateinit var db: AppDatabase
     private lateinit var prefs: UserPreferences
     private lateinit var controller: RecurringBillController
+    private lateinit var records: RecordRepo
+    private lateinit var accounts: AccountRepo
+    private lateinit var categories: CategoryRepo
     private val today = LocalDate.now(DateRange.zoneId)
     private val bill = RecurringBill(title = "日付", amountCents = 1000, ledgerId = 1, categoryId = 2,
         frequency = RecurrenceFrequency.DAILY, nextDueEpochDay = today.toEpochDay())
@@ -34,12 +39,73 @@ class RecurringBillControllerTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         AppDatabase.seedDatabase(db)
         prefs = UserPreferences(context)
+        prefs.setAccountModeEnabled(false)
         prefs.saveRecurringBills(emptyList())
-        controller = RecurringBillController(prefs, RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
-            LedgerRepo(db.ledgerDao()), CategoryRepo(db.categoryDao()))
+        records = RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao(), prefs)
+        accounts = AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao())
+        categories = CategoryRepo(db.categoryDao(), db.recordDao(), db, prefs)
+        controller = RecurringBillController(prefs, records, LedgerRepo(db.ledgerDao()), categories, accounts)
     }
 
     @After fun close() = db.close()
+
+    @Test fun archivedAccountHoldsDueDateUntilAccountIsReplaced() = runBlocking {
+        val active = accounts.activeAccounts.first()
+        prefs.setAccountModeEnabled(true)
+        controller.upsertBill(bill.copy(accountId = active.first().id))
+        assertTrue(accounts.archiveAccountGuarded(active.first().id, true))
+        assertEquals(0, controller.processDueAutoBills(today))
+        assertFalse(controller.confirmBillOnce(bill.id, today))
+        assertEquals(bill.nextDueEpochDay, controller.bills.first().single().nextDueEpochDay)
+        assertEquals(0, db.recordDao().count())
+        controller.upsertBill(bill.copy(accountId = active.last().id))
+        assertEquals(1, controller.processDueAutoBills(today))
+        assertEquals(active.last().id, db.recordDao().getAllRecords().first().single().accountId)
+    }
+
+    @Test fun migrationRetargetsFuturePaymentsAndHiddenCategoryHoldsThem() = runBlocking {
+        val source = categories.getCategoryById(bill.categoryId)!!
+        val target = categories.addCategory(source.parentId, "迁移目标", "", 0, source.type)
+        controller.upsertBill(bill)
+        assertEquals(0, categories.migrateRecordsAndHideSubCategory(source.id, target))
+        assertEquals(target, controller.bills.first().single().categoryId)
+        assertEquals(1, controller.processDueAutoBills(today))
+        assertEquals(target, db.recordDao().getAllRecords().first().single().categoryId)
+        categories.hideCategory(target)
+        assertEquals(0, controller.processDueAutoBills(today.plusDays(1)))
+        assertFalse(controller.confirmBillOnce(bill.id, today.plusDays(1)))
+    }
+
+    @Test fun editingAndDeletingLinkedRecordsPreservesUnlinkedHistoryAcrossRestore() = runBlocking {
+        // Two payments predate occurrence keys. The third has an editable record.
+        controller.upsertBill(bill)
+        controller.processDueAutoBills(today)
+        val payment = db.recordDao().getAllRecords().first().single()
+        prefs.saveRecurringBills(listOf(bill.copy(recordedCount = 3, recordedTotalCents = 5000)))
+        records.updateRecord(payment.id, payment.ledgerId, payment.categoryId, 700, payment.type,
+            payment.occurredAt, payment.note, null, emptyList())
+        assertEquals(4700L, controller.bills.first().single().recordedTotalCents)
+        val backup = JsonBackup.createBackupDto(db, prefs)
+        assertEquals(4700L, backup.recurringBills!!.single().recordedTotalCents)
+        JsonBackup.restoreFromJson(db, JsonBackup.encodeDto(backup), prefs).getOrThrow()
+        records.deleteRecord(payment.id)
+        val result = controller.bills.first().single()
+        assertEquals(2, result.recordedCount)
+        assertEquals(4000L, result.recordedTotalCents)
+        assertEquals(0L, controller.monthlyPaid(today).first())
+    }
+
+    @Test fun deletingOnlyPaymentClearsNewSubscriptionTotals() = runBlocking {
+        controller.upsertBill(bill)
+        assertEquals(1, controller.processDueAutoBills(today))
+        records.deleteRecord(db.recordDao().getAllRecords().first().single().id)
+
+        val saved = controller.bills.first().single()
+        assertEquals(0, saved.recordedCount)
+        assertEquals(0L, saved.recordedTotalCents)
+        assertEquals(0L, controller.monthlyPaid(today).first())
+        assertEquals(0, controller.processDueAutoBills(today))
+    }
 
     @Test fun catchUpAcrossBatchBoundaryAndResumeWithOldCursor() = runBlocking {
         val overdue = bill.copy(nextDueEpochDay = today.minusDays(13).toEpochDay())
@@ -120,5 +186,46 @@ class RecurringBillControllerTest {
         assertEquals(1, afterReplay.recordedCount)
         assertEquals(1000L, afterReplay.recordedTotalCents)
         assertEquals(1, db.recordDao().getAllRecords().first().size)
+    }
+
+    @Test fun archivedLedgerBlocksPostingWithoutMigratingBillToAnotherLedger() = runBlocking {
+        val originalLedgerId = bill.ledgerId
+        val otherLedgerId = db.ledgerDao().insert(
+            com.example.jizhang.data.db.entity.LedgerEntity(name = "备用账本", icon = "📘", colorArgb = -2, createdAt = 2L)
+        )
+        controller.upsertBill(bill)
+
+        // 归档原账本
+        val originalLedger = db.ledgerDao().getLedgerById(originalLedgerId)!!
+        db.ledgerDao().update(originalLedger.copy(archived = true))
+
+        assertEquals(0, controller.processDueAutoBills(today))
+        assertFalse(controller.confirmBillOnce(bill.id, today))
+        assertEquals(0, db.recordDao().count())
+        // 订阅的 ledgerId 必须保持原值，绝不能被永久改写到备用账本
+        assertEquals(originalLedgerId, controller.bills.first().single().ledgerId)
+
+        // 用户显式迁移到备用账本后才允许恢复入账
+        controller.upsertBill(bill.copy(ledgerId = otherLedgerId))
+        assertEquals(1, controller.processDueAutoBills(today))
+        assertEquals(otherLedgerId, db.recordDao().getAllRecords().first().single().ledgerId)
+    }
+
+    @Test fun enablingAccountModeBlocksLegacyUnassignedAccountSubscriptionUntilBound() = runBlocking {
+        // 关闭账户模式时创建未绑定账户的旧订阅
+        prefs.setAccountModeEnabled(false)
+        controller.upsertBill(bill.copy(accountId = null))
+
+        // 开启账户模式后，自动入账和手动确认都必须拦截，不能生成无账户流水
+        prefs.setAccountModeEnabled(true)
+        assertEquals(0, controller.processDueAutoBills(today))
+        assertFalse(controller.confirmBillOnce(bill.id, today))
+        assertEquals(0, db.recordDao().count())
+
+        // 绑定活跃账户后即可正常入账
+        val acctId = accounts.activeAccounts.first().first().id
+        controller.upsertBill(bill.copy(accountId = acctId))
+        assertEquals(1, controller.processDueAutoBills(today))
+        assertEquals(acctId, db.recordDao().getAllRecords().first().single().accountId)
     }
 }

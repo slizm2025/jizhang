@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -111,6 +112,10 @@ fun ProfileScreen(
             }
         }
     ) { paddingValues ->
+        if (!uiState.isLoaded) {
+            LinearProgressIndicator(Modifier.padding(paddingValues).fillMaxWidth())
+            return@Scaffold
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -359,6 +364,7 @@ private fun StudentModeContent(
                     IncomeAccountSelectorRow(
                         accounts = uiState.accounts,
                         selectedAccountId = uiState.defaultIncomeAccountId,
+                        showArchivedWarning = uiState.configuredAccountArchived && uiState.defaultIncomeAccountId == null,
                         onSelect = onSelectIncomeAccount
                     )
                 }
@@ -661,6 +667,7 @@ private fun CareerModeContent(
                     IncomeAccountSelectorRow(
                         accounts = uiState.accounts,
                         selectedAccountId = uiState.defaultIncomeAccountId,
+                        showArchivedWarning = uiState.configuredAccountArchived && uiState.defaultIncomeAccountId == null,
                         onSelect = viewModel::selectIncomeAccount
                     )
                 }
@@ -686,6 +693,7 @@ private fun CareerModeContent(
 private fun IncomeAccountSelectorRow(
     accounts: List<com.example.jizhang.data.db.entity.AccountEntity>,
     selectedAccountId: Long?,
+    showArchivedWarning: Boolean = false,
     onSelect: (Long?) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -695,6 +703,14 @@ private fun IncomeAccountSelectorRow(
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (showArchivedWarning) {
+            Text(
+                text = "原入账账户已归档，请重新选择后再入账",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = LocalTeaColors.current.expense
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

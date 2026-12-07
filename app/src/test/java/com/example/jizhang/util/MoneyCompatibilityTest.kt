@@ -46,6 +46,19 @@ class MoneyCompatibilityTest {
         assertEquals(0L, Money.parseToCents("99999999999999999"))
     }
 
+    @Test fun commaSeparatedAmountsAcceptValidThousandsAndRejectDecimalCommas() {
+        assertEquals(123456L, Money.parseToCentsOrNull("1,234.56"))
+        assertEquals(1234567800L, Money.parseToCentsOrNull("12,345,678"))
+        assertEquals(-123450L, Money.parseToCentsOrNull("-1,234.50"))
+
+        assertNull(Money.parseToCentsOrNull("12,50"))
+        assertNull(Money.parseToCentsOrNull("1,23.45"))
+        assertNull(Money.parseToCentsOrNull("1234,567"))
+        assertNull(Money.parseToCentsOrNull(",500"))
+        assertNull(Money.parseToCentsOrNull("12.3,4"))
+        assertEquals(0L, Money.parseToCents("12,50"))
+    }
+
     @Test fun concurrentFormatCentsIsThreadSafe() {
         val executor = Executors.newFixedThreadPool(8)
         try {

@@ -104,7 +104,8 @@ fun SearchScreen(
     initialTo: Long? = null,
     initialLedgerId: Long? = null,
     initialKeyword: String? = null,
-    initialAccountId: Long? = null
+    initialAccountId: Long? = null,
+    exactNote: Boolean = false
 ) {
     val viewModel: SearchViewModel = viewModel(
         factory = object : androidx.lifecycle.ViewModelProvider.Factory {
@@ -117,6 +118,7 @@ fun SearchScreen(
                     initialTo = initialTo,
                     initialLedgerId = initialLedgerId,
                     initialKeyword = initialKeyword,
+                    exactNote = exactNote,
                     initialAccountId = initialAccountId
                 ) as T
             }
@@ -487,7 +489,7 @@ fun SearchScreen(
                         // 分类筛选
                         val activeCategories = uiState.categories
                         val primaryCategories = activeCategories.filter {
-                            it.parentId == null && (filter.type == null || it.type == filter.type)
+                            it.parentId == null && (filter.type == null || RecordType.acceptsCategory(filter.type, it.type))
                         }
                         if (primaryCategories.isNotEmpty()) {
                             FilterSectionLabel("分类")

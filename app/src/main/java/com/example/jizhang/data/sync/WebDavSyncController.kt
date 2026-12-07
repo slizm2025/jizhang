@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import com.example.jizhang.BuildConfig
 import com.example.jizhang.data.backup.BackupRestore
+import com.example.jizhang.data.backup.LocalBackupChanged
 import com.example.jizhang.data.backup.JsonBackup
 import com.example.jizhang.data.backup.hasUserData
 import com.example.jizhang.data.datastore.UserPreferences
@@ -13,6 +14,7 @@ import com.example.jizhang.data.db.AppDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -30,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 class WebDavSyncController(
@@ -51,6 +54,20 @@ class WebDavSyncController(
         const val ENCRYPTED_DATA_FILE_NAME = "jizhang_backup.enc"
         private const val AUTO_SYNC_COOLDOWN_MS = 45_000L
         private const val DEBOUNCE_DELAY_MS = 6_000L
+
+        internal fun buildVersionedDataFileName(
+            revision: Long,
+            encrypted: Boolean,
+            nonce: String = UUID.randomUUID().toString().replace("-", "").take(8)
+        ): String {
+            val ext = if (encrypted) "enc" else "json.gz"
+            return "jizhang_backup_r${revision}_${nonce}.$ext"
+        }
+    }
+
+    private sealed interface PublishMetaOutcome {
+        data object Published : PublishMetaOutcome
+        data class Conflict(val latestRemoteMeta: RemoteSyncMeta) : PublishMetaOutcome
     }
 
     private val metaJson = Json {
@@ -301,7 +318,11 @@ class WebDavSyncController(
     internal suspend fun performSync(
         forceDirection: ForceSyncDirection? = null,
         isSilentAuto: Boolean = false
-    ): Result<String> = syncMutex.withLock {
+    ): Result<String> = withContext(Dispatchers.IO) {
+        syncMutex.withLock { syncLocked(forceDirection, isSilentAuto) }
+    }
+
+    private suspend fun syncLocked(forceDirection: ForceSyncDirection?, isSilentAuto: Boolean): Result<String> {
         val config = userPreferences.webDavConfig.first()
         if (!config.isConfigured) {
             val msg = when (config.provider) {
@@ -312,17 +333,17 @@ class WebDavSyncController(
                 _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
                 _toastMessage.emit(msg)
             }
-            return@withLock Result.failure(IllegalStateException(msg))
+            return Result.failure(IllegalStateException(msg))
         }
 
         if (config.encryptEnabled && config.encryptPassphrase.isBlank()) {
             val msg = "已开启端到端加密，请先填写加密口令"
             _uiState.update { it.copy(phase = WebDavSyncPhase.Error(msg)) }
             if (!isSilentAuto) _toastMessage.emit(msg)
-            return@withLock Result.failure(IllegalStateException(msg))
+            return Result.failure(IllegalStateException(msg))
         }
 
-        return@withLock try {
+        return try {
             _uiState.update {
                 it.copy(
                     phase = WebDavSyncPhase.Syncing("正在连接云端…"),
@@ -340,12 +361,11 @@ class WebDavSyncController(
             val localHash = SyncCrypto.canonicalBackupHash(localDto)
             val syncState = userPreferences.webDavSyncState.first()
 
-            // 3. 拉取云端 meta.json
+            // 3. 拉取云端 meta.json（附带 ETag / 版本标记，用于发布前并发校验）
             _uiState.update { it.copy(phase = WebDavSyncPhase.Syncing("正在比对云端版本…")) }
-            val metaBytes = transport.getFile(config, META_FILE_NAME).getOrThrow()
-            val remoteMeta = metaBytes?.let { bytes ->
-                metaJson.decodeFromString<RemoteSyncMeta>(bytes.toString(Charsets.UTF_8))
-            }
+            val remoteMetaResult = readRemoteMeta(config)
+            val remoteMeta = remoteMetaResult?.first
+            val remoteMetaEtag = remoteMetaResult?.second
 
             // 4. 决定同步方向
             val decision = when (forceDirection) {
@@ -370,8 +390,12 @@ class WebDavSyncController(
             when (decision) {
                 SyncDecision.ALREADY_IN_SYNC -> {
                     if (remoteMeta?.encrypted == true && config.encryptEnabled && syncState.remoteEncrypted != true) {
-                        verifyEncryptedBackup(config, remoteMeta.contentSha256)
-                        transport.deleteFile(config, PLAIN_DATA_FILE_NAME).getOrThrow()
+                        val encFileName = remoteMeta.resolvedDataFileName()
+                        verifyEncryptedBackup(config, encFileName, remoteMeta.contentSha256)
+                        val cleanupFile = syncState.pendingPlainCleanupFile ?: PLAIN_DATA_FILE_NAME
+                        if (cleanupFile != encFileName) {
+                            transport.deleteFile(config, cleanupFile).getOrThrow()
+                        }
                     }
                     val now = System.currentTimeMillis()
                     val rev = remoteMeta?.revision ?: syncState.lastSyncedRevision
@@ -381,7 +405,8 @@ class WebDavSyncController(
                             remoteEncrypted = remoteMeta?.encrypted,
                             lastSyncedAt = now,
                             lastSyncedHash = localHash,
-                            lastError = null
+                            lastError = null,
+                            pendingPlainCleanupFile = null
                         )
                     )
                     val msg = "云端与本机已是最新一致"
@@ -393,27 +418,27 @@ class WebDavSyncController(
                 SyncDecision.UPLOAD_INITIAL, SyncDecision.UPLOAD_LOCAL -> {
                     _uiState.update { it.copy(phase = WebDavSyncPhase.Syncing("正在上传到云端…")) }
                     val plainJson = JsonBackup.encodeDto(localDto)
-                    val (dataFileName, dataBytes, contentType) = if (config.encryptEnabled) {
-                        Triple(
-                            ENCRYPTED_DATA_FILE_NAME,
-                            SyncCrypto.encryptJson(plainJson, config.encryptPassphrase),
-                            "application/json; charset=utf-8"
-                        )
+                    val nextRevision = maxOf(syncState.lastSyncedRevision, remoteMeta?.revision ?: 0L) + 1L
+                    val newDataFileName = buildVersionedDataFileName(nextRevision, config.encryptEnabled)
+                    val (dataBytes, contentType) = if (config.encryptEnabled) {
+                        SyncCrypto.encryptJson(plainJson, config.encryptPassphrase) to "application/json; charset=utf-8"
                     } else {
-                        Triple(
-                            PLAIN_DATA_FILE_NAME,
-                            SyncCrypto.gzipCompress(plainJson),
-                            "application/gzip"
-                        )
+                        SyncCrypto.gzipCompress(plainJson) to "application/gzip"
                     }
 
-                    // 先写数据文件，再写 sync_meta.json，保证原子发布语义
-                    transport.putFile(config, dataFileName, dataBytes, contentType).getOrThrow()
+                    // 1) 写入不可变版本化数据文件，绝不原地覆盖上一份有效云备份
+                    transport.putFile(config, newDataFileName, dataBytes, contentType).getOrThrow()
                     val migrateEncryption = config.encryptEnabled && (remoteMeta?.encrypted != true || syncState.remoteEncrypted != true)
-                    if (migrateEncryption) verifyEncryptedBackup(config, localHash)
+                    if (migrateEncryption) {
+                        try {
+                            verifyEncryptedBackup(config, newDataFileName, localHash)
+                        } catch (e: Exception) {
+                            runCatching { transport.deleteFile(config, newDataFileName) }
+                            throw e
+                        }
+                    }
 
                     val now = System.currentTimeMillis()
-                    val nextRevision = maxOf(syncState.lastSyncedRevision, remoteMeta?.revision ?: 0L) + 1L
                     val newMeta = RemoteSyncMeta(
                         schemaVersion = 1,
                         revision = nextRevision,
@@ -423,10 +448,44 @@ class WebDavSyncController(
                         encrypted = config.encryptEnabled,
                         recordCount = localDto.records.size,
                         ledgerCount = localDto.ledgers.size,
-                        appVersion = BuildConfig.VERSION_NAME
+                        appVersion = BuildConfig.VERSION_NAME,
+                        dataFileName = newDataFileName
                     )
-                    val metaPayload = metaJson.encodeToString(newMeta).toByteArray(Charsets.UTF_8)
-                    transport.putFile(config, META_FILE_NAME, metaPayload, "application/json; charset=utf-8").getOrThrow()
+
+                    // 2) 条件发布 sync_meta.json（支持 If-Match 的服务端走 CAS，其他服务端发布前重拉 + 写后回读核对）
+                    val publishOutcome = try {
+                        publishMetaSafely(
+                            config = config,
+                            expectedRemoteMeta = remoteMeta,
+                            expectedEtag = remoteMetaEtag,
+                            newMeta = newMeta,
+                            forceOverwrite = forceDirection == ForceSyncDirection.UPLOAD
+                        )
+                    } catch (e: Exception) {
+                        runCatching { transport.deleteFile(config, newDataFileName) }
+                        throw e
+                    }
+                    if (publishOutcome is PublishMetaOutcome.Conflict) {
+                        runCatching { transport.deleteFile(config, newDataFileName) }
+                        val conflictInfo = SyncConflictInfo(
+                            localRecordCount = localDto.records.size,
+                            localLedgerCount = localDto.ledgers.size,
+                            localHasChanges = true,
+                            remoteMeta = publishOutcome.latestRemoteMeta
+                        )
+                        return showConflict(conflictInfo)
+                    }
+
+                    val previousDataFileName = remoteMeta?.resolvedDataFileName()
+                    val plainToClean = if (migrateEncryption) {
+                        when {
+                            remoteMeta != null && !remoteMeta.encrypted -> previousDataFileName
+                            !syncState.pendingPlainCleanupFile.isNullOrBlank() -> syncState.pendingPlainCleanupFile
+                            else -> PLAIN_DATA_FILE_NAME
+                        }
+                    } else {
+                        null
+                    }
 
                     // 先落盘新版本游标：即便紧随其后的旧明文清理因网络抖动失败，用户继续记账也不会误判为双端冲突
                     val publishedState = WebDavSyncState(
@@ -434,14 +493,25 @@ class WebDavSyncController(
                         remoteEncrypted = if (migrateEncryption) false else config.encryptEnabled,
                         lastSyncedAt = now,
                         lastSyncedHash = localHash,
-                        lastError = null
+                        lastError = null,
+                        pendingPlainCleanupFile = plainToClean
                     )
                     userPreferences.saveWebDavSyncState(publishedState)
                     userPreferences.setLastBackupTime(now)
 
                     if (migrateEncryption) {
-                        transport.deleteFile(config, PLAIN_DATA_FILE_NAME).getOrThrow()
-                        userPreferences.saveWebDavSyncState(publishedState.copy(remoteEncrypted = true))
+                        if (plainToClean != null && plainToClean != newDataFileName) {
+                            transport.deleteFile(config, plainToClean).getOrThrow()
+                        }
+                        if (previousDataFileName != null && previousDataFileName != newDataFileName && previousDataFileName != plainToClean) {
+                            runCatching { transport.deleteFile(config, previousDataFileName) }
+                        }
+                        userPreferences.saveWebDavSyncState(
+                            publishedState.copy(remoteEncrypted = true, pendingPlainCleanupFile = null)
+                        )
+                    } else if (previousDataFileName != null && previousDataFileName != newDataFileName) {
+                        // 新版 sync_meta.json 已发布成功，尽力清理旧版本数据文件；清理失败不影响已成功的同步
+                        runCatching { transport.deleteFile(config, previousDataFileName) }
                     }
 
                     val msg = "已同步至云端 (#$nextRevision)"
@@ -453,7 +523,7 @@ class WebDavSyncController(
                 SyncDecision.DOWNLOAD_REMOTE -> {
                     val targetMeta = requireNotNull(remoteMeta)
                     _uiState.update { it.copy(phase = WebDavSyncPhase.Syncing("正在拉取云端数据…")) }
-                    val fileName = if (targetMeta.encrypted) ENCRYPTED_DATA_FILE_NAME else PLAIN_DATA_FILE_NAME
+                    val fileName = targetMeta.resolvedDataFileName()
                     val rawBytes = transport.getFile(config, fileName).getOrThrow()
                         ?: throw IllegalStateException("云端缺少数据文件 $fileName")
 
@@ -467,21 +537,64 @@ class WebDavSyncController(
                     check(SyncCrypto.canonicalBackupHash(JsonBackup.parseBackup(restoredJson)) == targetMeta.contentSha256) {
                         "云端数据与版本摘要不一致，请重新同步"
                     }
-                    BackupRestore.fromJson(appContext, database, restoredJson, userPreferences).getOrThrow()
-
-                    val afterDto = BackupRestore.withExclusiveAccess {
-                        JsonBackup.createBackupDto(database, userPreferences)
+                    val restored = BackupRestore.fromJson(appContext, database, restoredJson, userPreferences, localHash)
+                    val changed = restored.exceptionOrNull() as? LocalBackupChanged
+                    if (changed != null) {
+                        return showConflict(SyncConflictInfo(changed.current.records.size, changed.current.ledgers.size, true, targetMeta))
                     }
-                    val afterHash = SyncCrypto.canonicalBackupHash(afterDto)
+                    val afterHash = checkNotNull(restored.getOrThrow().restoredHash)
                     val now = System.currentTimeMillis()
 
                     val publishedMeta = if (config.encryptEnabled && !targetMeta.encrypted) {
+                        // 本地已恢复为 targetMeta：先落盘已恢复版本游标，防止紧随其后的加密迁移因网络中断而遗留旧游标导致下次误报冲突
+                        userPreferences.saveWebDavSyncState(
+                            WebDavSyncState(
+                                lastSyncedRevision = targetMeta.revision,
+                                remoteEncrypted = false,
+                                lastSyncedAt = now,
+                                lastSyncedHash = afterHash,
+                                lastError = null
+                            )
+                        )
+                        val nextRev = targetMeta.revision + 1
+                        val newEncFileName = buildVersionedDataFileName(nextRev, encrypted = true)
                         val encrypted = SyncCrypto.encryptJson(restoredJson, config.encryptPassphrase)
-                        transport.putFile(config, ENCRYPTED_DATA_FILE_NAME, encrypted, "application/json").getOrThrow()
-                        verifyEncryptedBackup(config, targetMeta.contentSha256)
-                        val migrated = targetMeta.copy(encrypted = true, revision = targetMeta.revision + 1, updatedAt = now)
-                        val metadata = metaJson.encodeToString(migrated).toByteArray(Charsets.UTF_8)
-                        transport.putFile(config, META_FILE_NAME, metadata, "application/json").getOrThrow()
+                        transport.putFile(config, newEncFileName, encrypted, "application/json; charset=utf-8").getOrThrow()
+                        try {
+                            verifyEncryptedBackup(config, newEncFileName, targetMeta.contentSha256)
+                        } catch (e: Exception) {
+                            runCatching { transport.deleteFile(config, newEncFileName) }
+                            throw e
+                        }
+                        val migrated = targetMeta.copy(
+                            encrypted = true,
+                            revision = nextRev,
+                            updatedAt = now,
+                            dataFileName = newEncFileName
+                        )
+                        val publishOutcome = try {
+                            publishMetaSafely(
+                                config = config,
+                                expectedRemoteMeta = targetMeta,
+                                expectedEtag = remoteMetaEtag,
+                                newMeta = migrated,
+                                forceOverwrite = false
+                            )
+                        } catch (e: Exception) {
+                            runCatching { transport.deleteFile(config, newEncFileName) }
+                            throw e
+                        }
+                        if (publishOutcome is PublishMetaOutcome.Conflict) {
+                            runCatching { transport.deleteFile(config, newEncFileName) }
+                            return showConflict(
+                                SyncConflictInfo(
+                                    localRecordCount = targetMeta.recordCount,
+                                    localLedgerCount = targetMeta.ledgerCount,
+                                    localHasChanges = false,
+                                    remoteMeta = publishOutcome.latestRemoteMeta
+                                )
+                            )
+                        }
                         // 先落盘新版本游标，防止清理明文失败后引发假冲突
                         userPreferences.saveWebDavSyncState(
                             WebDavSyncState(
@@ -489,23 +602,28 @@ class WebDavSyncController(
                                 remoteEncrypted = false,
                                 lastSyncedAt = now,
                                 lastSyncedHash = afterHash,
-                                lastError = null
+                                lastError = null,
+                                pendingPlainCleanupFile = fileName
                             )
                         )
-                        transport.deleteFile(config, PLAIN_DATA_FILE_NAME).getOrThrow()
+                        transport.deleteFile(config, fileName).getOrThrow()
                         migrated
                     } else {
                         if (targetMeta.encrypted && config.encryptEnabled && syncState.remoteEncrypted != true) {
+                            val cleanupFile = syncState.pendingPlainCleanupFile ?: PLAIN_DATA_FILE_NAME
                             userPreferences.saveWebDavSyncState(
                                 WebDavSyncState(
                                     lastSyncedRevision = targetMeta.revision,
                                     remoteEncrypted = false,
                                     lastSyncedAt = now,
                                     lastSyncedHash = afterHash,
-                                    lastError = null
+                                    lastError = null,
+                                    pendingPlainCleanupFile = cleanupFile
                                 )
                             )
-                            transport.deleteFile(config, PLAIN_DATA_FILE_NAME).getOrThrow()
+                            if (cleanupFile != fileName) {
+                                transport.deleteFile(config, cleanupFile).getOrThrow()
+                            }
                         }
                         targetMeta
                     }
@@ -515,7 +633,8 @@ class WebDavSyncController(
                             remoteEncrypted = publishedMeta.encrypted,
                             lastSyncedAt = now,
                             lastSyncedHash = afterHash,
-                            lastError = null
+                            lastError = null,
+                            pendingPlainCleanupFile = null
                         )
                     )
                     val msg = "已从云端拉取最新数据 (#${publishedMeta.revision})"
@@ -531,13 +650,7 @@ class WebDavSyncController(
                         localHasChanges = syncState.lastSyncedHash.isBlank() || localHash != syncState.lastSyncedHash,
                         remoteMeta = requireNotNull(remoteMeta)
                     )
-                    _uiState.update {
-                        it.copy(
-                            phase = WebDavSyncPhase.Conflict(conflictInfo),
-                            showConflictDialog = true
-                        )
-                    }
-                    Result.success("检测到双端数据差异，请确认保留版本")
+                    showConflict(conflictInfo)
                 }
             }
         } catch (e: CancellationException) {
@@ -552,8 +665,80 @@ class WebDavSyncController(
         }
     }
 
-    private suspend fun verifyEncryptedBackup(config: WebDavConfig, expectedHash: String) {
-        val bytes = transport.getFile(config, ENCRYPTED_DATA_FILE_NAME).getOrThrow()
+    private fun showConflict(info: SyncConflictInfo): Result<String> {
+        _uiState.update { it.copy(phase = WebDavSyncPhase.Conflict(info), showConflictDialog = true) }
+        return Result.success("检测到双端数据差异，请确认保留版本")
+    }
+
+    private suspend fun readRemoteMeta(config: WebDavConfig): Pair<RemoteSyncMeta, String?>? {
+        val payload = transport.getFileWithVersion(config, META_FILE_NAME).getOrThrow() ?: return null
+        val meta = metaJson.decodeFromString<RemoteSyncMeta>(payload.bytes.toString(Charsets.UTF_8))
+        return meta to payload.etag
+    }
+
+    private fun isSameRemoteMetaVersion(a: RemoteSyncMeta, b: RemoteSyncMeta): Boolean {
+        return a.revision == b.revision &&
+            a.contentSha256 == b.contentSha256 &&
+            a.encrypted == b.encrypted &&
+            a.resolvedDataFileName() == b.resolvedDataFileName()
+    }
+
+    private suspend fun publishMetaSafely(
+        config: WebDavConfig,
+        expectedRemoteMeta: RemoteSyncMeta?,
+        expectedEtag: String?,
+        newMeta: RemoteSyncMeta,
+        forceOverwrite: Boolean
+    ): PublishMetaOutcome {
+        var effectiveEtag = expectedEtag
+        if (!forceOverwrite) {
+            val latest = readRemoteMeta(config)
+            val latestMeta = latest?.first
+            val changed = if (expectedRemoteMeta == null) {
+                latestMeta != null
+            } else {
+                latestMeta == null || !isSameRemoteMetaVersion(expectedRemoteMeta, latestMeta)
+            }
+            if (changed) {
+                if (latestMeta != null) return PublishMetaOutcome.Conflict(latestMeta)
+                throw IllegalStateException("云端同步元数据已被外部移除，请重新同步")
+            }
+            effectiveEtag = latest?.second ?: expectedEtag
+        }
+
+        val metaPayload = metaJson.encodeToString(newMeta).toByteArray(Charsets.UTF_8)
+        if (forceOverwrite) {
+            transport.putFile(config, META_FILE_NAME, metaPayload, "application/json; charset=utf-8").getOrThrow()
+            return PublishMetaOutcome.Published
+        }
+
+        val putResult = transport.putFileConditional(
+            config = config,
+            fileName = META_FILE_NAME,
+            content = metaPayload,
+            contentType = "application/json; charset=utf-8",
+            expectedEtag = effectiveEtag,
+            createOnly = expectedRemoteMeta == null
+        )
+        if (putResult.isFailure) {
+            val err = putResult.exceptionOrNull()!!
+            if (err is RemotePreconditionFailedException) {
+                val currentMeta = readRemoteMeta(config)?.first
+                if (currentMeta != null) return PublishMetaOutcome.Conflict(currentMeta)
+            }
+            throw err
+        }
+
+        // 写后回读核对：即使服务端忽略 If-Match / If-None-Match，也能发现并发后写覆盖并转入冲突保护
+        val readBack = readRemoteMeta(config)?.first
+        if (readBack != null && !isSameRemoteMetaVersion(newMeta, readBack)) {
+            return PublishMetaOutcome.Conflict(readBack)
+        }
+        return PublishMetaOutcome.Published
+    }
+
+    private suspend fun verifyEncryptedBackup(config: WebDavConfig, fileName: String, expectedHash: String) {
+        val bytes = transport.getFile(config, fileName).getOrThrow()
             ?: error("找不到刚上传的加密备份，已保留原备份")
         val restored = JsonBackup.parseBackup(SyncCrypto.decryptJson(bytes, config.encryptPassphrase))
         check(SyncCrypto.canonicalBackupHash(restored) == expectedHash) { "加密备份校验失败，已保留原备份" }

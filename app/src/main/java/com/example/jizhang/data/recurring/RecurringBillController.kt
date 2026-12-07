@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -42,7 +43,9 @@ class RecurringBillController(
 
     private val mutex = Mutex()
 
-    val bills: Flow<List<RecurringBill>> = userPreferences.recurringBills
+    val bills: Flow<List<RecurringBill>> = combine(userPreferences.recurringBills, recordRepo.postedTotals) { saved, totals ->
+        saved.map { it.withPostedTotals(totals[it.id]) }
+    }
 
     fun monthlyPaid(today: LocalDate): Flow<Long> {
         val (from, to) = DateRange.getMonthRange(YearMonth.from(today))
@@ -110,7 +113,8 @@ class RecurringBillController(
                     val targetLedgerId = resolveLedgerId(bill.ledgerId, activeLedgers)
                     val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories)
                     val targetAccountId = if (accountModeEnabled) resolveAccountId(bill.accountId, activeAccounts) else null
-                    if (targetLedgerId == null || targetCategoryId == null) {
+                    if (targetLedgerId == null || targetCategoryId == null ||
+                        (accountModeEnabled && targetAccountId == null)) {
                         bill
                     } else {
                         var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
@@ -133,7 +137,7 @@ class RecurringBillController(
                                 note = note,
                                 automatic = true,
                                 accountId = targetAccountId
-                            )
+                            ) ?: break
                             val posted = res.record
                             val notYetCounted = res.inserted ||
                                 bill.lastTriggeredEpochDay == null ||
@@ -207,6 +211,8 @@ class RecurringBillController(
             val targetCategoryId = resolveCategoryId(bill.categoryId, bill.type, allCategories) ?: return@withExclusiveAccess false
             val targetAccountId = if (accountModeEnabled) resolveAccountId(bill.accountId, activeAccounts) else null
 
+            if (accountModeEnabled && targetAccountId == null) return@withExclusiveAccess false
+
             val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
             val recordDate = if (dueDate.isAfter(today)) today else dueDate
             val occurredAt = computeOccurredAtMillis(recordDate, today)
@@ -221,7 +227,7 @@ class RecurringBillController(
                 note = buildRecordNote(bill, isAuto = false),
                 automatic = false,
                 accountId = targetAccountId
-            )
+            ) ?: return@withExclusiveAccess false
             val posted = res.record
             val notYetCounted = res.inserted ||
                 bill.lastTriggeredEpochDay == null ||
@@ -292,13 +298,14 @@ class RecurringBillController(
                             nextDueEpochDay = if (keepSchedule) current.nextDueEpochDay else bill.nextDueEpochDay,
                             anchorDayOfMonth = if (keepSchedule) current.anchorDayOfMonth else bill.anchorDayOfMonth,
                             recordedCount = current.recordedCount,
+                            unlinkedHistory = current.unlinkedHistory,
                             recordedTotalCents = current.recordedTotalCents,
                             lastTriggeredEpochDay = current.lastTriggeredEpochDay
                         )
                     }
                 }
             } else {
-                currentBills + bill
+                currentBills + bill.copy(unlinkedHistory = PaymentTotals(bill.recordedCount, bill.recordedTotalCents))
             }
             userPreferences.saveRecurringBills(updated)
         }
@@ -350,7 +357,6 @@ class RecurringBillController(
 
     private fun resolveLedgerId(preferredId: Long, activeLedgers: List<LedgerEntity>): Long? {
         return activeLedgers.find { it.id == preferredId }?.id
-            ?: activeLedgers.firstOrNull()?.id
     }
 
     private fun resolveAccountId(preferredId: Long?, activeAccounts: List<AccountEntity>): Long? {
@@ -363,10 +369,7 @@ class RecurringBillController(
         type: Int,
         allCategories: List<CategoryEntity>
     ): Long? {
-        val preferred = allCategories.find { it.id == preferredId && !it.hidden && it.type == type }
-        if (preferred != null) return preferred.id
-        return allCategories.firstOrNull { !it.hidden && it.type == type && it.parentId != null }?.id
-            ?: allCategories.firstOrNull { !it.hidden && it.type == type }?.id
+        return allCategories.find { it.id == preferredId && !it.hidden && it.type == type }?.id
     }
 
     private fun computeOccurredAtMillis(date: LocalDate, today: LocalDate): Long {

@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -241,7 +245,8 @@ fun CategoryStructureCard(
     onSelectCategory: (Long?) -> Unit,
     onDrillDownCategory: (Long) -> Unit
 ) {
-    var viewMode by remember { mutableIntStateOf(0) } // 0 = 环盘, 1 = 面积块 (Treemap)
+    var viewMode by rememberSaveable { mutableIntStateOf(0) }
+    val layoutSeed = rememberSaveable { Random.nextInt() }
     val haptic = LocalHapticFeedback.current
     val isReducedMotion = LocalReducedMotion.current
     val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId }
@@ -268,7 +273,10 @@ fun CategoryStructureCard(
                 if (ranks.isNotEmpty() && totalCents > 0L) {
                     CategoryViewIconToggle(
                         selectedIndex = viewMode,
-                        onSelect = { viewMode = it }
+                        onSelect = {
+                            if (it == 0 && selectedHighlightCatId == JELLY_OTHER_KEY) onSelectCategory(null)
+                            viewMode = it
+                        }
                     )
                 }
             }
@@ -288,6 +296,7 @@ fun CategoryStructureCard(
                         ) {
                             // 径向弹射环盘（切换任意分类均重新触发弹簧外弹）
                             val popAnim = remember { Animatable(0f) }
+                            val ringProgress by rememberUpdatedState(animationProgress.coerceIn(0f, 1f))
                             LaunchedEffect(selectedHighlightCatId, isReducedMotion) {
                                 if (selectedHighlightCatId == null) {
                                     popAnim.animateTo(
@@ -340,11 +349,8 @@ fun CategoryStructureCard(
                                                 if (radius in inner..outer) {
                                                     var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
                                                     if (angle < 0f) angle += 360f
-                                                    var acc = 0f
-                                                    val tapped = ranks.firstOrNull { item ->
-                                                        acc += (item.totalCents.toFloat() / totalCents) * 360f
-                                                        angle <= acc
-                                                    }
+                                                    if (angle >= 360f) angle -= 360f
+                                                    val tapped = ringCategoryAt(ranks, totalCents, ringProgress, angle)
                                                     if (tapped != null) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         onSelectCategory(if (selectedHighlightCatId == tapped.categoryId) null else tapped.categoryId)
@@ -372,7 +378,7 @@ fun CategoryStructureCard(
 
                                     var startAngle = -90f
                                     for (item in ranks) {
-                                        val sweep = (item.totalCents.toFloat() / totalCents) * 360f * animationProgress
+                                        val sweep = ringSweep(item, totalCents, ringProgress)
                                         val isHighlighted = selectedHighlightCatId == item.categoryId
                                         val isDimmed = selectedHighlightCatId != null && !isHighlighted
                                         val arcColor = Color(item.colorArgb).copy(alpha = if (isDimmed) 0.24f else 1f)
@@ -544,6 +550,7 @@ fun CategoryStructureCard(
                     } else {
                         // 可爱果冻罐（容器内不同颜色 Q 弹果冻按分类面积占比盛满）
                         CategoryJellyJarView(
+                            layoutSeed = layoutSeed,
                             ranks = ranks,
                             totalCents = totalCents,
                             animationProgress = animationProgress,
@@ -903,9 +910,19 @@ private fun pointInPolygon(pt: Offset, polygon: List<Offset>): Boolean {
     return inside
 }
 
+// UI-only key for the overflow bucket; never used to navigate to a category.
+private const val JELLY_OTHER_KEY = Long.MIN_VALUE
+
+private class JellyFrameCache {
+    var baseSize = Size.Zero
+    var blocks: List<JellyBlockLayout> = emptyList()
+    var warp: JellyWarpParams? = null
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryJellyJarView(
+    layoutSeed: Int,
     ranks: List<CategorySumRow>,
     totalCents: Long,
     animationProgress: Float,
@@ -954,8 +971,9 @@ private fun CategoryJellyJarView(
     }
 
     val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId }
-    // 每次进入视图时生成一次随机种子，进入后锁定位置不再变化
-    val layoutSeed = remember { Random.nextInt() }
+    val selectedBucket = selectedHighlightCatId?.let { id ->
+        if (jellyInputs.any { it.categoryId == id }) id else JELLY_OTHER_KEY
+    }
     var lastTapOffset by remember { mutableStateOf<Offset?>(null) }
 
     // 慢速流动凝胶呼吸相位（仅在 Canvas 绘制阶段读取 .value，零重组；所有谐波为整数倍确保首尾完全无缝衔接）
@@ -1018,8 +1036,7 @@ private fun CategoryJellyJarView(
     val primaryColor = MaterialTheme.colorScheme.primary
 
     // 记住最近一次布局用于点击命中检测
-    var cachedBlocks by remember(jellyInputs, layoutSeed) { mutableStateOf<List<JellyBlockLayout>>(emptyList()) }
-    var cachedWarpParams by remember(jellyInputs, layoutSeed) { mutableStateOf<JellyWarpParams?>(null) }
+    val cache = remember(jellyInputs, layoutSeed) { JellyFrameCache() }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1142,16 +1159,16 @@ private fun CategoryJellyJarView(
                     .semantics {
                         contentDescription = buildString {
                             append("果冻罐占比图。")
-                            ranks.take(8).forEach { item ->
-                                val pct = (item.totalCents.toDouble() / totalCents.coerceAtLeast(1L)) * 100.0
+                            jellyInputs.forEach { item ->
+                                val pct = item.truePercent
                                 append("${item.categoryName} ${String.format(Locale.getDefault(), "%.1f", pct)}%。")
                             }
                         }
                     }
                     .pointerInput(jellyInputs, layoutSeed, selectedHighlightCatId) {
                         detectTapGestures { offset ->
-                            val params = cachedWarpParams
-                            val blocks = cachedBlocks
+                            val params = cache.warp
+                            val blocks = cache.blocks
                             if (params == null || blocks.isEmpty()) return@detectTapGestures
                             val insetPx = 1.6.dp.toPx()
                             var hitBlock = blocks.firstOrNull { b ->
@@ -1176,7 +1193,7 @@ private fun CategoryJellyJarView(
                                 lastTapOffset = offset
                                 val catId = hitBlock.item.categoryId
                                 if (catId == null) {
-                                    onSelectCategory(null)
+                                    onSelectCategory(if (selectedBucket == JELLY_OTHER_KEY) null else JELLY_OTHER_KEY)
                                 } else if (selectedHighlightCatId == catId) {
                                     onDrillDownCategory(catId)
                                 } else {
@@ -1267,18 +1284,12 @@ private fun CategoryJellyJarView(
                 val cavityW = (size.width - 4.dp.toPx() - wallPx * 2f).coerceAtLeast(10f)
                 val cavityH = (bodyH - headroomPx - wallPx - 2.dp.toPx()).coerceAtLeast(10f)
 
-                val blocks = if (
-                    cachedBlocks.isNotEmpty() &&
-                    cachedWarpParams != null &&
-                    abs(cachedWarpParams!!.cavityW - cavityW) < 1f &&
-                    abs(cachedWarpParams!!.cavityH - cavityH) < 1f
-                ) {
-                    cachedBlocks
-                } else {
-                    computeRandomizedJellyLayout(jellyInputs, cavityW, cavityH, seed = layoutSeed).also {
-                        cachedBlocks = it
-                    }
+                val baseSize = Size(cavityW, cavityH)
+                if (cache.baseSize != baseSize) {
+                    cache.blocks = computeRandomizedJellyLayout(jellyInputs, cavityW, cavityH, seed = layoutSeed)
+                    cache.baseSize = baseSize
                 }
+                val blocks = cache.blocks
 
                 // 重力坠落挤压变形系数（入场/摇罐时果冻整体压扁弹起）
                 val dropSquish = dropSquishAnim.value
@@ -1298,14 +1309,14 @@ private fun CategoryJellyJarView(
                     pressCenter = lastTapOffset,
                     pressStrength = pressStrength
                 )
-                cachedWarpParams = warpParams
+                cache.warp = warpParams
 
                 // 在玻璃内腔裁剪下绘制所有互相挤压、垂坠、带流动感的无字彩色果冻
                 clipPath(innerJarPath) {
                     val insetPx = 1.6.dp.toPx()
                     blocks.forEach { block ->
                         val catId = block.item.categoryId
-                        val isSelected = catId != null && selectedHighlightCatId == catId
+                        val isSelected = selectedBucket == (catId ?: JELLY_OTHER_KEY)
                         val isDimmed = selectedHighlightCatId != null && !isSelected
                         val baseColor = Color(block.item.colorArgb)
                         val alphaMult = if (isDimmed) 0.42f else 1f
@@ -1638,10 +1649,11 @@ private fun CategoryJellyJarView(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ranks.take(8).forEach { item ->
-                val isSel = selectedHighlightCatId == item.categoryId
-                val isDim = selectedHighlightCatId != null && !isSel
-                val pct = (item.totalCents.toDouble() / totalCents) * 100.0
+            jellyInputs.forEach { item ->
+                val bucket = item.categoryId ?: JELLY_OTHER_KEY
+                val isSel = selectedBucket == bucket
+                val isDim = selectedBucket != null && !isSel
+                val pct = item.truePercent
                 Row(
                     modifier = Modifier
                         .alpha(if (isDim) 0.42f else 1f)
@@ -1651,7 +1663,7 @@ private fun CategoryJellyJarView(
                             else Color.Transparent
                         )
                         .appleClickable(role = Role.RadioButton, pressedScale = 0.95f) {
-                            onSelectCategory(if (isSel) null else item.categoryId)
+                            onSelectCategory(if (isSel) null else bucket)
                         }
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1680,6 +1692,8 @@ private fun CategoryJellyJarView(
 // =========================================================================
 @Composable
 fun InteractiveMonthlyTrendCard(
+    includeZeroExpenseMonths: Boolean,
+    onIncludeZeroExpenseMonthsChange: (Boolean) -> Unit,
     trendMonths: List<MonthSumRow>,
     selectedYearMonth: YearMonth,
     animationProgress: Float
@@ -1785,10 +1799,9 @@ fun InteractiveMonthlyTrendCard(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                val nonZeroExpMonths = trendMonths.filter { it.expenseCents > 0L }
-                val avgExpCents = if (nonZeroExpMonths.isNotEmpty()) {
-                    nonZeroExpMonths.sumOf { it.expenseCents } / nonZeroExpMonths.size
-                } else 0L
+                val avgExpCents = remember(trendMonths, includeZeroExpenseMonths) {
+                    monthlyExpenseAverage(trendMonths, includeZeroExpenseMonths)
+                }
                 val maxVal = trendMonths.maxOfOrNull { max(it.expenseCents, it.incomeCents) }?.coerceAtLeast(1L) ?: 1L
                 val maxAbsBal = trendMonths.maxOfOrNull { kotlin.math.abs(it.incomeCents - it.expenseCents) }?.coerceAtLeast(1L) ?: 1L
                 val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -1991,32 +2004,46 @@ fun InteractiveMonthlyTrendCard(
                     }
                 }
 
-                if (mode == 0 && avgExpCents > 0L) {
+                if (mode == 0) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Canvas(
-                            modifier = Modifier
-                                .width(14.dp)
-                                .height(2.dp)
+                        Row(
+                            modifier = Modifier.weight(1f).toggleable(
+                                value = includeZeroExpenseMonths,
+                                role = Role.Checkbox,
+                                onValueChange = onIncludeZeroExpenseMonthsChange
+                            ).padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            drawLine(
-                                color = teaColors.warning,
-                                start = Offset(0f, size.height / 2f),
-                                end = Offset(size.width, size.height / 2f),
-                                strokeWidth = 1.5.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx()))
+                            Checkbox(checked = includeZeroExpenseMonths, onCheckedChange = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("计入零支出月", style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (avgExpCents > 0L) {
+                            Canvas(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                            ) {
+                                drawLine(
+                                    color = teaColors.warning,
+                                    start = Offset(0f, size.height / 2f),
+                                    end = Offset(size.width, size.height / 2f),
+                                    strokeWidth = 1.5.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.5.dp.toPx()))
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "月均 ¥${Money.formatCents(avgExpCents)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = teaColors.warning
                             )
                         }
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "月均 ¥${Money.formatCents(avgExpCents)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = teaColors.warning
-                        )
                     }
                 }
             } else {
@@ -2182,7 +2209,7 @@ fun InteractiveWeeklyTrendCard(
 // =========================================================================
 // 4. 茶流 · 交互式资金流向图（Tea-Silk Sankey Flow）
 // =========================================================================
-private data class SankeyNode(
+internal data class SankeyNode(
     val id: String,
     val label: String,
     val amountCents: Long,
@@ -2191,13 +2218,48 @@ private data class SankeyNode(
     val isSaving: Boolean = false
 )
 
-private data class SankeySegmentLayout(
+internal data class SankeySegmentLayout(
     val node: SankeyNode,
     val ly0: Float,
     val ly1: Float,
     val ry0: Float,
     val ry1: Float
 )
+
+internal class RibbonSpan(val start: Float, val end: Float) {
+    val control1 = start + (end - start) * 0.46f
+    val control2 = start + (end - start) * 0.54f
+
+    fun hit(x: Float, y: Float, segments: List<SankeySegmentLayout>, tolerance: Float): SankeyNode? {
+        // Extend the endpoints across the adjacent bars. Inside the ribbon invert its cubic x(t).
+        var low = 0f
+        var high = 1f
+        repeat(16) {
+            val t = (low + high) * 0.5f
+            val u = 1f - t
+            val curveX = u*u*u*start + 3f*u*t*(u*control1 + t*control2) + t*t*t*end
+            if (curveX < x) low = t else high = t
+        }
+        val t = when { x <= start -> 0f; x >= end -> 1f; else -> (low + high) * 0.5f }
+        val blend = t * t * (3f - 2f * t)
+        var nearest: SankeyNode? = null
+        var best = Float.POSITIVE_INFINITY
+        for (seg in segments) {
+            val top = seg.ly0 + (seg.ry0 - seg.ly0) * blend
+            val bottom = seg.ly1 + (seg.ry1 - seg.ly1) * blend
+            val distance = maxOf(top - y, y - bottom)
+            if (distance <= 0f) return seg.node
+            if (distance <= tolerance && distance < best) {
+                best = distance
+                nearest = seg.node
+            }
+        }
+        return nearest
+    }
+}
+
+private fun ribbonSpan(width: Float, leftBar: Float, rightBar: Float, inset: Float) =
+    RibbonSpan(leftBar + inset, (width - rightBar - inset).coerceAtLeast(leftBar + inset + 1f))
 
 private data class SankeyCanvasLayout(
     val leftStartY: Float,
@@ -2402,16 +2464,8 @@ fun TeaSankeyFlowCard(
                                 gapPx = gapPx,
                                 minSegH = minSegH
                             )
-                            val x0 = leftBarW
-                            val x1 = (size.width.toFloat() - rightBarW).coerceAtLeast(x0 + 1f)
-                            val t = ((offset.x - x0) / (x1 - x0)).coerceIn(0f, 1f)
-                            val smooth = t * t * (3f - 2f * t)
-                            val tolerance = gapPx * 0.45f
-                            val hit = layout.segments.firstOrNull { seg ->
-                                val yTop = seg.ly0 + (seg.ry0 - seg.ly0) * smooth
-                                val yBot = seg.ly1 + (seg.ry1 - seg.ly1) * smooth
-                                offset.y in (yTop - tolerance)..(yBot + tolerance)
-                            }?.node
+                            val span = ribbonSpan(size.width.toFloat(), leftBarW, rightBarW, 2.dp.toPx())
+                            val hit = span.hit(offset.x, offset.y, layout.segments, gapPx * 0.45f)
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedNodeId = if (hit == null || selectedNodeId == hit.id) null else hit.id
                         }
@@ -2429,11 +2483,11 @@ fun TeaSankeyFlowCard(
                     minSegH = minSegH
                 )
 
-                val x0 = leftBarW + 2.dp.toPx()
-                val x1 = size.width - rightBarW - 2.dp.toPx()
-                val span = (x1 - x0).coerceAtLeast(1f)
-                val cx1 = x0 + span * 0.46f
-                val cx2 = x0 + span * 0.54f
+                val span = ribbonSpan(size.width, leftBarW, rightBarW, 2.dp.toPx())
+                val x0 = span.start
+                val x1 = span.end
+                val cx1 = span.control1
+                val cx2 = span.control2
 
                 // 1. 先绘制非选中丝绸流带，再绘制选中流带置于顶层
                 val orderedSegments = layout.segments.sortedBy { if (selectedNodeId == it.node.id) 1 else 0 }

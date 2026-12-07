@@ -5,11 +5,16 @@ import com.example.jizhang.BuildConfig
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.entity.BudgetEntity
+import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.recurring.PostedPayment
+import com.example.jizhang.data.recurring.totalsByBill
+import com.example.jizhang.data.recurring.withPostedTotals
 import com.example.jizhang.data.preset.PresetAccounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -18,7 +23,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.jsonObject
+import java.io.InputStream
 
 object JsonBackup {
     private val json = Json {
@@ -40,6 +47,9 @@ object JsonBackup {
             val categories = database.categoryDao().getAllCategories().first()
             val tags = database.tagDao().getAllTags().first()
             val records = database.recordDao().getAllRecords().first()
+            val posted = records.mapNotNull { record ->
+                record.recurringOccurrence?.takeIf { record.type != RecordType.EXCLUDE }?.let { PostedPayment(it, record.amountCents) }
+            }.totalsByBill()
             val recordTags = database.recordTagDao().getAllRecordTags()
             val budgets = database.budgetDao().getAllBudgets().first()
             val accounts = database.accountDao().getAllAccounts().first()
@@ -57,7 +67,7 @@ object JsonBackup {
                 recordTags = recordTags,
                 budgets = budgets,
                 userProfile = profile,
-                recurringBills = recurring,
+                recurringBills = recurring?.map { it.withPostedTotals(posted[it.id]) },
                 durableItems = durables,
                 accountModeEnabled = accountModeEnabled,
                 accounts = accounts,
@@ -97,12 +107,69 @@ object JsonBackup {
 
     internal suspend fun parseBackup(jsonStr: String): BackupDto = withContext(Dispatchers.Default) {
         val normalized = normalizeBudgetsIfLegacy(json.parseToJsonElement(jsonStr))
+        decodeAndValidate(normalized)
+    }
+
+    internal const val MAX_STREAM_BACKUP_BYTES = 100L * 1024 * 1024
+
+    @OptIn(ExperimentalSerializationApi::class)
+    internal suspend fun parseBackupStream(inputStream: InputStream): BackupDto = withContext(Dispatchers.IO) {
+        val bounded = BoundedInputStream(inputStream, MAX_STREAM_BACKUP_BYTES)
+        val pushback = java.io.PushbackInputStream(bounded, 3)
+        val bom = ByteArray(3)
+        val n = pushback.read(bom)
+        if (n > 0) {
+            val isBom = n == 3 &&
+                (bom[0].toInt() and 0xFF) == 0xEF &&
+                (bom[1].toInt() and 0xFF) == 0xBB &&
+                (bom[2].toInt() and 0xFF) == 0xBF
+            if (!isBom) {
+                pushback.unread(bom, 0, n)
+            }
+        }
+        val element = json.decodeFromStream<JsonElement>(pushback)
+        withContext(Dispatchers.Default) {
+            val normalized = normalizeBudgetsIfLegacy(element)
+            decodeAndValidate(normalized)
+        }
+    }
+
+    private class BoundedInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Long
+    ) : InputStream() {
+        private var readTotal = 0L
+
+        private fun checkLimit(added: Int) {
+            if (added <= 0) return
+            readTotal += added
+            if (readTotal > maxBytes) {
+                throw IllegalArgumentException("备份文件过大（超过 ${maxBytes / (1024 * 1024)} MB 上限）")
+            }
+        }
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b != -1) checkLimit(1)
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = delegate.read(b, off, len)
+            if (n > 0) checkLimit(n)
+            return n
+        }
+
+        override fun close() = delegate.close()
+    }
+
+    private fun decodeAndValidate(normalized: JsonElement): BackupDto {
         val dto = json.decodeFromJsonElement<BackupDto>(normalized)
         require(dto.schemaVersion == 1) {
             "不支持的备份版本: ${dto.schemaVersion}，当前支持版本为 1"
         }
         validateBackupIntegrity(dto)
-        dto
+        return dto
     }
 
     private fun validateBackupIntegrity(dto: BackupDto) {
@@ -131,7 +198,15 @@ object JsonBackup {
         val ledgerIds = dto.ledgers.mapTo(HashSet(dto.ledgers.size)) { it.id }
         val categoryIds = dto.categories.mapTo(HashSet(dto.categories.size)) { it.id }
         val accountIds = accounts.mapTo(HashSet(accounts.size)) { it.id }
+        val recordIds = HashSet<Long>()
+        val occurrences = HashSet<String>()
         for (record in dto.records) {
+            require(recordIds.add(record.id)) { "备份中有重复流水 ID：#${record.id}" }
+            require(record.recurringOccurrence == null || occurrences.add(record.recurringOccurrence)) {
+                "流水 #${record.id} 的周期入账标识重复"
+            }
+            require(record.amountCents > 0L) { "流水 #${record.id} 的金额必须大于零" }
+            require(record.type in RecordType.EXPENSE..RecordType.EXCLUDE) { "流水 #${record.id} 的收支类型无效" }
             require(record.ledgerId in ledgerIds) {
                 "备份文件数据不完整：流水 #${record.id} 引用了不存在的账本 #${record.ledgerId}"
             }

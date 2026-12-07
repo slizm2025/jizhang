@@ -385,7 +385,7 @@ object BehaviorInsightsCalculator {
         }
     }
 
-    private fun normalizeKeyword(raw: String): String {
+    internal fun normalizeKeyword(raw: String): String {
         return raw.trim().replace(Regex("\\s+"), " ")
     }
 }

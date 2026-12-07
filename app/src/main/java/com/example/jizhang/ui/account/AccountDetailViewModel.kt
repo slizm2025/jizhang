@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import java.time.YearMonth
 
 sealed class AccountTimelineItem(
@@ -74,12 +75,12 @@ class AccountDetailViewModel(
     init {
         viewModelScope.launch {
             combine(
-                accountRepo.observeAccountWithBalance(accountId),
                 accountRepo.allAccountsWithBalance,
                 recordRepo.getRecordsByAccount(accountId),
                 accountRepo.getTransfersForAccount(accountId),
                 accountRepo.getAdjustmentsForAccount(accountId)
-            ) { accountWithBalance, allAccounts, records, transfers, adjustments ->
+            ) { allAccounts, records, transfers, adjustments ->
+                val accountWithBalance = allAccounts.find { it.account.id == accountId }
                 val (monthStart, monthEnd) = DateRange.getMonthRange(YearMonth.now(DateRange.zoneId))
                 var monthIn = 0L
                 var monthOut = 0L
@@ -193,7 +194,11 @@ class AccountDetailViewModel(
         }
     }
 
-    fun saveTransfer(
+    fun refreshBalances() {
+        accountRepo.refreshBalances()
+    }
+
+    suspend fun saveTransfer(
         transferId: Long? = null,
         fromAccountId: Long,
         toAccountId: Long,
@@ -201,29 +206,15 @@ class AccountDetailViewModel(
         feeCents: Long,
         occurredAt: Long,
         note: String
-    ) {
-        viewModelScope.launch {
-            runCatching {
-                if (transferId == null) {
-                    accountRepo.createTransfer(fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
-                } else {
-                    accountRepo.updateTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
-                }
-            }.onSuccess {
-                _message.emit(if (transferId == null) "转账成功" else "已更新转账记录")
-            }.onFailure {
-                _message.emit(it.message ?: "转账失败")
-            }
-        }
-    }
+    ) = viewModelScope.async {
+        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+        _message.emit(if (transferId == null) "转账成功" else "已更新转账记录")
+    }.await()
 
-    fun deleteTransfer(transferId: Long) {
-        viewModelScope.launch {
-            runCatching { accountRepo.deleteTransfer(transferId) }
-                .onSuccess { _message.emit("已删除转账记录") }
-                .onFailure { _message.emit(it.message ?: "删除失败") }
-        }
-    }
+    suspend fun deleteTransfer(transferId: Long) = viewModelScope.async {
+        accountRepo.deleteTransfer(transferId)
+        _message.emit("已删除转账记录")
+    }.await()
 
     class Factory(private val accountId: Long) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

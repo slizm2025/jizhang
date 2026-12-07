@@ -46,11 +46,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.AccountWithBalance
@@ -97,7 +102,7 @@ fun AccountListScreen(
     val listState = rememberLazyListState()
     val teaColors = LocalTeaColors.current
 
-    var hideAmounts by remember { mutableStateOf(false) }
+    var hideAmounts by rememberSaveable { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
@@ -106,6 +111,17 @@ fun AccountListScreen(
     var calibratingAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
     var actionAccount by remember { mutableStateOf<AccountWithBalance?>(null) }
     var focusedAccountId by remember { mutableStateOf<Long?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBalances()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.message.collect { msg ->
@@ -653,17 +669,20 @@ private fun AccountRowItem(
                     else MaterialTheme.colorScheme.onSurface
                 )
             }
-            val subText = when {
+            val baseSub = when {
                 !item.account.includeInTotal && !item.account.archived -> "未计入"
                 ratio > 0f -> "${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%"
                 else -> null
             }
+            val futureSub = if (item.hasFutureEntries) "含 ${item.futureEntryCount} 笔未来预记" else null
+            val subText = listOfNotNull(baseSub, futureSub).joinToString(" · ").ifEmpty { null }
             if (subText != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subText,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (item.hasFutureEntries && baseSub == null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

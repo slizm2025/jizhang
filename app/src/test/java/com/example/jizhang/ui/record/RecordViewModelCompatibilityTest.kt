@@ -4,23 +4,30 @@ import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
+import com.example.jizhang.ui.list.HomeTimelineEntry
 import com.example.jizhang.ui.list.ListViewMode
 import com.example.jizhang.ui.list.ListViewModel
 import com.example.jizhang.util.DateRange
+import com.example.jizhang.util.RecordSortOrder
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -28,6 +35,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,6 +58,7 @@ class RecordViewModelCompatibilityTest {
         Dispatchers.setMain(Dispatchers.Unconfined)
         val context = RuntimeEnvironment.getApplication()
         preferences = UserPreferences(context)
+        preferences.setAccountModeEnabled(false)
         preferences.setCurrentLedgerId(3)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         db.ledgerDao().insertAll(listOf(
@@ -72,7 +83,10 @@ class RecordViewModelCompatibilityTest {
     private fun createViewModel(): RecordViewModel {
         val vm = RecordViewModel(
             RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
-            LedgerRepo(db.ledgerDao()), CategoryRepo(db.categoryDao()), preferences
+            LedgerRepo(db.ledgerDao()),
+            CategoryRepo(db.categoryDao()),
+            preferences,
+            AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao())
         )
         store.put("record", vm)
         return vm
@@ -169,5 +183,124 @@ class RecordViewModelCompatibilityTest {
         assertEquals(day, list.selectedCalendarDate.value)
         list.selectYearMonth(YearMonth.from(day).minusMonths(1))
         assertEquals(null, list.selectedCalendarDate.value)
+    }
+
+    @Test fun editingStaleOrDeletedRecordPreservesDraftAndReportsConflict() = runBlocking {
+        val original = RecordEntity(
+            id = 88, ledgerId = 7, categoryId = 20, amountCents = 1500L,
+            type = RecordType.EXPENSE, occurredAt = 1000L, note = "午饭", createdAt = 100, updatedAt = 100
+        )
+        db.recordDao().insert(original)
+        val vm = createViewModel()
+        vm.loadRecordForEdit(88)
+        awaitReady(vm)
+
+        // 后台云同步更新了该笔流水金额
+        db.recordDao().update(original.copy(amountCents = 9900L, updatedAt = 200))
+
+        // 用户只改备注并保存 -> 触发冲突，不退出页面，保留用户输入，且不覆盖云端金额
+        vm.setNote("我新写的备注")
+        val conflictMsg = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
+        vm.saveRecord()
+        assertTrue(withTimeout(5000) { conflictMsg.await() }.contains("修改"))
+        assertFalse(vm.uiState.value.isSaved)
+        assertEquals(RecordEditConflict.ModifiedExternally, vm.uiState.value.editConflict)
+        assertEquals("我新写的备注", vm.uiState.value.note)
+        assertEquals(9900L, db.recordDao().getRecordById(88)!!.amountCents)
+
+        // 删除后保存 -> 触发 Deleted，不按保存成功退出
+        db.recordDao().deleteById(88)
+        val deletedMsg = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
+        vm.saveRecord()
+        assertTrue(withTimeout(5000) { deletedMsg.await() }.contains("删除"))
+        assertFalse(vm.uiState.value.isSaved)
+        assertEquals(RecordEditConflict.Deleted, vm.uiState.value.editConflict)
+        assertEquals("我新写的备注", vm.uiState.value.note)
+    }
+
+    @Test fun editingExcludeRecordConvertedToExpenseRequiresAccountInAccountMode() = runBlocking {
+        preferences.setAccountModeEnabled(true)
+        val acctId = db.accountDao().insert(
+            AccountEntity(name = "微信", icon = "acct:wechat", colorArgb = -1, createdAt = 1)
+        )
+        val excludeRec = RecordEntity(
+            id = 91, ledgerId = 7, categoryId = 20, amountCents = 5000L,
+            type = RecordType.EXCLUDE, occurredAt = 1000L, note = "不计入", accountId = null,
+            createdAt = 100, updatedAt = 100
+        )
+        db.recordDao().insert(excludeRec)
+
+        val vm = createViewModel()
+        vm.loadRecordForEdit(91)
+        val loaded = awaitReady(vm)
+        assertFalse("EXCLUDE record must not inherit legacy unassigned account exemption", loaded.editingLegacyUnassignedAccount)
+        assertNull(loaded.selectedAccountId)
+
+        // 切回支出后自动预选默认活跃账户，且若手动清空账户也无法绕过校验
+        vm.setType(RecordType.EXPENSE)
+        val switched = withTimeout(5000) { vm.uiState.first { !it.isLoading && it.type == RecordType.EXPENSE } }
+        assertEquals(acctId, switched.selectedAccountId)
+
+        vm.setAccountId(null)
+        val errMsg = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
+        vm.saveRecord()
+        assertTrue(withTimeout(5000) { errMsg.await() }.contains("账户"))
+        assertFalse(vm.uiState.value.isSaved)
+
+        vm.setAccountId(acctId)
+        vm.saveRecord()
+        withTimeout(5000) { vm.uiState.first { it.isSaved } }
+        assertEquals(acctId, db.recordDao().getRecordById(91)!!.accountId)
+    }
+
+    @Test fun amountSortingInMixedModeIncludesTransfersAndSetOccurredDateTimeUpdatesTime() = runBlocking {
+        preferences.setAccountModeEnabled(true)
+        preferences.setCurrentLedgerId(null)
+        val accountRepo = AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao())
+        val a1 = accountRepo.createAccount("微信", "acct:wechat", -1)
+        val a2 = accountRepo.createAccount("银行卡", "acct:bank_card", -2)
+
+        val now = System.currentTimeMillis()
+        // 仅一笔转账（无普通流水）时，金额排序下仍必须显示转账而不是空状态
+        accountRepo.createTransfer(a1, a2, amountCents = 500_00L, feeCents = 0L, occurredAt = now, note = "充值")
+
+        val list = ListViewModel(
+            RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
+            LedgerRepo(db.ledgerDao()),
+            StatsRepo(db.recordDao()),
+            preferences,
+            accountRepo
+        )
+        store.put("list_mixed", list)
+        list.selectSortOrder(RecordSortOrder.AMOUNT_DESC)
+
+        val onlyTransferState = withTimeout(5000) {
+            list.uiState.first { it.sortOrder == RecordSortOrder.AMOUNT_DESC && it.sortedTimelineEntries.isNotEmpty() }
+        }
+        assertEquals(1, onlyTransferState.sortedTimelineEntries.size)
+        assertTrue(onlyTransferState.sortedTimelineEntries.single() is HomeTimelineEntry.TransferEntry)
+
+        // 再加入一笔更大金额和一笔更小金额的普通流水，验证金额降序与升序混排正确
+        db.recordDao().insert(RecordEntity(id = 201, ledgerId = 7, categoryId = 20, amountCents = 1000_00L, type = RecordType.EXPENSE, occurredAt = now, accountId = a1, createdAt = now, updatedAt = now))
+        db.recordDao().insert(RecordEntity(id = 202, ledgerId = 7, categoryId = 20, amountCents = 100_00L, type = RecordType.EXPENSE, occurredAt = now, accountId = a1, createdAt = now, updatedAt = now))
+
+        val descState = withTimeout(5000) { list.uiState.first { it.sortedTimelineEntries.size == 3 } }
+        assertEquals(listOf(1000_00L, 500_00L, 100_00L), descState.sortedTimelineEntries.map { it.amountCents })
+
+        list.selectSortOrder(RecordSortOrder.AMOUNT_ASC)
+        val ascState = withTimeout(5000) {
+            list.uiState.first { it.sortOrder == RecordSortOrder.AMOUNT_ASC && it.sortedTimelineEntries.size == 3 }
+        }
+        assertEquals(listOf(100_00L, 500_00L, 1000_00L), ascState.sortedTimelineEntries.map { it.amountCents })
+
+        // 验证 setOccurredDateTime 允许为补记历史消费设置非午间时段
+        val vm = createViewModel()
+        awaitReady(vm)
+        val histDate = LocalDate.of(2026, 11, 15)
+        vm.setOccurredDateTime(histDate, LocalTime.of(21, 45))
+        val zdt = java.time.Instant.ofEpochMilli(vm.uiState.value.occurredAt).atZone(DateRange.zoneId)
+        assertEquals(histDate, zdt.toLocalDate())
+        assertEquals(21, zdt.hour)
+        assertEquals(45, zdt.minute)
     }
 }

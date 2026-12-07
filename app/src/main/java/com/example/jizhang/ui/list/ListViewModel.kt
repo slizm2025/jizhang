@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -41,13 +42,14 @@ enum class ListViewMode {
 
 sealed class HomeTimelineEntry(
     val stableKey: String,
-    val occurredAt: Long
+    val occurredAt: Long,
+    val amountCents: Long
 ) {
     data class RecordEntry(val record: RecordWithCategoryAndTags) :
-        HomeTimelineEntry("r_${record.id}", record.occurredAt)
+        HomeTimelineEntry("r_${record.id}", record.occurredAt, record.amountCents)
 
     data class TransferEntry(val transfer: TransferWithAccountNames) :
-        HomeTimelineEntry("t_${transfer.id}", transfer.occurredAt)
+        HomeTimelineEntry("t_${transfer.id}", transfer.occurredAt, transfer.amountCents)
 }
 
 data class DayGroupRecords(
@@ -72,7 +74,9 @@ data class ListUiState(
     val ledgers: List<LedgerEntity> = emptyList(),
     val dayGroups: List<DayGroupRecords> = emptyList(),
     val mixedDayGroups: List<MixedDayGroup> = emptyList(),
+    val sortedTimelineEntries: List<HomeTimelineEntry> = emptyList(),
     val sortedRecords: List<RecordWithCategoryAndTags> = emptyList(),
+    val calendarGrid: CalendarMonthGrid? = null,
     val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC,
     val viewMode: ListViewMode = ListViewMode.LIST,
     val monthExpenseCents: Long = 0L,
@@ -148,6 +152,9 @@ class ListViewModel(
                 val accountDataFlow = combine(transfersFlow, accountsFlow) { transfers, accts ->
                     transfers to accts.filter { !it.account.archived }
                 }
+                var calendarRecords: List<RecordWithCategoryAndTags>? = null
+                var calendarDate: LocalDate? = null
+                var calendarGrid: CalendarMonthGrid? = null
                 combine(
                     recordRepo.getRecordsByRange(from, to, params.ledgerId),
                     statsRepo.getSummaryByRange(from, to, params.ledgerId),
@@ -156,20 +163,33 @@ class ListViewModel(
                     accountDataFlow
                 ) { records, summary, controls, profile, (transfers, activeAccounts) ->
                     val (sortOrder, viewMode, recurringBills) = controls
-                    val today = LocalDate.now(DateRange.zoneId).toEpochDay()
+                    val currentDate = LocalDate.now(DateRange.zoneId)
+                    val today = currentDate.toEpochDay()
+                    if (viewMode == ListViewMode.CALENDAR && (calendarRecords !== records || calendarDate != currentDate)) {
+                        calendarGrid = CalendarHeatmapHelper.buildMonthGrid(params.ym, records, currentDate)
+                        calendarRecords = records
+                        calendarDate = currentDate
+                    }
                     val sorted = if (sortOrder == RecordSortOrder.TIME_DESC || viewMode == ListViewMode.CALENDAR) {
                         records
                     } else RecordSortOrder.sortRecords(records, sortOrder)
                     val dayGroups = if (viewMode == ListViewMode.LIST && sortOrder == RecordSortOrder.TIME_DESC) {
                         groupRecordsByDay(records)
                     } else emptyList()
+                    val isMixedMode = params.accountModeEnabled && params.ledgerId == null
                     val mixedDayGroups = if (
-                        params.accountModeEnabled &&
-                        params.ledgerId == null &&
+                        isMixedMode &&
                         viewMode == ListViewMode.LIST &&
                         sortOrder == RecordSortOrder.TIME_DESC
                     ) {
                         groupMixedByDay(records, transfers)
+                    } else emptyList()
+                    val sortedTimelineEntries = if (
+                        isMixedMode &&
+                        viewMode == ListViewMode.LIST &&
+                        sortOrder != RecordSortOrder.TIME_DESC
+                    ) {
+                        sortMixedEntries(records, transfers, sortOrder)
                     } else emptyList()
                     ListUiState(
                         currentLedgerId = params.ledgerId,
@@ -177,7 +197,9 @@ class ListViewModel(
                         ledgers = params.ledgers,
                         dayGroups = dayGroups,
                         mixedDayGroups = mixedDayGroups,
+                        sortedTimelineEntries = sortedTimelineEntries,
                         sortedRecords = sorted,
+                        calendarGrid = if (viewMode == ListViewMode.CALENDAR) calendarGrid else null,
                         sortOrder = sortOrder,
                         viewMode = viewMode,
                         monthExpenseCents = summary?.expenseCents ?: 0L,
@@ -215,6 +237,33 @@ class ListViewModel(
                 totalExpenseCents = dayExpense,
                 totalIncomeCents = dayIncome,
                 records = list
+            )
+        }
+    }
+
+    internal fun sortMixedEntries(
+        records: List<RecordWithCategoryAndTags>,
+        transfers: List<TransferWithAccountNames>,
+        order: RecordSortOrder
+    ): List<HomeTimelineEntry> {
+        val merged = buildList<HomeTimelineEntry>(records.size + transfers.size) {
+            records.forEach { add(HomeTimelineEntry.RecordEntry(it)) }
+            transfers.forEach { add(HomeTimelineEntry.TransferEntry(it)) }
+        }
+        return when (order) {
+            RecordSortOrder.TIME_DESC -> merged.sortedWith(
+                compareByDescending<HomeTimelineEntry> { it.occurredAt }
+                    .thenByDescending { it.stableKey }
+            )
+            RecordSortOrder.AMOUNT_DESC -> merged.sortedWith(
+                compareByDescending<HomeTimelineEntry> { it.amountCents }
+                    .thenByDescending { it.occurredAt }
+                    .thenByDescending { it.stableKey }
+            )
+            RecordSortOrder.AMOUNT_ASC -> merged.sortedWith(
+                compareBy<HomeTimelineEntry> { it.amountCents }
+                    .thenByDescending { it.occurredAt }
+                    .thenByDescending { it.stableKey }
             )
         }
     }
@@ -284,7 +333,7 @@ class ListViewModel(
         }
     }
 
-    fun saveTransfer(
+    suspend fun saveTransfer(
         transferId: Long?,
         fromAccountId: Long,
         toAccountId: Long,
@@ -292,21 +341,11 @@ class ListViewModel(
         feeCents: Long,
         occurredAt: Long,
         note: String
-    ) {
-        viewModelScope.launch {
-            runCatching {
-                if (transferId == null) {
-                    accountRepo.createTransfer(fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
-                } else {
-                    accountRepo.updateTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
-                }
-            }
-        }
-    }
+    ) = viewModelScope.async {
+        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+    }.await()
 
-    fun deleteTransfer(transferId: Long) {
-        viewModelScope.launch {
-            runCatching { accountRepo.deleteTransfer(transferId) }
-        }
-    }
+    suspend fun deleteTransfer(transferId: Long) = viewModelScope.async {
+        accountRepo.deleteTransfer(transferId)
+    }.await()
 }

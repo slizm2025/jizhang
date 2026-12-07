@@ -21,6 +21,7 @@ import com.example.jizhang.util.LedgerSelection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -29,10 +30,12 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.WeekFields
 
 enum class TimeGranularity(val label: String) {
     DAY("日"),
@@ -320,6 +323,7 @@ class StatsViewModel(
 
                 coreStatsFlow.distinctUntilChanged().transformLatest { (baseState, lastYearExpense) ->
                     emit(baseState)
+                    if (p.type != RecordType.EXPENSE) return@transformLatest
                     val recent3Avg = if (p.gran == TimeGranularity.MONTH && baseState.trendMonths.size >= 2) {
                         // trendMonths 最后一项是当月，取前面最多 3 个有数据的月份求均值作为新账号兜底基线
                         val prevMonths = baseState.trendMonths.dropLast(1).takeLast(3).filter { it.expenseCents > 0L }
@@ -499,6 +503,13 @@ class StatsViewModel(
         _latteThresholdCents.value = thresholdCents
     }
 
+    val includeZeroExpenseMonths: StateFlow<Boolean> = userPreferences.includeZeroExpenseMonths
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setIncludeZeroExpenseMonths(include: Boolean) {
+        viewModelScope.launch { userPreferences.setIncludeZeroExpenseMonths(include) }
+    }
+
     fun selectAccount(accountId: Long?) {
         _selectedAccountId.value = accountId
     }
@@ -514,7 +525,13 @@ class StatsViewModel(
             Triple(f, t, "去年同日")
         }
         TimeGranularity.WEEK -> {
-            val (f, t) = DateRange.getWeekRange(date.minusYears(1))
+            val iso = WeekFields.ISO
+            val previousYear = date.get(iso.weekBasedYear()) - 1
+            // December 28 always falls in the last ISO week of its week-based year.
+            val lastWeek = LocalDate.of(previousYear, 12, 28).get(iso.weekOfWeekBasedYear())
+            val week = minOf(date.get(iso.weekOfWeekBasedYear()), lastWeek)
+            val anchor = LocalDate.of(previousYear, 1, 4).with(iso.weekOfWeekBasedYear(), week.toLong())
+            val (f, t) = DateRange.getWeekRange(anchor)
             Triple(f, t, "去年同周")
         }
         TimeGranularity.MONTH -> {

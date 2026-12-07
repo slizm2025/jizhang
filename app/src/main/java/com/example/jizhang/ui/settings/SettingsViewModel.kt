@@ -2,6 +2,7 @@ package com.example.jizhang.ui.settings
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.backup.BackupRestore
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -33,11 +35,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class PendingImportFile(
+    val uri: Uri,
+    val displayName: String? = null,
+    val sizeBytes: Long? = null
+)
+
 data class SettingsUiState(
     val lastBackupTime: Long = 0L,
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
-    val pendingImportJson: String? = null,
+    val pendingImportFile: PendingImportFile? = null,
     val snapshots: List<SnapshotItem> = emptyList(),
     val selectedSnapshotForRestore: SnapshotItem? = null,
     val userProfile: UserProfile = UserProfile(),
@@ -76,13 +84,15 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            database.accountDao().getAllAccountsWithBalance().collect { list ->
-                val active = list.filter { !it.account.archived }
-                val total = active.filter { it.account.includeInTotal }.sumOf { it.balanceCents }
-                _uiState.update {
-                    it.copy(activeAccountCount = active.size, totalAssetsCents = total)
+            database.accountDao().observeBalanceTablesChanged()
+                .map { database.accountDao().getAllAccountsWithBalanceSync(System.currentTimeMillis()) }
+                .collect { list ->
+                    val active = list.filter { !it.account.archived }
+                    val total = active.filter { it.account.includeInTotal }.sumOf { it.balanceCents }
+                    _uiState.update {
+                        it.copy(activeAccountCount = active.size, totalAssetsCents = total)
+                    }
                 }
-            }
         }
     }
 
@@ -216,7 +226,8 @@ class SettingsViewModel(
     }
 
     /**
-     * 导入外部 JSON：读取并准备覆盖确认。
+     * 导入外部 JSON：仅检查文件可读且非空，缓存 Uri 等待用户确认后流式解析，
+     * 避免把几十 MB 的 JSON 全文缓存在 UI 状态中占用双倍堆内存，也不设低于导出能力的硬上限。
      */
     fun readBackupFile(context: Context, uri: Uri) {
         viewModelScope.launch {
@@ -226,12 +237,13 @@ class SettingsViewModel(
             }
             try {
                 _uiState.update { it.copy(isImporting = true) }
-                val content = withContext(Dispatchers.IO) {
-                    readTextWithLimit(context, uri, MAX_IMPORT_BYTES)
+                val inspected = withContext(Dispatchers.IO) {
+                    inspectBackupUri(context, uri)
                 }
-                when {
-                    content.isNullOrBlank() -> _message.emit("备份文件内容为空")
-                    else -> _uiState.update { it.copy(pendingImportJson = content) }
+                if (inspected == null) {
+                    _message.emit("备份文件内容为空")
+                } else {
+                    _uiState.update { it.copy(pendingImportFile = inspected) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -245,7 +257,7 @@ class SettingsViewModel(
     }
 
     fun clearPendingImport() {
-        _uiState.update { it.copy(pendingImportJson = null) }
+        _uiState.update { it.copy(pendingImportFile = null) }
     }
 
     fun selectSnapshotForRestore(snapshot: SnapshotItem) {
@@ -254,6 +266,20 @@ class SettingsViewModel(
 
     fun clearSelectedSnapshot() {
         _uiState.update { it.copy(selectedSnapshotForRestore = null) }
+    }
+
+    fun importJsonBackup(context: Context, uri: Uri) {
+        runRestore(context, "导入恢复成功", "导入失败") {
+            BackupRestore.fromStream(
+                context = context,
+                database = database,
+                openStream = {
+                    context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("无法打开所选备份文件")
+                },
+                userPreferences = userPreferences
+            )
+        }
     }
 
     fun importJsonBackup(context: Context, jsonContent: String) {
@@ -281,7 +307,7 @@ class SettingsViewModel(
             }
             try {
                 _uiState.update {
-                    it.copy(isImporting = true, pendingImportJson = null, selectedSnapshotForRestore = null)
+                    it.copy(isImporting = true, pendingImportFile = null, selectedSnapshotForRestore = null)
                 }
                 val result = restore()
                 refreshSnapshots(context)
@@ -308,23 +334,100 @@ class SettingsViewModel(
         }
     }
 
-    private fun readTextWithLimit(context: Context, uri: Uri, maxBytes: Int): String? {
-        val input = context.contentResolver.openInputStream(uri) ?: return null
-        return input.use { stream ->
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
+    private fun inspectBackupUri(context: Context, uri: Uri): PendingImportFile? {
+        var displayName: String? = null
+        var sizeBytes: Long? = null
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) displayName = cursor.getString(nameIdx)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) sizeBytes = cursor.getLong(sizeIdx)
+                }
+            }
+        }
+        val reportedSize = sizeBytes
+        if (reportedSize != null && reportedSize > JsonBackup.MAX_STREAM_BACKUP_BYTES) {
+            throw IllegalArgumentException(
+                "备份文件过大（超过 ${JsonBackup.MAX_STREAM_BACKUP_BYTES / (1024 * 1024)} MB 上限）"
+            )
+        }
+
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("无法打开所选文件")
+        val firstNonWhitespaceByte = input.use { stream ->
+            val buf = ByteArray(1024)
+            var checked = 0
+            var firstByte: Int? = null
+            var bomChecked = false
+            val header = ByteArray(3)
+            var headerLen = 0
+
+            while (checked < 64 * 1024 && firstByte == null) {
                 val read = stream.read(buf)
                 if (read <= 0) break
-                total += read
-                if (total > maxBytes) {
-                    throw IllegalArgumentException("备份文件过大（超过 ${maxBytes / (1024 * 1024)} MB 上限）")
+                var startIdx = 0
+                if (!bomChecked) {
+                    val toCopy = minOf(3 - headerLen, read)
+                    System.arraycopy(buf, 0, header, headerLen, toCopy)
+                    headerLen += toCopy
+                    if (headerLen == 3) {
+                        bomChecked = true
+                        val isUtf8Bom = (header[0].toInt() and 0xFF) == 0xEF &&
+                            (header[1].toInt() and 0xFF) == 0xBB &&
+                            (header[2].toInt() and 0xFF) == 0xBF
+                        if (isUtf8Bom) {
+                            startIdx = toCopy
+                        } else {
+                            for (h in 0 until headerLen) {
+                                val hb = header[h].toInt() and 0xFF
+                                if (hb != ' '.code && hb != '\t'.code && hb != '\n'.code && hb != '\r'.code) {
+                                    firstByte = hb
+                                    break
+                                }
+                            }
+                            startIdx = toCopy
+                        }
+                    } else {
+                        checked += read
+                        continue
+                    }
                 }
-                out.write(buf, 0, read)
+                if (firstByte == null) {
+                    for (i in startIdx until read) {
+                        val b = buf[i].toInt() and 0xFF
+                        if (b != ' '.code && b != '\t'.code && b != '\n'.code && b != '\r'.code) {
+                            firstByte = b
+                            break
+                        }
+                    }
+                }
+                checked += read
             }
-            out.toString(Charsets.UTF_8.name())
+            if (firstByte == null && !bomChecked && headerLen > 0) {
+                for (h in 0 until headerLen) {
+                    val hb = header[h].toInt() and 0xFF
+                    if (hb != ' '.code && hb != '\t'.code && hb != '\n'.code && hb != '\r'.code) {
+                        firstByte = hb
+                        break
+                    }
+                }
+            }
+            firstByte
         }
+        if (firstNonWhitespaceByte == null) return null
+        if (firstNonWhitespaceByte != '{'.code) {
+            throw IllegalArgumentException("所选文件不是有效的 JSON 备份文件")
+        }
+
+        return PendingImportFile(uri = uri, displayName = displayName, sizeBytes = sizeBytes)
     }
 
     private suspend fun writeTextToUri(context: Context, uri: Uri, text: String) {
@@ -334,9 +437,5 @@ class SettingsViewModel(
                 out.flush()
             } ?: throw IllegalStateException("无法写入所选位置")
         }
-    }
-
-    companion object {
-        private const val MAX_IMPORT_BYTES = 20 * 1024 * 1024
     }
 }

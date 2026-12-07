@@ -42,7 +42,9 @@ private data class DriveFileListResponse(
 private data class DriveFileDto(
     val id: String = "",
     val name: String = "",
-    val modifiedTime: String = ""
+    val modifiedTime: String = "",
+    val headRevisionId: String = "",
+    val version: String = ""
 )
 
 @Serializable
@@ -129,12 +131,19 @@ class GoogleDriveClient(
         }
     }
 
-    override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> = withContext(Dispatchers.IO) {
+    override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> =
+        getFileWithVersion(config, fileName).map { it?.bytes }
+
+    override suspend fun getFileWithVersion(
+        config: WebDavConfig,
+        fileName: String
+    ): Result<RemoteFileContent?> = withContext(Dispatchers.IO) {
         withFreshToken(config) { token ->
             val folderId = resolveFolderId(config, token, createIfMissing = false) ?: return@withFreshToken null
-            val fileId = findFileIdInFolder(token, folderId, fileName) ?: return@withFreshToken null
+            val files = findAllFilesInFolder(token, folderId, fileName)
+            val file = files.firstOrNull() ?: return@withFreshToken null
 
-            val downloadUrl = "$apiBaseUrl/files/$fileId".toHttpUrl().newBuilder()
+            val downloadUrl = "$apiBaseUrl/files/${file.id}".toHttpUrl().newBuilder()
                 .addQueryParameter("alt", "media")
                 .build()
             val req = Request.Builder()
@@ -145,7 +154,10 @@ class GoogleDriveClient(
 
             client.newCall(req).execute().use { resp ->
                 when (resp.code) {
-                    in 200..299 -> resp.body?.bytes() ?: ByteArray(0)
+                    in 200..299 -> {
+                        val bytes = resp.body?.bytes() ?: ByteArray(0)
+                        RemoteFileContent(bytes = bytes, etag = buildVersionTag(file))
+                    }
                     404 -> {
                         folderIdCache.remove(cacheKey(config))
                         null
@@ -165,12 +177,58 @@ class GoogleDriveClient(
         withFreshToken(config) { token ->
             val folderId = resolveFolderId(config, token, createIfMissing = true)
                 ?: throw IOException("无法定位 Google 云盘目录 ${config.displayRemotePath()}")
-            val existingFileId = findFileIdInFolder(token, folderId, fileName)
+            val existingFiles = findAllFilesInFolder(token, folderId, fileName)
 
-            if (existingFileId != null) {
-                updateExistingFile(token, existingFileId, content, contentType)
+            if (existingFiles.isNotEmpty()) {
+                updateExistingFile(token, existingFiles.first().id, content, contentType)
+                // 清理历史并发写入产生的同名副本，防止后续条件发布陷入永久冲突循环
+                existingFiles.drop(1).forEach { dup ->
+                    deleteFileById(token, dup.id)
+                }
             } else {
                 createNewFile(token, folderId, fileName, content, contentType)
+            }
+        }
+    }
+
+    override suspend fun putFileConditional(
+        config: WebDavConfig,
+        fileName: String,
+        content: ByteArray,
+        contentType: String,
+        expectedEtag: String?,
+        createOnly: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        withFreshToken(config) { token ->
+            val folderId = resolveFolderId(config, token, createIfMissing = true)
+                ?: throw IOException("无法定位 Google 云盘目录 ${config.displayRemotePath()}")
+            val existingFiles = findAllFilesInFolder(token, folderId, fileName)
+            if (createOnly) {
+                if (existingFiles.isNotEmpty()) {
+                    throw RemotePreconditionFailedException("Google 云盘已存在其他设备创建的同步元数据")
+                }
+                createNewFile(token, folderId, fileName, content, contentType)
+            } else if (!expectedEtag.isNullOrBlank()) {
+                if (existingFiles.isEmpty()) {
+                    throw RemotePreconditionFailedException("Google 云盘同步元数据已被删除")
+                }
+                if (existingFiles.size > 1) {
+                    throw RemotePreconditionFailedException("Google 云盘检测到并发同名同步元数据")
+                }
+                val current = existingFiles.first()
+                if (buildVersionTag(current) != expectedEtag) {
+                    throw RemotePreconditionFailedException("Google 云盘同步元数据已被其他设备更新")
+                }
+                updateExistingFile(token, current.id, content, contentType)
+            } else {
+                if (existingFiles.isNotEmpty()) {
+                    updateExistingFile(token, existingFiles.first().id, content, contentType)
+                    existingFiles.drop(1).forEach { dup ->
+                        deleteFileById(token, dup.id)
+                    }
+                } else {
+                    createNewFile(token, folderId, fileName, content, contentType)
+                }
             }
         }
     }
@@ -180,10 +238,20 @@ class GoogleDriveClient(
             val folder = resolveFolderId(config, token, createIfMissing = false) ?: return@withFreshToken
             val ids = findAllFileIdsInFolder(token, folder, fileName)
             for (id in ids) {
-                val req = Request.Builder().url("$apiBaseUrl/files/$id").header("Authorization", "Bearer $token").delete().build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful && resp.code != 404) throw buildHttpException(resp.code, resp.body?.string().orEmpty(), "清理旧备份失败")
-                }
+                deleteFileById(token, id)
+            }
+        }
+    }
+
+    private fun deleteFileById(token: String, id: String) {
+        val req = Request.Builder()
+            .url("$apiBaseUrl/files/$id")
+            .header("Authorization", "Bearer $token")
+            .delete()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful && resp.code != 404) {
+                throw buildHttpException(resp.code, resp.body?.string().orEmpty(), "清理旧备份失败")
             }
         }
     }
@@ -265,8 +333,17 @@ class GoogleDriveClient(
     }
 
     private fun findAllFileIdsInFolder(token: String, folderId: String, fileName: String): List<String> {
+        return findAllFilesInFolder(token, folderId, fileName).map { it.id }
+    }
+
+    private fun findAllFilesInFolder(token: String, folderId: String, fileName: String): List<DriveFileDto> {
         val query = "name='${escapeDriveQuery(fileName)}' and '$folderId' in parents and mimeType!='$FOLDER_MIME_TYPE' and trashed=false"
-        return queryFileIds(token, query)
+        return queryFiles(token, query)
+    }
+
+    private fun buildVersionTag(file: DriveFileDto): String {
+        val rev = file.headRevisionId.ifBlank { file.version.ifBlank { file.modifiedTime } }
+        return if (rev.isNotBlank()) "${file.id}:$rev" else file.id
     }
 
     private fun queryFirstFileId(token: String, query: String): String? {
@@ -274,10 +351,14 @@ class GoogleDriveClient(
     }
 
     private fun queryFileIds(token: String, query: String): List<String> {
+        return queryFiles(token, query).map { it.id }
+    }
+
+    private fun queryFiles(token: String, query: String): List<DriveFileDto> {
         val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("spaces", "drive")
-            .addQueryParameter("fields", "files(id,name,modifiedTime)")
+            .addQueryParameter("fields", "files(id,name,modifiedTime,headRevisionId,version)")
             .addQueryParameter("orderBy", "modifiedTime desc")
             .addQueryParameter("pageSize", "20")
             .build()
@@ -292,7 +373,7 @@ class GoogleDriveClient(
                 throw buildHttpException(resp.code, bodyStr, "检索 Google 云盘文件失败")
             }
             val parsed = json.decodeFromString<DriveFileListResponse>(bodyStr)
-            return parsed.files.mapNotNull { it.id.takeIf(String::isNotBlank) }
+            return parsed.files.filter { it.id.isNotBlank() }
         }
     }
 
@@ -454,10 +535,22 @@ class RoutingCloudSyncTransport(
     override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> =
         resolve(config).getFile(config, fileName)
 
+    override suspend fun getFileWithVersion(config: WebDavConfig, fileName: String): Result<RemoteFileContent?> =
+        resolve(config).getFileWithVersion(config, fileName)
+
     override suspend fun putFile(
         config: WebDavConfig,
         fileName: String,
         content: ByteArray,
         contentType: String
     ): Result<Unit> = resolve(config).putFile(config, fileName, content, contentType)
+
+    override suspend fun putFileConditional(
+        config: WebDavConfig,
+        fileName: String,
+        content: ByteArray,
+        contentType: String,
+        expectedEtag: String?,
+        createOnly: Boolean
+    ): Result<Unit> = resolve(config).putFileConditional(config, fileName, content, contentType, expectedEtag, createOnly)
 }

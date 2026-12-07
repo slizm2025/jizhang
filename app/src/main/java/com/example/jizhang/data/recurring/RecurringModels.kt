@@ -49,8 +49,28 @@ data class RecurringBill(
     val createdAt: Long = System.currentTimeMillis(),
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val accountId: Long? = null
+    val accountId: Long? = null,
+    // Amounts from versions which tracked payments before records had an occurrence key.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val unlinkedHistory: PaymentTotals? = null
 )
+
+@Serializable
+data class PaymentTotals(val count: Int = 0, val cents: Long = 0L)
+
+data class PostedPayment(val recurringOccurrence: String, val amountCents: Long)
+
+internal fun Iterable<PostedPayment>.totalsByBill(): Map<String, PaymentTotals> =
+    groupingBy { it.recurringOccurrence.substringBeforeLast(':') }.fold(PaymentTotals()) { acc, payment ->
+        PaymentTotals(acc.count + 1, acc.cents + payment.amountCents)
+    }
+
+internal fun RecurringBill.withPostedTotals(posted: PaymentTotals?): RecurringBill {
+    val history = unlinkedHistory ?: return this
+    return copy(recordedCount = history.count + (posted?.count ?: 0),
+        recordedTotalCents = history.cents + (posted?.cents ?: 0L))
+}
 
 enum class CountdownUrgency {
     OVERDUE_PENDING,

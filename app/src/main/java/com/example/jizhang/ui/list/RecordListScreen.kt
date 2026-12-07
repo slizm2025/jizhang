@@ -647,7 +647,8 @@ fun RecordListScreen(
             // 流水列表 / 月历热力图切换
             val isReducedMotion = LocalReducedMotion.current
             AnimatedContent(
-                targetState = uiState.viewMode,
+                targetState = uiState,
+                contentKey = { it.viewMode },
                 transitionSpec = {
                     if (isReducedMotion) {
                         fadeIn(tween(180)).togetherWith(fadeOut(tween(140)))
@@ -667,27 +668,29 @@ fun RecordListScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 label = "RecordListTransition"
-            ) { viewMode ->
-                val sortedRecords = uiState.sortedRecords
-                val useMixedTimeline = uiState.accountModeEnabled && uiState.currentLedgerId == null &&
-                    uiState.sortOrder == RecordSortOrder.TIME_DESC
-                val isListEmpty = if (useMixedTimeline) {
-                    uiState.mixedDayGroups.isEmpty()
-                } else {
-                    sortedRecords.isEmpty()
+            ) { page ->
+                val sortedRecords = page.sortedRecords
+                val isMixedMode = page.accountModeEnabled && page.currentLedgerId == null
+                val useMixedTimeline = isMixedMode && page.sortOrder == RecordSortOrder.TIME_DESC
+                val useMixedAmountList = isMixedMode && page.sortOrder != RecordSortOrder.TIME_DESC
+                val isListEmpty = when {
+                    useMixedTimeline -> page.mixedDayGroups.isEmpty()
+                    useMixedAmountList -> page.sortedTimelineEntries.isEmpty()
+                    else -> sortedRecords.isEmpty()
                 }
-                if (viewMode == ListViewMode.CALENDAR) {
+                if (page.viewMode == ListViewMode.CALENDAR) {
                     val calendarSelection by viewModel.selectedCalendarDate.collectAsState()
-                    CalendarBillView(
-                        yearMonth = uiState.currentYearMonth,
-                        records = sortedRecords,
-                        calendarSelection = calendarSelection,
-                        onSelectDate = viewModel::selectCalendarDate,
-                        onSelectYearMonth = { ym -> viewModel.selectYearMonth(ym) },
-                        onEditRecord = { recordId -> onNavigateToAddRecord(recordId) },
-                        onLongClickRecord = { record -> selectedRecordForAction = record },
-                        onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }
-                    )
+                    page.calendarGrid?.let { grid ->
+                        CalendarBillView(
+                            grid = grid,
+                            calendarSelection = calendarSelection,
+                            onSelectDate = viewModel::selectCalendarDate,
+                            onSelectYearMonth = { ym -> viewModel.selectYearMonth(ym) },
+                            onEditRecord = { recordId -> onNavigateToAddRecord(recordId) },
+                            onLongClickRecord = { record -> selectedRecordForAction = record },
+                            onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }
+                        )
+                    }
                 } else if (isListEmpty) {
                     Box(
                         modifier = Modifier
@@ -707,7 +710,7 @@ fun RecordListScreen(
                             .padding(horizontal = 16.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
-                        uiState.mixedDayGroups.forEach { dayGroup ->
+                        page.mixedDayGroups.forEach { dayGroup ->
                             item(key = "header_${dayGroup.dateStr}") {
                                 Row(
                                     modifier = Modifier
@@ -766,7 +769,7 @@ fun RecordListScreen(
                             }
                         }
                     }
-                } else if (uiState.sortOrder == RecordSortOrder.TIME_DESC) {
+                } else if (page.sortOrder == RecordSortOrder.TIME_DESC) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -774,7 +777,7 @@ fun RecordListScreen(
                             .padding(horizontal = 16.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
-                        uiState.dayGroups.forEach { dayGroup ->
+                        page.dayGroups.forEach { dayGroup ->
                             item(key = "header_${dayGroup.dateStr}") {
                                 Row(
                                     modifier = Modifier
@@ -812,10 +815,44 @@ fun RecordListScreen(
                                 RecordRowItem(
                                     record = record,
                                     showDatePrefix = false,
-                                    showAccountBadge = uiState.accountModeEnabled,
+                                    showAccountBadge = page.accountModeEnabled,
                                     onClick = { onNavigateToAddRecord(record.id) },
                                     onLongClick = { selectedRecordForAction = record }
                                 )
+                            }
+                        }
+                    }
+                } else if (useMixedAmountList) {
+                    // 混合模式金额排序：流水与转账统一按金额严格排列，每条附带日期
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
+                    ) {
+                        timelineCardItems(
+                            items = page.sortedTimelineEntries,
+                            key = { it.stableKey },
+                            dividerIndent = 68.dp
+                        ) { entry ->
+                            when (entry) {
+                                is HomeTimelineEntry.RecordEntry -> {
+                                    RecordRowItem(
+                                        record = entry.record,
+                                        showDatePrefix = true,
+                                        showAccountBadge = true,
+                                        onClick = { onNavigateToAddRecord(entry.record.id) },
+                                        onLongClick = { selectedRecordForAction = entry.record }
+                                    )
+                                }
+                                is HomeTimelineEntry.TransferEntry -> {
+                                    HomeTransferRowItem(
+                                        transfer = entry.transfer,
+                                        showDatePrefix = true,
+                                        onClick = { editingTransfer = entry.transfer }
+                                    )
+                                }
                             }
                         }
                     }
@@ -832,7 +869,7 @@ fun RecordListScreen(
                             RecordRowItem(
                                 record = record,
                                 showDatePrefix = true,
-                                showAccountBadge = uiState.accountModeEnabled,
+                                showAccountBadge = page.accountModeEnabled,
                                 onClick = { onNavigateToAddRecord(record.id) },
                                 onLongClick = { selectedRecordForAction = record }
                             )
@@ -1216,6 +1253,7 @@ internal fun RecordRowItem(
 @Composable
 private fun HomeTransferRowItem(
     transfer: TransferWithAccountNames,
+    showDatePrefix: Boolean = false,
     onClick: () -> Unit
 ) {
     val teaColors = LocalTeaColors.current
@@ -1254,7 +1292,8 @@ private fun HomeTransferRowItem(
                 )
             }
             val feeText = if (transfer.feeCents > 0L) "手续费 ¥${Money.formatCents(transfer.feeCents)}" else ""
-            val sub = listOf(feeText, transfer.note).filter { it.isNotBlank() }.joinToString(" · ")
+            val dateText = if (showDatePrefix) DateRange.formatDate(transfer.occurredAt) else ""
+            val sub = listOf(dateText, feeText, transfer.note).filter { it.isNotBlank() }.joinToString(" · ")
             if (sub.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

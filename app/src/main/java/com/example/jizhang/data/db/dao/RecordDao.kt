@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.example.jizhang.data.db.entity.RecordEntity
+import com.example.jizhang.data.recurring.PostedPayment
 import kotlinx.coroutines.flow.Flow
 
 data class CategorySumRow(
@@ -48,6 +49,12 @@ data class RecordWithCategoryAndTags(
 
 @Dao
 interface RecordDao {
+    @Query("SELECT recurringOccurrence, amountCents FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
+    fun postedPayments(): Flow<List<PostedPayment>>
+
+    @Query("SELECT recurringOccurrence, amountCents FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
+    suspend fun postedPaymentsSync(): List<PostedPayment>
+
     @Query("SELECT * FROM records WHERE recurringOccurrence = :key LIMIT 1")
     suspend fun getOccurrence(key: String): RecordEntity?
 

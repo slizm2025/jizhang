@@ -100,6 +100,7 @@ fun BudgetScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showMonthDropdown by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var addDialogPreferTotal by remember { mutableStateOf(false) }
     var showLedgerDropdown by remember { mutableStateOf(false) }
     var editingCategoryBudget by remember { mutableStateOf<BudgetCategoryItem?>(null) }
     val isReducedMotion = LocalReducedMotion.current
@@ -218,7 +219,10 @@ fun BudgetScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    addDialogPreferTotal = false
+                    showAddDialog = true
+                },
                 containerColor = MaterialTheme.colorScheme.primary,
                 shape = RoundedCornerShape(18.dp)
             ) {
@@ -281,7 +285,14 @@ fun BudgetScreen(
                 AppleCard {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                    addDialogPreferTotal = true
+                                    showAddDialog = true
+                                }
+                                .padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -322,7 +333,7 @@ fun BudgetScreen(
                         if (uiState.totalBudgetCents > 0) {
                             val ratio = uiState.totalUsedCents.toFloat() / uiState.totalBudgetCents
                             val remain = uiState.totalBudgetCents - uiState.totalUsedCents
-                            val isOver = ratio > 1.0f
+                            val isOver = isOverBudget(uiState.totalUsedCents, uiState.totalBudgetCents)
                             val isPaceFast = isCurrentMonth && !isOver && (ratio > monthTimeRatio + 0.08f)
                             val color = when {
                                 isOver -> teaColors.budgetOver
@@ -551,9 +562,9 @@ fun BudgetScreen(
                                 val ratio = if (b.budgetCents > 0) b.usedCents.toFloat() / b.budgetCents else 0f
                                 val remain = b.budgetCents - b.usedCents
                                 val progressColor = when {
+                                    isOverBudget(b.usedCents, b.budgetCents) -> teaColors.budgetOver
                                     ratio < 0.8f -> teaColors.budgetSafe
-                                    ratio <= 1.0f -> teaColors.budgetWarning
-                                    else -> teaColors.budgetOver
+                                    else -> teaColors.budgetWarning
                                 }
 
                                 Column(
@@ -727,9 +738,22 @@ fun BudgetScreen(
     // 设置预算弹窗
     if (showAddDialog) {
         val primaries = uiState.availableCategories.filter { it.parentId == null }
-        var isTotalBudget by remember { mutableStateOf(primaries.isEmpty()) }
+        var isTotalBudget by remember { mutableStateOf(addDialogPreferTotal || primaries.isEmpty()) }
         var selectedCatId by remember { mutableStateOf(primaries.firstOrNull()?.id) }
-        var amountInput by remember { mutableStateOf("") }
+        val isOwnScopeTotalBudget = uiState.totalBudgetId != null && (
+            (uiState.currentLedgerId == null && uiState.totalBudgetLedgerId == 0L) ||
+                (uiState.currentLedgerId != null && uiState.totalBudgetLedgerId == uiState.currentLedgerId)
+            )
+        val prefillTotalText = if (isOwnScopeTotalBudget && uiState.totalBudgetCents > 0L) {
+            Money.formatCentsPlain(uiState.totalBudgetCents)
+        } else {
+            ""
+        }
+        var amountInput by remember {
+            mutableStateOf(
+                if (addDialogPreferTotal || primaries.isEmpty()) prefillTotalText else ""
+            )
+        }
 
         AlertDialog(
             shape = RoundedCornerShape(22.dp),
@@ -746,7 +770,13 @@ fun BudgetScreen(
                             if (idx == 0 || !canSelectCategory) {
                                 isTotalBudget = true
                                 selectedCatId = null
+                                if (amountInput.isBlank() && prefillTotalText.isNotEmpty()) {
+                                    amountInput = prefillTotalText
+                                }
                             } else {
+                                if (isTotalBudget && prefillTotalText.isNotEmpty() && amountInput == prefillTotalText) {
+                                    amountInput = ""
+                                }
                                 isTotalBudget = false
                                 selectedCatId = primaries.firstOrNull()?.id
                             }
@@ -849,8 +879,26 @@ fun BudgetScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text("取消")
+                Row {
+                    val totalIdToDelete = uiState.totalBudgetId
+                    if (isTotalBudget && isOwnScopeTotalBudget && totalIdToDelete != null) {
+                        val removeLabel = if (uiState.currentLedgerId != null && uiState.hasGlobalTotalBudget) {
+                            "恢复继承全局"
+                        } else {
+                            "删除总预算"
+                        }
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteBudget(totalIdToDelete)
+                                showAddDialog = false
+                            }
+                        ) {
+                            Text(removeLabel, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    TextButton(onClick = { showAddDialog = false }) {
+                        Text("取消")
+                    }
                 }
             }
         )

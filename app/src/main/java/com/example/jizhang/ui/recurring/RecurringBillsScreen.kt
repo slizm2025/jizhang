@@ -630,7 +630,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "固定收入",
+                        text = "月均固定收入",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -870,7 +870,7 @@ private fun RecurringBillCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = onConfirm,
+                            onClick = if (item.setupNeeded != null) onEdit else onConfirm,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(vertical = 7.dp),
@@ -880,7 +880,7 @@ private fun RecurringBillCard(
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("入账", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (item.setupNeeded != null) "去设置" else "入账", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
                             onClick = onSkip,
@@ -1064,17 +1064,24 @@ private fun RecurringBillEditorDialog(
     val context = LocalContext.current
     val dateFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
 
+    val initialAmountText = remember(initialBill.id) {
+        if (initialBill.amountCents > 0L) Money.formatCentsPlain(initialBill.amountCents) else ""
+    }
     var type by remember(initialBill.id) { mutableIntStateOf(initialBill.type) }
     var title by remember(initialBill.id) { mutableStateOf(initialBill.title) }
     var amountText by remember(initialBill.id) {
-        mutableStateOf(
-            if (initialBill.amountCents > 0L) Money.formatCentsPlain(initialBill.amountCents) else ""
-        )
+        mutableStateOf(initialAmountText)
+    }
+    val initialLedgerId = remember(initialBill.id, isNew, ledgers) {
+        val matched = ledgers.find { it.id == initialBill.ledgerId }?.id
+        when {
+            matched != null -> matched
+            isNew -> ledgers.firstOrNull()?.id ?: 0L
+            else -> 0L
+        }
     }
     var selectedLedgerId by remember(initialBill.id) {
-        mutableLongStateOf(
-            ledgers.find { it.id == initialBill.ledgerId }?.id ?: ledgers.firstOrNull()?.id ?: 0L
-        )
+        mutableLongStateOf(initialLedgerId)
     }
     var selectedAccountId by remember(initialBill.id, isNew, defaultAccountId) {
         mutableStateOf(
@@ -1094,14 +1101,21 @@ private fun RecurringBillEditorDialog(
     }
 
     val initialCat = typeCategories.find { it.id == initialBill.categoryId }
+    val needsCategoryReplacement = !isNew && initialCat == null && type == initialBill.type
+    val initialCategoryId = remember(initialBill.id, isNew, categories) {
+        val origTypeCats = categories.filter { it.type == initialBill.type }
+        val origCat = origTypeCats.find { it.id == initialBill.categoryId }
+        if (!isNew && origCat == null) 0L else origCat?.id ?: initialBill.categoryId
+    }
     var selectedPrimaryId by remember(initialBill.id, type) {
         mutableLongStateOf(
-            initialCat?.parentId ?: initialCat?.id ?: primaryCategories.firstOrNull()?.id ?: 0L
+            if (needsCategoryReplacement) 0L
+            else initialCat?.parentId ?: initialCat?.id ?: primaryCategories.firstOrNull()?.id ?: 0L
         )
     }
     var selectedCategoryId by remember(initialBill.id, type) {
         val subs = typeCategories.filter { it.parentId == selectedPrimaryId }
-        val resolved = initialCat?.id ?: subs.firstOrNull()?.id ?: selectedPrimaryId
+        val resolved = if (needsCategoryReplacement) 0L else initialCat?.id ?: subs.firstOrNull()?.id ?: selectedPrimaryId
         mutableLongStateOf(resolved)
     }
 
@@ -1122,6 +1136,60 @@ private fun RecurringBillEditorDialog(
         interval
     )
     val nextDueDate = LocalDate.ofEpochDay(nextDueEpochDay)
+    val hasUnsavedChanges = !isNew && (
+        type != initialBill.type ||
+            title.trim() != initialBill.title.trim() ||
+            amountText.trim() != initialAmountText ||
+            parsedAmountCents != initialBill.amountCents ||
+            selectedLedgerId != initialLedgerId ||
+            selectedCategoryId != initialCategoryId ||
+            frequency != initialBill.frequency ||
+            interval.coerceAtLeast(1) != initialBill.interval.coerceAtLeast(1) ||
+            nextDueEpochDay != initialBill.nextDueEpochDay ||
+            autoRecord != initialBill.autoRecord ||
+            note.trim() != initialBill.note.trim() ||
+            (accountModeEnabled && selectedAccountId != initialBill.accountId)
+        )
+    var pendingUnsavedAction by remember { mutableStateOf<String?>(null) }
+
+    if (pendingUnsavedAction != null) {
+        val isTrigger = pendingUnsavedAction == "trigger"
+        val toggleLabel = if (initialBill.enabled) "暂停" else "恢复"
+        AlertDialog(
+            shape = RoundedCornerShape(20.dp),
+            onDismissRequest = { pendingUnsavedAction = null },
+            title = { Text("有未保存的修改", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (isTrigger) {
+                        "直接立即入账将使用保存前的旧配置（¥${Money.formatCents(initialBill.amountCents)}）并丢弃本次修改，建议先点击「保存」后再入账。"
+                    } else {
+                        "直接${toggleLabel}将丢弃当前未保存的修改，建议先点击「保存」。是否仍要丢弃修改并${toggleLabel}？"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val action = pendingUnsavedAction
+                        pendingUnsavedAction = null
+                        if (action == "trigger") onTriggerNow?.invoke() else onTogglePause?.invoke()
+                    }
+                ) {
+                    Text(
+                        if (isTrigger) "按旧配置入账" else "丢弃并$toggleLabel",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUnsavedAction = null }) {
+                    Text("返回保存", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1153,7 +1221,13 @@ private fun RecurringBillEditorDialog(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (onTogglePause != null) {
-                            IconButton(onClick = onTogglePause, modifier = Modifier.size(34.dp)) {
+                            IconButton(
+                                onClick = {
+                                    if (hasUnsavedChanges) pendingUnsavedAction = "togglePause"
+                                    else onTogglePause()
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(
                                     imageVector = if (initialBill.enabled) Icons.Default.PauseCircleOutline else Icons.Default.PlayArrow,
                                     contentDescription = if (initialBill.enabled) "暂停" else "恢复",
@@ -1258,6 +1332,14 @@ private fun RecurringBillEditorDialog(
 
                 // 分类选择
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selectedCategoryId == 0L && typeCategories.isNotEmpty()) {
+                        Text(
+                            text = "原分类已隐藏，请重选分类",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ClayCoral
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1351,41 +1433,51 @@ private fun RecurringBillEditorDialog(
                     }
                 }
 
-                // 账本选择
-                if (ledgers.size > 1) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ledgers.forEach { ledger ->
-                            val isSelected = ledger.id == selectedLedgerId
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                // 账本选择（多账本或原账本已归档需重选时展示）
+                if (ledgers.size > 1 || (selectedLedgerId == 0L && ledgers.isNotEmpty())) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (selectedLedgerId == 0L) {
+                            Text(
+                                text = "原账本已归档，请重选账本",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = ClayCoral
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ledgers.forEach { ledger ->
+                                val isSelected = ledger.id == selectedLedgerId
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                        .appleClickable(pressedScale = 0.96f) {
+                                            selectedLedgerId = ledger.id
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LedgerInlineIcon(
+                                        ledgerName = ledger.name,
+                                        fallbackEmoji = ledger.icon,
+                                        size = 16.dp
                                     )
-                                    .appleClickable(pressedScale = 0.96f) {
-                                        selectedLedgerId = ledger.id
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LedgerInlineIcon(
-                                    ledgerName = ledger.name,
-                                    fallbackEmoji = ledger.icon,
-                                    size = 16.dp
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = ledger.name,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = ledger.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
@@ -1593,14 +1685,27 @@ private fun RecurringBillEditorDialog(
 
                 // 编辑态：立即记一笔
                 if (onTriggerNow != null) {
-                    OutlinedButton(
-                        onClick = onTriggerNow,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("立即入账", fontSize = 13.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (hasUnsavedChanges) pendingUnsavedAction = "trigger"
+                                else onTriggerNow()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (hasUnsavedChanges) "立即入账（按原配置）" else "立即入账", fontSize = 13.sp)
+                        }
+                        if (hasUnsavedChanges) {
+                            Text(
+                                text = "当前有未保存修改，如需按新内容入账请先点击「保存」",
+                                fontSize = 11.sp,
+                                color = ClayCoral,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1626,6 +1731,10 @@ private fun RecurringBillEditorDialog(
                             }
                             if (selectedLedgerId == 0L) {
                                 Toast.makeText(context, "请选择账本", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            if (accountModeEnabled && (selectedAccountId == null || accounts.none { it.id == selectedAccountId })) {
+                                Toast.makeText(context, "请选择可用账户", Toast.LENGTH_SHORT).show()
                                 return@Button
                             }
                             val fallbackName = typeCategories.find { it.id == selectedCategoryId }?.name ?: "周期账单"

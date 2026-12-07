@@ -30,7 +30,10 @@ import org.robolectric.annotation.Config
 class CloudBackupMigrationTest {
     private val files = mutableMapOf<String, ByteArray>()
     private var failDelete = false
+    private var failMetaPut = false
     private var corruptRead = false
+    private var beforeDataRead: suspend () -> Unit = {}
+    private var beforeMetaPut: suspend () -> Unit = {}
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var controller: WebDavSyncController
     private lateinit var prefs: UserPreferences
@@ -41,10 +44,17 @@ class CloudBackupMigrationTest {
     private val transport = object : WebDavTransport {
         override suspend fun testConnection(config: WebDavConfig) = Result.success("ok")
         override suspend fun ensureDirectory(config: WebDavConfig) = Result.success(Unit)
-        override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> =
-            Result.success(if (corruptRead && fileName == ENCRYPTED_DATA_FILE_NAME) byteArrayOf(0) else files[fileName])
-        override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String) =
-            Result.success(Unit.also { files[fileName] = content })
+        override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> {
+            if (fileName.endsWith(".json.gz")) beforeDataRead()
+            return Result.success(if (corruptRead && fileName.endsWith(".enc")) byteArrayOf(0) else files[fileName])
+        }
+        override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String) = runCatching {
+            if (fileName == META_FILE_NAME) {
+                beforeMetaPut()
+                check(!failMetaPut) { "模拟 sync_meta.json 写入中断" }
+            }
+            files[fileName] = content
+        }
         override suspend fun deleteFile(config: WebDavConfig, fileName: String) = runCatching {
             check(!failDelete)
             files.remove(fileName)
@@ -70,6 +80,27 @@ class CloudBackupMigrationTest {
 
     private fun remoteMeta() = Json.decodeFromString<RemoteSyncMeta>(files.getValue(META_FILE_NAME).decodeToString())
 
+    @Test fun newExpenseDuringDownloadPreservesLocalDataAndSyncCursor() = runBlocking {
+        controller.performSync().getOrThrow()
+        val cursor = prefs.webDavSyncState.first()
+        val expense = com.example.jizhang.data.db.entity.RecordEntity(
+            id = 1, ledgerId = 1, categoryId = 2, amountCents = 3000, type = 0,
+            occurredAt = 1, createdAt = 1, updatedAt = 1
+        )
+        val remote = JsonBackup.createBackupDto(db, prefs).copy(records = listOf(expense.copy(amountCents = 5000)))
+        val meta = remoteMeta().copy(revision = cursor.lastSyncedRevision + 1, contentSha256 = SyncCrypto.canonicalBackupHash(remote), recordCount = 1, dataFileName = PLAIN_DATA_FILE_NAME)
+        files[META_FILE_NAME] = Json.encodeToString(RemoteSyncMeta.serializer(), meta).encodeToByteArray()
+        files[PLAIN_DATA_FILE_NAME] = SyncCrypto.gzipCompress(JsonBackup.encodeDto(remote))
+        beforeDataRead = { db.recordDao().insert(expense) }
+        controller.performSync().getOrThrow()
+        assertTrue(controller.uiState.value.showConflictDialog)
+        assertEquals(cursor, prefs.webDavSyncState.first())
+        assertEquals(expense, db.recordDao().getAllRecords().first().single())
+        beforeDataRead = {}
+        controller.performSync(ForceSyncDirection.DOWNLOAD).getOrThrow()
+        assertEquals(5000L, db.recordDao().getAllRecords().first().single().amountCents)
+    }
+
     @Test fun downloadsLegacyCloudBackupWithOriginalDigest() = runBlocking {
         // Canonical wire format as generated before the two recurring record fields existed.
         val canonical = """{"schemaVersion":1,"exportedAt":0,"appVersion":"","ledgers":[{"id":1,"name":"旧账本","icon":"A","colorArgb":-1,"archived":false,"sortOrder":0,"createdAt":1}],"categories":[{"id":2,"parentId":null,"name":"旧分类","icon":"B","colorArgb":-1,"type":0,"sortOrder":0,"hidden":false,"isPreset":false}],"tags":[],"records":[{"id":3,"ledgerId":1,"categoryId":2,"amountCents":98765,"type":0,"occurredAt":4,"note":"旧流水","imagePath":null,"createdAt":5,"updatedAt":6}],"recordTags":[],"budgets":[],"userProfile":null,"recurringBills":null,"durableItems":null}"""
@@ -90,11 +121,12 @@ class CloudBackupMigrationTest {
     @Test fun migrationRetainsPlainBackupOnVerificationFailureAndRetriesCleanup() = runBlocking {
         controller.performSync().getOrThrow()
         val original = remoteMeta()
+        val originalPlainFile = original.resolvedDataFileName()
         prefs.saveWebDavConfig(encrypted)
         corruptRead = true
         assertTrue(controller.performSync().isFailure)
         assertEquals(original, remoteMeta())
-        assertTrue(PLAIN_DATA_FILE_NAME in files)
+        assertTrue(originalPlainFile in files)
         corruptRead = false
         failDelete = true
         assertTrue(controller.performSync().isFailure)
@@ -103,7 +135,7 @@ class CloudBackupMigrationTest {
         assertEquals(original.contentSha256, published.contentSha256)
         failDelete = false
         controller.performSync().getOrThrow()
-        assertFalse(PLAIN_DATA_FILE_NAME in files)
+        assertFalse(originalPlainFile in files)
         assertEquals(published, remoteMeta())
         assertEquals(true, prefs.webDavSyncState.first().remoteEncrypted)
     }
@@ -111,6 +143,7 @@ class CloudBackupMigrationTest {
     @Test fun firstDownloadRestoresRemoteContentsAndMigratesToEncryption() = runBlocking {
         prefs.saveDurableItems(listOf(item))
         controller.performSync().getOrThrow()
+        val plainFile = remoteMeta().resolvedDataFileName()
         val hash = remoteMeta().contentSha256
         prefs.saveDurableItems(emptyList())
         prefs.saveWebDavSyncState(WebDavSyncState())
@@ -119,7 +152,7 @@ class CloudBackupMigrationTest {
         assertEquals(listOf(item), prefs.durableItems.first())
         assertTrue(remoteMeta().encrypted)
         assertEquals(hash, remoteMeta().contentSha256)
-        assertFalse(PLAIN_DATA_FILE_NAME in files)
+        assertFalse(plainFile in files)
     }
 
     @Test fun firstSyncProtectsCustomizedDeviceWithNoTransactions() = runBlocking {
@@ -145,10 +178,11 @@ class CloudBackupMigrationTest {
 
     @Test fun localEditAfterFailedPlainCleanupDoesNotTriggerFalseConflict() = runBlocking {
         controller.performSync().getOrThrow()
+        val originalPlainFile = remoteMeta().resolvedDataFileName()
         prefs.saveWebDavConfig(encrypted)
         failDelete = true
         assertTrue(controller.performSync().isFailure)
-        assertTrue(PLAIN_DATA_FILE_NAME in files)
+        assertTrue(originalPlainFile in files)
         assertEquals(false, prefs.webDavSyncState.first().remoteEncrypted)
 
         // 用户在明文清理重试前新增数据，下次同步不应误判双端冲突，且应完成明文清理
@@ -156,7 +190,7 @@ class CloudBackupMigrationTest {
         failDelete = false
         controller.performSync().getOrThrow()
         assertFalse(controller.uiState.value.showConflictDialog)
-        assertFalse(PLAIN_DATA_FILE_NAME in files)
+        assertFalse(originalPlainFile in files)
         assertEquals(true, prefs.webDavSyncState.first().remoteEncrypted)
     }
 
@@ -237,7 +271,7 @@ class CloudBackupMigrationTest {
             override suspend fun ensureDirectory(config: WebDavConfig) = Result.success(Unit)
             override suspend fun getFile(config: WebDavConfig, fileName: String) = Result.success(files[fileName])
             override suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String): Result<Unit> {
-                if (fileName == PLAIN_DATA_FILE_NAME && !firstPutEntered.isCompleted) {
+                if (fileName.endsWith(".json.gz") && !firstPutEntered.isCompleted) {
                     firstPutEntered.complete(Unit)
                     try {
                         releaseFirstPut.await()
@@ -290,5 +324,121 @@ class CloudBackupMigrationTest {
 
         val orphanRecord = """{"schemaVersion":1,"exportedAt":0,"appVersion":"","ledgers":[{"id":1,"name":"日常","icon":"A","colorArgb":-1,"archived":false,"sortOrder":0,"createdAt":1}],"categories":[],"tags":[],"records":[{"id":3,"ledgerId":1,"categoryId":999,"amountCents":100,"type":0,"occurredAt":4,"note":"orphan","imagePath":null,"createdAt":5,"updatedAt":6}],"recordTags":[],"budgets":[]}"""
         assertTrue(com.example.jizhang.data.backup.BackupRestore.fromJson(context, db, orphanRecord, prefs).isFailure)
+    }
+
+    @Test fun interruptedUploadPreservesPreviousCloudBackupAndAllowsRestore() = runBlocking {
+        // 第 1 次成功同步（rev 1，包含 item）
+        prefs.saveDurableItems(listOf(item))
+        controller.performSync().getOrThrow()
+        val rev1Meta = remoteMeta()
+        val rev1DataFile = rev1Meta.resolvedDataFileName()
+        assertTrue(rev1DataFile in files)
+
+        // 修改本地数据后发起第 2 次同步，在写 sync_meta.json 时模拟中断
+        prefs.saveDurableItems(listOf(item, item.copy(id = "item-2", name = "键盘")))
+        failMetaPut = true
+        assertTrue(controller.performSync().isFailure)
+        failMetaPut = false
+
+        // 上一份成功的云备份及其数据文件必须完好无损，且可无错下载恢复
+        assertEquals(rev1Meta, remoteMeta())
+        assertTrue(rev1DataFile in files)
+        controller.performSync(ForceSyncDirection.DOWNLOAD).getOrThrow()
+        assertEquals(listOf(item), prefs.durableItems.first())
+    }
+
+    @Test fun concurrentRemotePublishDetectedByPreCheckOrIfMatchAndPreservesBothBackups() = runBlocking {
+        // 初始同步 rev 1
+        controller.performSync().getOrThrow()
+        val rev1Meta = remoteMeta()
+        val rev1File = rev1Meta.resolvedDataFileName()
+
+        // 模拟另一台设备在本地上传数据文件之后、发布 sync_meta.json 之前抢先发布了 rev 2
+        val peerItem = DurableItem(id = "peer-1", name = "平板", purchasePriceCents = 300_000, purchaseEpochDay = 2)
+        val peerDto = JsonBackup.createBackupDto(db, prefs).copy(durableItems = listOf(peerItem))
+        val peerFile = WebDavSyncController.buildVersionedDataFileName(2, false, "peer1234")
+        val peerMeta = rev1Meta.copy(
+            revision = 2,
+            contentSha256 = SyncCrypto.canonicalBackupHash(peerDto),
+            dataFileName = peerFile
+        )
+
+        // 本机修改为本地物品
+        prefs.saveDurableItems(listOf(item))
+        var injected = false
+        beforeMetaPut = {
+            if (!injected) {
+                injected = true
+                files[peerFile] = SyncCrypto.gzipCompress(JsonBackup.encodeDto(peerDto))
+                files[META_FILE_NAME] = Json.encodeToString(RemoteSyncMeta.serializer(), peerMeta).encodeToByteArray()
+            }
+        }
+
+        // 若后端走 412 If-Match 冲突或写后回读核对，均应检测为冲突而非静默覆盖对方 rev 2
+        val casTransport = object : WebDavTransport by transport {
+            override suspend fun getFileWithVersion(config: WebDavConfig, fileName: String): Result<RemoteFileContent?> {
+                val bytes = files[fileName] ?: return Result.success(null)
+                val tag = if (fileName == META_FILE_NAME) "\"${SyncCrypto.sha256Hex(bytes)}\"" else null
+                return Result.success(RemoteFileContent(bytes, tag))
+            }
+            override suspend fun putFileConditional(
+                config: WebDavConfig,
+                fileName: String,
+                content: ByteArray,
+                contentType: String,
+                expectedEtag: String?,
+                createOnly: Boolean
+            ): Result<Unit> {
+                if (fileName == META_FILE_NAME) {
+                    beforeMetaPut()
+                    val currentBytes = files[fileName]
+                    val currentTag = currentBytes?.let { "\"${SyncCrypto.sha256Hex(it)}\"" }
+                    if (expectedEtag != null && currentTag != expectedEtag) {
+                        return Result.failure(RemotePreconditionFailedException("HTTP 412"))
+                    }
+                }
+                return transport.putFile(config, fileName, content, contentType)
+            }
+        }
+        val casController = WebDavSyncController(RuntimeEnvironment.getApplication(), db, prefs, transport = casTransport, scope = scope)
+        casController.performSync().getOrThrow()
+
+        assertTrue(casController.uiState.value.showConflictDialog)
+        assertEquals(peerMeta, remoteMeta())
+        assertTrue(peerFile in files)
+        assertTrue(rev1File in files)
+        // 本地未错误推进游标
+        assertEquals(1L, prefs.webDavSyncState.first().lastSyncedRevision)
+    }
+
+    @Test fun downloadThenFailedEncryptionMigrationPersistsRestoredCursorAndAvoidsFalseConflict() = runBlocking {
+        // 远端已有明文 rev 1（包含 item）
+        prefs.saveDurableItems(listOf(item))
+        controller.performSync().getOrThrow()
+        val rev1Meta = remoteMeta()
+        val rev1PlainFile = rev1Meta.resolvedDataFileName()
+
+        // 模拟新设备开启加密并首次拉取，但加密迁移阶段的 sync_meta.json 发布因网络中断失败
+        prefs.saveDurableItems(emptyList())
+        prefs.saveWebDavSyncState(WebDavSyncState())
+        prefs.saveWebDavConfig(encrypted)
+        failMetaPut = true
+        assertTrue(controller.performSync().isFailure)
+        failMetaPut = false
+
+        // 本地已恢复为 rev 1，且游标也必须已落盘为 rev 1（而非停留在 0）
+        assertEquals(listOf(item), prefs.durableItems.first())
+        val savedCursor = prefs.webDavSyncState.first()
+        assertEquals(rev1Meta.revision, savedCursor.lastSyncedRevision)
+        assertEquals(false, savedCursor.remoteEncrypted)
+
+        // 用户在下次同步前新增本地修改 -> 下次同步应顺利上传并完成加密迁移，绝不误报冲突
+        val updatedItems = listOf(item, item.copy(id = "item-2", name = "显示器"))
+        prefs.saveDurableItems(updatedItems)
+        controller.performSync().getOrThrow()
+        assertFalse(controller.uiState.value.showConflictDialog)
+        assertTrue(remoteMeta().encrypted)
+        assertFalse(rev1PlainFile in files)
+        assertEquals(true, prefs.webDavSyncState.first().remoteEncrypted)
     }
 }

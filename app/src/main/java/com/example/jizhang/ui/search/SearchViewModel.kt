@@ -8,6 +8,7 @@ import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.data.stats.BehaviorInsightsCalculator
 import com.example.jizhang.data.db.entity.TagEntity
 import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
@@ -51,6 +52,7 @@ data class SearchDayGroup(
 
 data class SearchFilter(
     val keyword: String = "",
+    val exactNote: Boolean = false,
     val datePreset: DatePreset = DatePreset.ALL,
     val from: Long? = null,
     val to: Long? = null,
@@ -113,12 +115,14 @@ class SearchViewModel(
     initialKeyword: String? = null,
     initialAccountId: Long? = null,
     private val accountRepo: AccountRepo = ServiceLocator.accountRepo,
-    private val userPreferences: UserPreferences = ServiceLocator.userPreferences
+    private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
+    exactNote: Boolean = false
 ) : ViewModel() {
 
     private val _filter = MutableStateFlow(
         SearchFilter(
             keyword = initialKeyword?.trim().orEmpty(),
+            exactNote = exactNote && !initialKeyword.isNullOrBlank(),
             categoryId = initialCategoryId,
             type = initialType,
             from = initialFrom,
@@ -198,9 +202,15 @@ class SearchViewModel(
                         maxAmount = maxCents,
                         from = f.from,
                         to = f.to,
-                        keyword = kw,
+                        keyword = if (f.exactNote) null else kw,
                         accountId = f.accountId
-                    ).map { list -> f to list }
+                    ).map { list ->
+                        val matching = if (f.exactNote && kw != null) {
+                            val key = BehaviorInsightsCalculator.normalizeKeyword(kw).lowercase()
+                            list.filter { BehaviorInsightsCalculator.normalizeKeyword(it.note).lowercase() == key }
+                        } else list
+                        f to matching
+                    }
                 }
 
             combine(
@@ -274,7 +284,7 @@ class SearchViewModel(
     }
 
     fun updateKeyword(keyword: String) {
-        _filter.update { it.copy(keyword = keyword) }
+        _filter.update { it.copy(keyword = keyword, exactNote = false) }
     }
 
     fun updateLedgerId(id: Long?) {
@@ -307,7 +317,7 @@ class SearchViewModel(
                 } else {
                     val selectedId = current.categoryId ?: current.primaryCategoryId
                     val matched = selectedId?.let { id -> _uiState.value.categories.find { it.id == id } }
-                    matched != null && matched.type == type
+                    matched != null && RecordType.acceptsCategory(type, matched.type)
                 }
                 current.copy(
                     type = type,

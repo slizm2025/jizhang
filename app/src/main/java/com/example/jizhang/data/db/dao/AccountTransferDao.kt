@@ -86,7 +86,7 @@ interface AccountTransferDao {
     suspend fun delete(transfer: AccountTransferEntity)
 
     @Query("DELETE FROM account_transfers WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    suspend fun deleteById(id: Long): Int
 
     @Query("DELETE FROM account_transfers")
     suspend fun deleteAll()

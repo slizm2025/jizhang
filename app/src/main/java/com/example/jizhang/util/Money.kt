@@ -34,12 +34,15 @@ object Money {
         return BigDecimal.valueOf(cents, 2).toPlainString()
     }
 
+    private val VALID_THOUSANDS_INT_REGEX = Regex("^\\d{1,3}(,\\d{3})+$")
+
     /**
-     * 严格解析元字符串为分；遇到空串、非法字符、NaN/Infinity 或超过 Long 范围时返回 null。
+     * 严格解析元字符串为分；遇到空串、非法字符、NaN/Infinity、非法逗号位置或超过 Long 范围时返回 null。
      * 小数位超过 2 位时按截断处理（如 "12.349" -> 1234L），正确保留 "-0.50" / "-.50" 的负号。
+     * 带千分位逗号时仅接受标准千分位分组（如 "1,234.56"），拒绝 "12,50" 这类欧式小数逗号误解析。
      */
     fun parseToCentsOrNull(yuanStr: String): Long? {
-        val trimmed = yuanStr.trim().replace(",", "")
+        val trimmed = yuanStr.trim()
         if (trimmed.isEmpty()) return null
 
         val negative = trimmed.startsWith("-")
@@ -49,10 +52,18 @@ object Money {
         val parts = unsigned.split(".")
         if (parts.size > 2) return null
 
-        val intStr = parts[0]
+        val rawIntStr = parts[0]
         val fracStr = if (parts.size == 2) parts[1] else ""
-        if (intStr.isEmpty() && fracStr.isEmpty()) return null
-        if (!intStr.all { it in '0'..'9' } || !fracStr.all { it in '0'..'9' }) return null
+        if (rawIntStr.isEmpty() && fracStr.isEmpty()) return null
+        if (!fracStr.all { it in '0'..'9' }) return null
+
+        val intStr = if (rawIntStr.contains(",")) {
+            if (!VALID_THOUSANDS_INT_REGEX.matches(rawIntStr)) return null
+            rawIntStr.replace(",", "")
+        } else {
+            if (!rawIntStr.all { it in '0'..'9' }) return null
+            rawIntStr
+        }
 
         val intBig = if (intStr.isEmpty()) BigInteger.ZERO else BigInteger(intStr)
         val fracBig = if (fracStr.isEmpty()) {

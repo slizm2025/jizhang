@@ -29,6 +29,7 @@ data class CalendarDayCell(
 
 data class CalendarMonthGrid(
     val yearMonth: YearMonth,
+    val referenceDate: LocalDate,
     val weeks: List<List<CalendarDayCell?>>,
     val zeroSpendDaysCount: Int,
     val zeroSpendStreakDays: Int,
@@ -129,6 +130,7 @@ object CalendarHeatmapHelper {
 
         return CalendarMonthGrid(
             yearMonth = yearMonth,
+            referenceDate = today,
             weeks = flatCells.chunked(7),
             zeroSpendDaysCount = zeroSpendDays,
             zeroSpendStreakDays = streakAtToday,

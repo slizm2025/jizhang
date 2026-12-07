@@ -47,12 +47,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -160,23 +162,65 @@ fun AddRecordScreen(
     }
 
     if (showDatePicker) {
-        val currentLocalDate = Instant.ofEpochMilli(uiState.occurredAt)
-            .atZone(DateRange.zoneId)
-            .toLocalDate()
+        val currentZoned = Instant.ofEpochMilli(uiState.occurredAt).atZone(DateRange.zoneId)
         TeaDatePickerDialog(
-            initialDate = currentLocalDate,
-            title = "记账日期",
+            initialDate = currentZoned.toLocalDate(),
+            initialTime = currentZoned.toLocalTime().withSecond(0).withNano(0),
+            title = "记账时间",
             onDismiss = { showDatePicker = false },
-            onConfirm = { picked ->
-                val newCal = Calendar.getInstance()
-                newCal.timeInMillis = uiState.occurredAt
-                newCal.set(Calendar.YEAR, picked.year)
-                newCal.set(Calendar.MONTH, picked.monthValue - 1)
-                newCal.set(Calendar.DAY_OF_MONTH, picked.dayOfMonth)
-                viewModel.setOccurredAt(newCal.timeInMillis)
+            onConfirmDateTime = { pickedDate, pickedTime ->
+                viewModel.setOccurredDateTime(pickedDate, pickedTime)
                 showDatePicker = false
             }
         )
+    }
+
+    uiState.editConflict?.let { conflict ->
+        when (conflict) {
+            RecordEditConflict.ModifiedExternally -> {
+                AlertDialog(
+                    shape = RoundedCornerShape(22.dp),
+                    onDismissRequest = { viewModel.dismissEditConflict() },
+                    title = { Text("记录已被更新", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text("该流水已在后台同步或其他操作中被修改。为避免覆盖最新金额与明细，您的本次草稿暂未覆盖原记录，请刷新核对后再保存。")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.reloadEditingRecord() }) {
+                            Text("刷新最新内容", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissEditConflict() }) {
+                            Text("保留当前草稿")
+                        }
+                    }
+                )
+            }
+            RecordEditConflict.Deleted -> {
+                AlertDialog(
+                    shape = RoundedCornerShape(22.dp),
+                    onDismissRequest = { viewModel.dismissEditConflict() },
+                    title = { Text("原记录已不存在", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text("该流水已被删除，未能保存修改。您可返回列表，或留在当前页面查看已编辑内容。")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            viewModel.dismissEditConflict()
+                            onNavigateBack()
+                        }) {
+                            Text("返回列表", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.dismissEditConflict() }) {
+                            Text("留在当前页")
+                        }
+                    }
+                )
+            }
+        }
     }
 
     val typePairs = listOf(
@@ -737,8 +781,9 @@ fun AddRecordScreen(
                         Spacer(modifier = Modifier.width(4.dp))
                         val fullDate = DateRange.formatDate(uiState.occurredAt)
                         val currentYearPrefix = "${LocalDate.now(DateRange.zoneId).year}-"
+                        val timePart = DateRange.formatTime(uiState.occurredAt)
                         Text(
-                            text = fullDate.removePrefix(currentYearPrefix),
+                            text = "${fullDate.removePrefix(currentYearPrefix)} $timePart",
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface

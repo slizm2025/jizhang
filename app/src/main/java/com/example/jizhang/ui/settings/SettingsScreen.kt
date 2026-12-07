@@ -794,18 +794,30 @@ fun SettingsScreen(
         }
     }
 
-    uiState.pendingImportJson?.let { jsonContent ->
+    uiState.pendingImportFile?.let { pending ->
+        val fileLabel = buildString {
+            pending.displayName?.takeIf { it.isNotBlank() }?.let { append("「$it」") }
+            pending.sizeBytes?.takeIf { it > 0L }?.let {
+                if (isNotEmpty()) append("（${formatFileSize(it)}）")
+            }
+        }
         AlertDialog(
             shape = RoundedCornerShape(22.dp),
             onDismissRequest = { viewModel.clearPendingImport() },
             title = { Text("确认恢复数据？", fontWeight = FontWeight.Bold) },
             text = {
-                Text("将覆盖当前全部数据，覆盖前自动留存本地快照。")
+                Text(
+                    if (fileLabel.isNotEmpty()) {
+                        "将从 $fileLabel 恢复并覆盖当前全部数据，覆盖前自动留存本地快照。"
+                    } else {
+                        "将覆盖当前全部数据，覆盖前自动留存本地快照。"
+                    }
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.importJsonBackup(context, jsonContent)
+                        viewModel.importJsonBackup(context, pending.uri)
                     }
                 ) {
                     Text("确定恢复", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)

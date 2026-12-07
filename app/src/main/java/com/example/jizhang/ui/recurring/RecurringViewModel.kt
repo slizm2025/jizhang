@@ -8,6 +8,7 @@ import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.recurring.CountdownBadge
+import com.example.jizhang.data.recurring.CountdownUrgency
 import com.example.jizhang.data.recurring.RecurrenceFrequency
 import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.recurring.RecurringBillController
@@ -47,6 +48,7 @@ data class RecurringBillDisplayItem(
     val cycleProgress: Float,
     val recordedSummaryText: String?,
     val isPendingConfirm: Boolean,
+    val setupNeeded: String? = null,
     val frequencyLabel: String
 )
 
@@ -150,7 +152,14 @@ class RecurringViewModel(
                     val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
                     val dow = dueDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
                     val days = RecurringScheduleCalculator.daysUntilDue(bill.nextDueEpochDay, todayEpoch)
-                    val isPending = bill.enabled && !bill.autoRecord && days <= 0L
+                    val setupNeeded = when {
+                        ledger == null -> "请重选账本"
+                        cat == null || cat.hidden || cat.type != bill.type -> "请重选分类"
+                        accountModeEnabled && bill.accountId == null -> "请绑定账户"
+                        accountModeEnabled && accounts.none { it.id == bill.accountId } -> "请重选账户"
+                        else -> null
+                    }
+                    val isPending = bill.enabled && (!bill.autoRecord || setupNeeded != null) && days <= 0L
                     val cycleProgress = RecurringScheduleCalculator.cycleProgressRatio(
                         nextDueEpochDay = bill.nextDueEpochDay,
                         todayEpochDay = todayEpoch,
@@ -168,13 +177,14 @@ class RecurringViewModel(
                         parentCategoryName = parentCat?.name,
                         categoryIcon = cat?.icon ?: "🔄",
                         categoryColor = cat?.colorArgb ?: 0xFF266A46.toInt(),
-                        ledgerName = ledger?.name ?: "默认账本",
+                        ledgerName = ledger?.name ?: "账本已归档",
                         monthlyNormalizedCents = RecurringScheduleCalculator.monthlyNormalizedCents(
                             bill.amountCents,
                             bill.frequency,
                             bill.interval
                         ),
-                        countdown = RecurringScheduleCalculator.formatCountdown(
+                        countdown = setupNeeded?.let { CountdownBadge(it, CountdownUrgency.OVERDUE_PENDING) }
+                            ?: RecurringScheduleCalculator.formatCountdown(
                             nextDueEpochDay = bill.nextDueEpochDay,
                             todayEpochDay = todayEpoch,
                             autoRecord = bill.autoRecord
@@ -184,12 +194,13 @@ class RecurringViewModel(
                         cycleProgress = cycleProgress,
                         recordedSummaryText = recordedText,
                         isPendingConfirm = isPending,
+                        setupNeeded = setupNeeded,
                         frequencyLabel = bill.frequency.describe(bill.interval)
                     )
                 }
 
                 RecurringUiState(
-                    summary = summary,
+                    summary = summary.copy(duePendingCount = displayItems.count { it.isPendingConfirm }),
                     items = displayItems,
                     filterType = filterType,
                     ledgers = ledgers,
@@ -232,7 +243,7 @@ class RecurringViewModel(
             if (ok) {
                 _message.emit("已入账「${bill.title}」，并推进至下个周期")
             } else {
-                _message.emit("入账失败，请检查账本或分类配置")
+                _message.emit("未入账，请检查到期日、账本、分类及账户")
             }
         }
     }

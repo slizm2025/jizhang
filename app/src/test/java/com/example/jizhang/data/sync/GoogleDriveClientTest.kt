@@ -324,4 +324,83 @@ class GoogleDriveClientTest {
         assertTrue(queriedTokens.contains("Bearer token-alice@gmail.com"))
         assertTrue(queriedTokens.contains("Bearer token-bob@gmail.com"))
     }
+
+    @Test
+    fun putFile_deduplicatesConcurrentMetaFilesToBreakConflictLoop() = runTest {
+        val tokenProvider = FakeTokenProvider()
+        val metaFiles = mutableListOf("meta-1" to "rev1", "meta-2" to "rev1")
+        val deletedIds = mutableListOf<String>()
+        var updatedId: String? = null
+
+        val client = buildClient(tokenProvider) { req, _ ->
+            val path = req.url.encodedPath
+            when {
+                req.method == "GET" && path == "/drive/v3/files" -> {
+                    val q = req.url.queryParameter("q").orEmpty()
+                    when {
+                        q.contains("name='jizhang'") ->
+                            jsonResponse(req, 200, """{"files":[{"id":"folder-jizhang","name":"jizhang"}]}""")
+                        q.contains("name='sync_meta.json'") -> {
+                            val entries = metaFiles.joinToString(",") { (id, rev) ->
+                                """{"id":"$id","name":"sync_meta.json","headRevisionId":"$rev"}"""
+                            }
+                            jsonResponse(req, 200, """{"files":[$entries]}""")
+                        }
+                        else -> jsonResponse(req, 200, """{"files":[]}""")
+                    }
+                }
+                req.method == "GET" && path == "/drive/v3/files/folder-jizhang" ->
+                    jsonResponse(req, 200, """{"id":"folder-jizhang","trashed":false}""")
+                req.method == "PATCH" && path.startsWith("/upload/drive/v3/files/") -> {
+                    val id = path.substringAfterLast('/')
+                    updatedId = id
+                    val idx = metaFiles.indexOfFirst { it.first == id }
+                    if (idx >= 0) metaFiles[idx] = id to "rev2"
+                    jsonResponse(req, 200, """{"id":"$id"}""")
+                }
+                req.method == "DELETE" && path.startsWith("/drive/v3/files/") -> {
+                    val id = path.substringAfterLast('/')
+                    deletedIds.add(id)
+                    metaFiles.removeAll { it.first == id }
+                    jsonResponse(req, 204, "")
+                }
+                else -> error("Unexpected request: ${req.method} ${req.url}")
+            }
+        }
+
+        val cfg = WebDavConfig(
+            provider = CloudSyncProvider.GOOGLE_DRIVE,
+            remoteDir = "jizhang",
+            googleAccountEmail = "alice@gmail.com",
+            googleAuthorized = true
+        )
+
+        // 存在 2 份同名 sync_meta.json 时，条件写入必须报并发冲突
+        val conditionalFail = client.putFileConditional(
+            config = cfg,
+            fileName = "sync_meta.json",
+            content = """{"revision":2}""".toByteArray(),
+            contentType = "application/json",
+            expectedEtag = "meta-1:rev1",
+            createOnly = false
+        )
+        assertTrue(conditionalFail.exceptionOrNull() is RemotePreconditionFailedException)
+
+        // 强制覆盖 putFile 更新主文件并删除冗余副本
+        client.putFile(cfg, "sync_meta.json", """{"revision":2}""".toByteArray(), "application/json").getOrThrow()
+        assertEquals("meta-1", updatedId)
+        assertEquals(listOf("meta-2"), deletedIds)
+        assertEquals(1, metaFiles.size)
+
+        // 清理后后续条件写入恢复正常，不再陷入冲突死循环
+        val conditionalOk = client.putFileConditional(
+            config = cfg,
+            fileName = "sync_meta.json",
+            content = """{"revision":3}""".toByteArray(),
+            contentType = "application/json",
+            expectedEtag = "meta-1:rev2",
+            createOnly = false
+        )
+        assertTrue(conditionalOk.isSuccess)
+    }
 }

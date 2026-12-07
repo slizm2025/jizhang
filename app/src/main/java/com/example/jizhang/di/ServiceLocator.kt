@@ -33,7 +33,8 @@ object ServiceLocator {
         CategoryRepo(
             categoryDao = database.categoryDao(),
             recordDao = database.recordDao(),
-            database = database
+            database = database,
+            userPreferences = userPreferences
         )
     }
 
@@ -42,7 +43,8 @@ object ServiceLocator {
             database = database,
             recordDao = database.recordDao(),
             recordTagDao = database.recordTagDao(),
-            tagDao = database.tagDao()
+            tagDao = database.tagDao(),
+            userPreferences = userPreferences
         )
     }
 

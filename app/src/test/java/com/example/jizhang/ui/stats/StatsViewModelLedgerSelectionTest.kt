@@ -29,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.YearMonth
+import java.time.LocalDate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -137,6 +138,26 @@ class StatsViewModelLedgerSelectionTest {
         return vm
     }
 
+    @Test fun everyDayInAWeekUsesTheSameIsoWeekLastYear() = runBlocking {
+        val template = db.recordDao().getRecordById(102)!!
+        suspend fun add(day: String, cents: Long) {
+            db.recordDao().insert(template.copy(id = 0, occurredAt = DateRange.getDayRange(LocalDate.parse(day)).first, amountCents = cents))
+        }
+        add("2025-03-01", 5000)
+        add("2025-03-05", 10000)
+        add("2026-03-04", 20000)
+        val vm = createViewModel()
+        vm.selectGranularity(TimeGranularity.WEEK)
+        for (day in listOf("2026-03-02", "2026-03-08")) {
+            val date = LocalDate.parse(day)
+            vm.selectDate(date)
+            val state = withTimeout(10000) { vm.uiState.first {
+                it.granularity == TimeGranularity.WEEK && it.selectedDate == date && it.behaviorInsights?.yoyBaseline != null
+            } }
+            assertEquals(10000L, state.behaviorInsights!!.yoyBaseline!!.baselineExpenseCents)
+        }
+    }
+
     @Test
     fun archivedSavedIdFallbackToFirstActiveLedger() = runBlocking {
         preferences.setCurrentLedgerId(1L) // 归档账本 id
@@ -202,11 +223,17 @@ class StatsViewModelLedgerSelectionTest {
         val final = withTimeout(10000) {
             vm.uiState.first {
                 it.granularity == TimeGranularity.YEAR && it.selectedType == RecordType.INCOME &&
-                    it.selectedYear == testYm.year - 1 && it.behaviorInsights != null
+                    it.selectedYear == testYm.year - 1
             }
         }
         assertEquals(0L, final.periodExpenseCents)
-        assertEquals(0L, final.behaviorInsights!!.totalExpenseCents)
+        assertNull(final.behaviorInsights)
+        vm.selectType(RecordType.EXPENSE)
+        val expense = withTimeout(10000) {
+            vm.uiState.first { it.selectedType == RecordType.EXPENSE && it.behaviorInsights != null }
+        }
+        assertEquals(testYm.year - 1, expense.selectedYear)
+        assertEquals(0L, expense.behaviorInsights!!.totalExpenseCents)
     }
 
     @Test

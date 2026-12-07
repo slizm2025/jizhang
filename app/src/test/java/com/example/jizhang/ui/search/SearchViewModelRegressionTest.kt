@@ -109,6 +109,34 @@ class SearchViewModelRegressionTest {
         assertEquals(3L, final.results.single().id)
     }
 
+    @Test fun excludedRecordsKeepTheirExpenseCategoryFilter() = runBlocking {
+        db.categoryDao().insert(CategoryEntity(30, null, "交通", "", 0, RecordType.EXPENSE))
+        val entry = db.recordDao().getRecordById(1)!!.copy(type = RecordType.EXCLUDE)
+        db.recordDao().insertAll(listOf(entry.copy(id = 4), entry.copy(id = 5, categoryId = 30)))
+        val vm = SearchViewModel(recordRepo, ledgerRepo, categoryRepo)
+        store.put("search", vm)
+        withTimeout(10000) { vm.uiState.first { it.categories.size == 3 } }
+        vm.updatePrimaryCategoryId(10L)
+        vm.updateType(RecordType.EXCLUDE)
+        val state = withTimeout(10000) { vm.uiState.first { it.completedQuery?.type == RecordType.EXCLUDE } }
+        assertEquals(10L, state.filter.primaryCategoryId)
+        assertEquals(listOf(4L), state.results.map { it.id })
+    }
+
+    @Test fun noteDrillDownMatchesNormalizedGroupAndEditingRestoresGeneralSearch() = runBlocking {
+        val entry = db.recordDao().getRecordById(1)!!
+        db.recordDao().insertAll(listOf(entry.copy(id = 4, note = "  TEA   shop  ", amountCents = 1000),
+            entry.copy(id = 5, note = "Tea Shop", amountCents = 2000),
+            entry.copy(id = 6, note = "tea shop gift", amountCents = 5000)))
+        val vm = SearchViewModel(recordRepo, ledgerRepo, categoryRepo, initialKeyword = "tea shop", exactNote = true)
+        store.put("search", vm)
+        val exact = withTimeout(10000) { vm.uiState.first { it.completedQuery?.exactNote == true } }
+        assertEquals(3000L, exact.totalExpenseCents)
+        vm.updateKeyword("tea")
+        val general = withTimeout(10000) { vm.uiState.first { it.completedQuery?.keyword == "tea" } }
+        assertEquals(8000L, general.totalExpenseCents)
+    }
+
     @Test
     fun searchRouteKeywordPreservesPlusAndPercentWithoutDoubleDecode() {
         val route = Screen.Search.createRoute(keyword = "ChatGPT+ 50% off")

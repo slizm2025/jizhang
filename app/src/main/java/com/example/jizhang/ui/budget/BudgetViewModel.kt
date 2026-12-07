@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
+internal fun isOverBudget(usedCents: Long, budgetCents: Long): Boolean = usedCents > budgetCents
+
 data class BudgetCategoryItem(
     val budgetId: Long,
     val ledgerId: Long,
@@ -37,9 +39,11 @@ data class BudgetCategoryItem(
 
 data class BudgetUiState(
     val selectedYearMonth: YearMonth = YearMonth.now(DateRange.zoneId),
+    val totalBudgetId: Long? = null,
     val totalBudgetCents: Long = 0L,
     val totalUsedCents: Long = 0L,
     val totalBudgetLedgerId: Long? = null,
+    val hasGlobalTotalBudget: Boolean = false,
     val categoryBudgets: List<BudgetCategoryItem> = emptyList(),
     val availableCategories: List<CategoryEntity> = emptyList(),
     val currentLedgerId: Long? = null,
@@ -118,6 +122,7 @@ class BudgetViewModel(
                         }
 
                         val totalBudgetRow = effectiveBudgets.firstOrNull { it.first.categoryId == 0L }
+                        val hasGlobalTotalBudget = budgets.any { it.categoryId == 0L && it.ledgerId == 0L }
                         val totalBudget = totalBudgetRow?.second ?: 0L
                         val totalUsed = if (totalBudgetRow?.third == true) {
                             allSummary?.expenseCents ?: 0L
@@ -141,9 +146,11 @@ class BudgetViewModel(
 
                         BudgetUiState(
                             selectedYearMonth = ym,
+                            totalBudgetId = totalBudgetRow?.first?.id,
                             totalBudgetCents = totalBudget,
                             totalUsedCents = totalUsed,
                             totalBudgetLedgerId = totalBudgetRow?.first?.ledgerId,
+                            hasGlobalTotalBudget = hasGlobalTotalBudget,
                             categoryBudgets = catBudgetItems,
                             availableCategories = categories,
                             currentLedgerId = selectedLedgerId,

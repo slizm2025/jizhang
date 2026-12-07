@@ -250,4 +250,59 @@ class RecordRepoTest {
         assertNull(db.tagDao().getTagById(tempTagId))
         assertTrue(repo.getTagsForRecordSync(recordId).isEmpty())
     }
+
+    @Test
+    fun updateRecord_withOptimisticLock_detectsExternalModificationAndDeletion() = runBlocking {
+        val recordId = repo.insertRecord(
+            ledgerId = defaultLedgerId,
+            categoryId = defaultCategoryId,
+            amountCents = 2000L,
+            type = 0,
+            occurredAt = 1000L,
+            note = "原备注",
+            imagePath = null,
+            tagIds = listOf(tag1Id)
+        )
+        val snapshot = db.recordDao().getRecordById(recordId)!!
+
+        // 模拟云同步在后台修改了金额
+        val synced = snapshot.copy(amountCents = 8800L, updatedAt = snapshot.updatedAt + 500L)
+        db.recordDao().update(synced)
+
+        // 用户在旧快照基础上只改备注 -> 必须返回 Conflict 且绝不覆盖同步后的金额
+        val conflict = repo.updateRecord(
+            recordId = recordId,
+            ledgerId = defaultLedgerId,
+            categoryId = defaultCategoryId,
+            amountCents = 2000L,
+            type = 0,
+            occurredAt = 1000L,
+            note = "新备注",
+            imagePath = null,
+            tagIds = listOf(tag1Id),
+            expectedOriginal = snapshot,
+            expectedTagIds = setOf(tag1Id)
+        )
+        assertTrue(conflict is RecordUpdateResult.Conflict)
+        val afterConflict = db.recordDao().getRecordById(recordId)!!
+        assertEquals(8800L, afterConflict.amountCents)
+        assertEquals("原备注", afterConflict.note)
+
+        // 删除后再次更新 -> 返回 NotFound
+        repo.deleteRecord(recordId)
+        val missing = repo.updateRecord(
+            recordId = recordId,
+            ledgerId = defaultLedgerId,
+            categoryId = defaultCategoryId,
+            amountCents = 8800L,
+            type = 0,
+            occurredAt = 1000L,
+            note = "删除后保存",
+            imagePath = null,
+            tagIds = listOf(tag1Id),
+            expectedOriginal = afterConflict,
+            expectedTagIds = setOf(tag1Id)
+        )
+        assertEquals(RecordUpdateResult.NotFound, missing)
+    }
 }

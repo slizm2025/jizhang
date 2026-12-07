@@ -90,6 +90,23 @@ class BackupRestoreTest {
         assertOriginalData()
     }
 
+    @Test fun invalidFinancialRowsAreRejectedBeforeTakingASnapshot() = runBlocking {
+        val dto = JsonBackup.createBackupDto(database)
+        val payment = original.copy(recurringOccurrence = "bill:1")
+        val invalidRows = listOf(
+            listOf(original, original.copy(amountCents = 100)),
+            listOf(payment, payment.copy(id = original.id + 1)),
+            listOf(original.copy(amountCents = -1)),
+            listOf(original.copy(type = 99))
+        )
+        for (rows in invalidRows) {
+            val result = BackupRestore.fromJson(context, database, Json.encodeToString(dto.copy(records = rows)))
+            assertTrue(result.isFailure)
+            assertOriginalData()
+            assertTrue(BackupSnapshots.listSnapshots(context).isEmpty())
+        }
+    }
+
     @Test fun unsupportedBackupVersionDoesNotCreateOrDeleteSnapshots() = runBlocking {
         val old = oldSnapshots()
         val dto = JsonBackup.parseBackup(JsonBackup.createBackupJson(database)).copy(schemaVersion = 2)

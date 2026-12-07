@@ -12,12 +12,31 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+data class RemoteFileContent(
+    val bytes: ByteArray,
+    val etag: String? = null
+)
+
+class RemotePreconditionFailedException(message: String) : IOException(message)
+
 interface WebDavTransport {
     suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit>
     suspend fun testConnection(config: WebDavConfig): Result<String>
     suspend fun ensureDirectory(config: WebDavConfig): Result<Unit>
     suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?>
     suspend fun putFile(config: WebDavConfig, fileName: String, content: ByteArray, contentType: String): Result<Unit>
+
+    suspend fun getFileWithVersion(config: WebDavConfig, fileName: String): Result<RemoteFileContent?> =
+        getFile(config, fileName).map { bytes -> bytes?.let { RemoteFileContent(it, etag = null) } }
+
+    suspend fun putFileConditional(
+        config: WebDavConfig,
+        fileName: String,
+        content: ByteArray,
+        contentType: String,
+        expectedEtag: String?,
+        createOnly: Boolean = false
+    ): Result<Unit> = putFile(config, fileName, content, contentType)
 }
 
 class OkHttpWebDavClient(
@@ -119,7 +138,13 @@ class OkHttpWebDavClient(
         }.onFailure { if (it is CancellationException) throw it }
     }
 
-    override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> = withContext(Dispatchers.IO) {
+    override suspend fun getFile(config: WebDavConfig, fileName: String): Result<ByteArray?> =
+        getFileWithVersion(config, fileName).map { it?.bytes }
+
+    override suspend fun getFileWithVersion(
+        config: WebDavConfig,
+        fileName: String
+    ): Result<RemoteFileContent?> = withContext(Dispatchers.IO) {
         runCatching {
             validateConfig(config)
             val url = buildFileUrl(config, fileName)
@@ -133,7 +158,11 @@ class OkHttpWebDavClient(
 
             client.newCall(req).execute().use { resp ->
                 when (resp.code) {
-                    in 200..299 -> resp.body?.bytes() ?: ByteArray(0)
+                    in 200..299 -> {
+                        val bytes = resp.body?.bytes() ?: ByteArray(0)
+                        val etag = resp.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                        RemoteFileContent(bytes = bytes, etag = etag)
+                    }
                     404 -> null
                     401 -> throw IOException("WebDAV 认证失败（401），请检查账号或应用密码")
                     403 -> throw IOException("无权读取云端文件（403）")
@@ -148,21 +177,62 @@ class OkHttpWebDavClient(
         fileName: String,
         content: ByteArray,
         contentType: String
+    ): Result<Unit> = executePut(config, fileName, content, contentType, expectedEtag = null, createOnly = false)
+
+    override suspend fun putFileConditional(
+        config: WebDavConfig,
+        fileName: String,
+        content: ByteArray,
+        contentType: String,
+        expectedEtag: String?,
+        createOnly: Boolean
+    ): Result<Unit> {
+        val hasCondition = !expectedEtag.isNullOrBlank() || createOnly
+        val first = executePut(config, fileName, content, contentType, expectedEtag, createOnly)
+        if (!hasCondition || first.isSuccess) return first
+        val err = first.exceptionOrNull()
+        // 部分国产/轻量 WebDAV（如 Alist、部分 NAS/坚果云配置）不支持 If-Match / If-None-Match 会返回 400/405/501，
+        // 此时回退为普通 PUT，由上层发布前重拉与发布后回读核对兜底，避免兼容崩溃。
+        if (err is ConditionalHeaderUnsupportedException) {
+            return executePut(config, fileName, content, contentType, expectedEtag = null, createOnly = false)
+        }
+        return first
+    }
+
+    private suspend fun executePut(
+        config: WebDavConfig,
+        fileName: String,
+        content: ByteArray,
+        contentType: String,
+        expectedEtag: String?,
+        createOnly: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             validateConfig(config)
             val url = buildFileUrl(config, fileName)
             val auth = Credentials.basic(config.username.trim(), config.password, Charsets.UTF_8)
 
-            val req = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
                 .header("Authorization", auth)
                 .put(content.toRequestBody(contentType.toMediaType()))
-                .build()
+            val hasCondition = !expectedEtag.isNullOrBlank() || createOnly
+            if (!expectedEtag.isNullOrBlank()) {
+                builder.header("If-Match", expectedEtag)
+            } else if (createOnly) {
+                builder.header("If-None-Match", "*")
+            }
 
-            client.newCall(req).execute().use { resp ->
+            client.newCall(builder.build()).execute().use { resp ->
                 when (resp.code) {
                     in 200..299 -> Unit
+                    412 -> throw RemotePreconditionFailedException("云端版本已变更（HTTP 412）")
+                    400, 405, 501 -> {
+                        if (hasCondition) {
+                            throw ConditionalHeaderUnsupportedException("HTTP ${resp.code}")
+                        }
+                        throw IOException("上传云端文件失败（HTTP ${resp.code}）")
+                    }
                     401 -> throw IOException("WebDAV 认证失败（401），请检查账号或应用密码")
                     403 -> throw IOException("无权写入云端文件（403）")
                     507 -> throw IOException("云端网盘空间不足（507）")
@@ -171,6 +241,8 @@ class OkHttpWebDavClient(
             }
         }.onFailure { if (it is CancellationException) throw it }
     }
+
+    private class ConditionalHeaderUnsupportedException(message: String) : IOException(message)
 
     override suspend fun deleteFile(config: WebDavConfig, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

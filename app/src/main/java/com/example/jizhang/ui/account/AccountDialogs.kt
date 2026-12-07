@@ -41,6 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -284,7 +287,7 @@ fun TransferDialog(
     initialFromAccountId: Long? = null,
     editingTransfer: TransferWithAccountNames? = null,
     onDismiss: () -> Unit,
-    onSave: (
+    onSave: suspend (
         transferId: Long?,
         fromAccountId: Long,
         toAccountId: Long,
@@ -293,7 +296,7 @@ fun TransferDialog(
         occurredAt: Long,
         note: String
     ) -> Unit,
-    onDelete: ((Long) -> Unit)? = null
+    onDelete: (suspend (Long) -> Unit)? = null
 ) {
     val defaultFromId = editingTransfer?.fromAccountId
         ?: initialFromAccountId?.takeIf { id -> accounts.any { it.account.id == id } }
@@ -330,6 +333,26 @@ fun TransferDialog(
 
     val fromAcct = accounts.find { it.account.id == fromId }
     val toAcct = accounts.find { it.account.id == toId }
+    val scope = rememberCoroutineScope()
+    var submitting by remember { mutableStateOf(false) }
+
+    fun submit(operation: suspend () -> Unit) {
+        if (submitting) return
+        submitting = true
+        errorMsg = null
+        scope.launch {
+            try {
+                operation()
+                onDismiss()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errorMsg = error.message ?: "操作失败，请重试"
+            } finally {
+                submitting = false
+            }
+        }
+    }
 
     val parsedAmount = Money.parseToCentsOrNull(amountText) ?: 0L
     val parsedFee = if (feeText.isBlank()) 0L else (Money.parseToCentsOrNull(feeText) ?: -1L)
@@ -347,7 +370,7 @@ fun TransferDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
@@ -533,10 +556,8 @@ fun TransferDialog(
 
                 if (editingTransfer != null && onDelete != null) {
                     TextButton(
-                        onClick = {
-                            onDelete(editingTransfer.id)
-                            onDismiss()
-                        },
+                        enabled = !submitting,
+                        onClick = { submit { onDelete(editingTransfer.id) } },
                         colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
                         modifier = Modifier.align(Alignment.End)
                     ) {
@@ -577,16 +598,16 @@ fun TransferDialog(
                     } else {
                         selectedDate.atTime(LocalTime.NOON).atZone(DateRange.zoneId).toInstant().toEpochMilli()
                     }
-                    onSave(editingTransfer?.id, fromId, toId, amt, fee, occurredAt, note.trim())
-                    onDismiss()
+                    submit { onSave(editingTransfer?.id, fromId, toId, amt, fee, occurredAt, note.trim()) }
                 },
+                enabled = !submitting,
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(if (editingTransfer == null) "转账" else "保存")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -681,10 +702,19 @@ fun CalibrateBalanceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "账面 ¥${Money.formatCents(accountWithBalance.balanceCents)}",
+                    text = "截至当前账面 ¥${Money.formatCents(accountWithBalance.balanceCents)}",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (accountWithBalance.hasFutureEntries) {
+                    val fDelta = accountWithBalance.futureDeltaCents
+                    val fSign = if (fDelta >= 0L) "+" else "-"
+                    Text(
+                        text = "另有 ${accountWithBalance.futureEntryCount} 笔未来预记（$fSign¥${Money.formatCents(kotlin.math.abs(fDelta))}），不计入本次校准",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 OutlinedTextField(
                     value = targetText,

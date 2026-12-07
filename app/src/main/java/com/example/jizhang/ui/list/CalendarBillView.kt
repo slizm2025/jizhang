@@ -77,8 +77,7 @@ private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "�
 
 @Composable
 fun CalendarBillView(
-    yearMonth: YearMonth,
-    records: List<RecordWithCategoryAndTags>,
+    grid: CalendarMonthGrid,
     calendarSelection: LocalDate?,
     onSelectDate: (LocalDate) -> Unit,
     onSelectYearMonth: (YearMonth) -> Unit,
@@ -86,11 +85,9 @@ fun CalendarBillView(
     onLongClickRecord: (RecordWithCategoryAndTags) -> Unit,
     onAddRecordForDate: (LocalDate) -> Unit
 ) {
-    val today = remember { LocalDate.now(DateRange.zoneId) }
+    val today = grid.referenceDate
     val currentYm = remember(today) { YearMonth.from(today) }
-    val grid = remember(yearMonth, records, today) {
-        CalendarHeatmapHelper.buildMonthGrid(yearMonth, records, today)
-    }
+    val yearMonth = grid.yearMonth
 
     val selectedDate = calendarSelection?.takeIf { YearMonth.from(it) == yearMonth }
         ?: CalendarHeatmapHelper.defaultSelectedDate(yearMonth, grid.recordsByDate, today)
@@ -124,7 +121,7 @@ fun CalendarBillView(
         // 1. 月历热力图卡片（支持左右按钮 & 手势滑动切月）
         item(key = "calendar_grid_card") {
             AppleCard(
-                modifier = Modifier.pointerInput(yearMonth) {
+                modifier = Modifier.pointerInput(yearMonth, currentYm) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragAccumulated = 0f },
                         onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },

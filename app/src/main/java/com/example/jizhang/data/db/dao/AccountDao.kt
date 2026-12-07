@@ -12,8 +12,12 @@ import kotlinx.coroutines.flow.Flow
 
 data class AccountWithBalance(
     @Embedded val account: AccountEntity,
-    val balanceCents: Long
-)
+    val balanceCents: Long,
+    val futureDeltaCents: Long = 0L,
+    val futureEntryCount: Int = 0
+) {
+    val hasFutureEntries: Boolean get() = futureEntryCount > 0
+}
 
 data class AccountSumRow(
     val accountId: Long?,          // null 表示未关联账户
@@ -40,53 +44,68 @@ interface AccountDao {
 
     @Query(
         """
+        SELECT (SELECT COUNT(*) FROM accounts)
+            + (SELECT COUNT(*) FROM records)
+            + (SELECT COUNT(*) FROM account_transfers)
+            + (SELECT COUNT(*) FROM account_adjustments)
+        """
+    )
+    fun observeBalanceTablesChanged(): Flow<Int>
+
+    @Query(
+        """
         SELECT a.*,
             (
                 a.initialBalanceCents
-                + COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id), 0)
-                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id), 0)
-                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id), 0)
-                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id), 0)
-            ) AS balanceCents
+                + COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id AND r.occurredAt <= :asOf), 0)
+                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id AND t.occurredAt <= :asOf), 0)
+                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id AND t.occurredAt <= :asOf), 0)
+                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt <= :asOf), 0)
+            ) AS balanceCents,
+            (
+                COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id AND r.occurredAt > :asOf), 0)
+                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id AND t.occurredAt > :asOf), 0)
+                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id AND t.occurredAt > :asOf), 0)
+                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt > :asOf), 0)
+            ) AS futureDeltaCents,
+            (
+                (SELECT COUNT(*) FROM records r WHERE r.accountId = a.id AND r.type IN (0, 1) AND r.occurredAt > :asOf)
+                + (SELECT COUNT(*) FROM account_transfers t WHERE (t.toAccountId = a.id OR t.fromAccountId = a.id) AND t.occurredAt > :asOf)
+                + (SELECT COUNT(*) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt > :asOf)
+            ) AS futureEntryCount
         FROM accounts a
         ORDER BY a.archived ASC, a.sortOrder ASC, a.id ASC
         """
     )
-    fun getAllAccountsWithBalance(): Flow<List<AccountWithBalance>>
+    suspend fun getAllAccountsWithBalanceSync(asOf: Long): List<AccountWithBalance>
 
     @Query(
         """
         SELECT a.*,
             (
                 a.initialBalanceCents
-                + COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id), 0)
-                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id), 0)
-                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id), 0)
-                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id), 0)
-            ) AS balanceCents
-        FROM accounts a
-        WHERE a.id = :accountId
-        LIMIT 1
-        """
-    )
-    fun observeAccountWithBalance(accountId: Long): Flow<AccountWithBalance?>
-
-    @Query(
-        """
-        SELECT a.*,
+                + COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id AND r.occurredAt <= :asOf), 0)
+                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id AND t.occurredAt <= :asOf), 0)
+                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id AND t.occurredAt <= :asOf), 0)
+                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt <= :asOf), 0)
+            ) AS balanceCents,
             (
-                a.initialBalanceCents
-                + COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id), 0)
-                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id), 0)
-                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id), 0)
-                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id), 0)
-            ) AS balanceCents
+                COALESCE((SELECT SUM(CASE WHEN r.type = 1 THEN r.amountCents WHEN r.type = 0 THEN -r.amountCents ELSE 0 END) FROM records r WHERE r.accountId = a.id AND r.occurredAt > :asOf), 0)
+                + COALESCE((SELECT SUM(t.amountCents) FROM account_transfers t WHERE t.toAccountId = a.id AND t.occurredAt > :asOf), 0)
+                - COALESCE((SELECT SUM(t.amountCents + t.feeCents) FROM account_transfers t WHERE t.fromAccountId = a.id AND t.occurredAt > :asOf), 0)
+                + COALESCE((SELECT SUM(j.deltaCents) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt > :asOf), 0)
+            ) AS futureDeltaCents,
+            (
+                (SELECT COUNT(*) FROM records r WHERE r.accountId = a.id AND r.type IN (0, 1) AND r.occurredAt > :asOf)
+                + (SELECT COUNT(*) FROM account_transfers t WHERE (t.toAccountId = a.id OR t.fromAccountId = a.id) AND t.occurredAt > :asOf)
+                + (SELECT COUNT(*) FROM account_adjustments j WHERE j.accountId = a.id AND j.occurredAt > :asOf)
+            ) AS futureEntryCount
         FROM accounts a
         WHERE a.id = :accountId
         LIMIT 1
         """
     )
-    suspend fun getAccountWithBalanceSync(accountId: Long): AccountWithBalance?
+    suspend fun getAccountWithBalanceSync(accountId: Long, asOf: Long): AccountWithBalance?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(account: AccountEntity): Long

@@ -85,7 +85,8 @@ data class WebDavSyncState(
     val lastSyncedRevision: Long = 0L,
     val lastSyncedAt: Long = 0L,
     val lastSyncedHash: String = "",
-    val lastError: String? = null
+    val lastError: String? = null,
+    val pendingPlainCleanupFile: String? = null
 )
 
 @Serializable
@@ -98,8 +99,21 @@ data class RemoteSyncMeta(
     val encrypted: Boolean = false,
     val recordCount: Int = 0,
     val ledgerCount: Int = 0,
-    val appVersion: String = ""
-)
+    val appVersion: String = "",
+    val dataFileName: String? = null
+) {
+    fun resolvedDataFileName(): String {
+        val raw = dataFileName?.trim()?.takeIf { it.isNotEmpty() }
+        if (raw != null) {
+            require(!raw.contains('/') && !raw.contains('\\') && raw != "." && raw != "..") {
+                "云端元数据中的文件名无效"
+            }
+            return raw
+        }
+        return if (encrypted) WebDavSyncController.ENCRYPTED_DATA_FILE_NAME
+        else WebDavSyncController.PLAIN_DATA_FILE_NAME
+    }
+}
 
 enum class SyncDecision {
     UPLOAD_INITIAL,

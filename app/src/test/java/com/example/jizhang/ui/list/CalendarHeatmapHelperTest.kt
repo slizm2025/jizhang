@@ -12,6 +12,17 @@ import java.time.YearMonth
 
 class CalendarHeatmapHelperTest {
 
+    @Test
+    fun refreshedGridUsesNewReferenceDateAcrossMonthBoundary() {
+        val lastDay = LocalDate.of(2026, 12, 31)
+        val month = YearMonth.from(lastDay)
+        val before = CalendarHeatmapHelper.buildMonthGrid(month, emptyList(), lastDay)
+        val after = CalendarHeatmapHelper.buildMonthGrid(month, emptyList(), lastDay.plusDays(1))
+        assertEquals(before.referenceDate, before.weeks.flatten().filterNotNull().single { it.isToday }.date)
+        assertEquals(LocalDate.of(2027, 1, 1), after.referenceDate)
+        assertNull(after.weeks.flatten().filterNotNull().find { it.isToday })
+    }
+
     private fun fakeRecord(
         id: Long,
         date: LocalDate,

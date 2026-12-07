@@ -25,7 +25,7 @@ sealed class Screen(val route: String) {
     data object AccountDetail : Screen("account_detail/{accountId}") {
         fun createRoute(accountId: Long): String = "account_detail/$accountId"
     }
-    data object Search : Screen("search?categoryId={categoryId}&type={type}&from={from}&to={to}&ledgerId={ledgerId}&keyword={keyword}&accountId={accountId}") {
+    data object Search : Screen("search?categoryId={categoryId}&type={type}&from={from}&to={to}&ledgerId={ledgerId}&keyword={keyword}&accountId={accountId}&exactNote={exactNote}") {
         const val baseRoute = "search"
         const val ACCOUNT_FILTER_NONE = -2L
         const val ACCOUNT_FILTER_UNASSIGNED = -1L
@@ -37,7 +37,8 @@ sealed class Screen(val route: String) {
             to: Long = -1L,
             ledgerId: Long? = null,
             keyword: String? = null,
-            accountId: Long? = null
+            accountId: Long? = null,
+            exactNote: Boolean = false
         ): String {
             val encodedKeyword = if (!keyword.isNullOrBlank()) {
                 java.net.URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
@@ -45,7 +46,7 @@ sealed class Screen(val route: String) {
                 ""
             }
             val accountArg = accountId ?: ACCOUNT_FILTER_NONE
-            return "search?categoryId=$categoryId&type=$type&from=$from&to=$to&ledgerId=${ledgerId ?: -1L}&keyword=$encodedKeyword&accountId=$accountArg"
+            return "search?categoryId=$categoryId&type=$type&from=$from&to=$to&ledgerId=${ledgerId ?: -1L}&keyword=$encodedKeyword&accountId=$accountArg&exactNote=$exactNote"
         }
     }
     data object Settings : Screen("settings")

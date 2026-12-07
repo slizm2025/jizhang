@@ -50,9 +50,11 @@ data class ProfileUiState(
     val lastAutoRecordedYm: Int = 0,
     val salaryBreakdown: SalaryBreakdown = SalaryCalculator.calculate(UserProfile()),
     val isSubmitting: Boolean = false,
+    val isLoaded: Boolean = false,
     val accountModeEnabled: Boolean = false,
     val accounts: List<AccountEntity> = emptyList(),
-    val defaultIncomeAccountId: Long? = null
+    val defaultIncomeAccountId: Long? = null,
+    val configuredAccountArchived: Boolean = false
 ) {
     val currentYmInt: Int get() = DateRange.currentYearMonthInt()
     val hasRecordedThisMonth: Boolean get() = lastAutoRecordedYm == currentYmInt
@@ -72,6 +74,7 @@ class ProfileViewModel(
 
     private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val message: SharedFlow<String> = _message.asSharedFlow()
+    private var staleArchivedAccountId: Long? = null
 
     init {
         viewModelScope.launch {
@@ -83,10 +86,17 @@ class ProfileViewModel(
             } else {
                 saved.mode
             }
-            val resolvedAccountId = saved.defaultIncomeAccountId?.takeIf { id -> accounts.any { it.id == id } }
-                ?: accounts.firstOrNull()?.id
+            val savedAccountId = saved.defaultIncomeAccountId
+            val resolvedAccountId = when {
+                savedAccountId == null -> accounts.firstOrNull()?.id
+                accounts.any { it.id == savedAccountId } -> savedAccountId
+                else -> null
+            }
+            val archivedConfiguredAccount = savedAccountId != null && resolvedAccountId == null
+            staleArchivedAccountId = if (archivedConfiguredAccount) savedAccountId else null
             val initial = ProfileUiState(
                 mode = effectiveMode,
+                isLoaded = true,
                 isFirstSetup = saved.mode == UserIdentityMode.UNSET,
                 allowanceInput = formatYuanInput(saved.monthlyAllowanceCents),
                 allowanceDayInput = saved.allowanceDayOfMonth.toString(),
@@ -103,7 +113,8 @@ class ProfileViewModel(
                 lastAutoRecordedYm = saved.lastAutoRecordedYm,
                 accountModeEnabled = accountModeEnabled,
                 accounts = accounts,
-                defaultIncomeAccountId = resolvedAccountId
+                defaultIncomeAccountId = resolvedAccountId,
+                configuredAccountArchived = archivedConfiguredAccount
             )
             _uiState.value = initial.copy(
                 salaryBreakdown = SalaryCalculator.calculate(toProfile(initial))
@@ -132,7 +143,17 @@ class ProfileViewModel(
     }
     fun updateOtherDeduction(v: String) = updateState { it.copy(otherDeductionInput = v) }
     fun updateSalaryDay(v: String) = updateState { it.copy(salaryDayInput = v.filter(Char::isDigit).take(2)) }
-    fun selectIncomeAccount(accountId: Long?) = updateState { it.copy(defaultIncomeAccountId = accountId) }
+    fun selectIncomeAccount(accountId: Long?) {
+        if (accountId != null) {
+            staleArchivedAccountId = null
+        }
+        updateState {
+            it.copy(
+                defaultIncomeAccountId = accountId,
+                configuredAccountArchived = if (accountId != null) false else it.configuredAccountArchived
+            )
+        }
+    }
 
     private fun updateState(transform: (ProfileUiState) -> ProfileUiState) {
         _uiState.update { current ->
@@ -142,6 +163,7 @@ class ProfileViewModel(
     }
 
     fun saveProfile() {
+        if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             val profile = toProfile(_uiState.value)
             userPreferences.saveUserProfile(profile)
@@ -153,6 +175,7 @@ class ProfileViewModel(
     }
 
     fun disableIdentityMode(onDisabled: () -> Unit = {}) {
+        if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             val disabledProfile = toProfile(_uiState.value).copy(mode = UserIdentityMode.UNSET)
             userPreferences.saveUserProfile(disabledProfile)
@@ -164,6 +187,7 @@ class ProfileViewModel(
     }
 
     fun syncAllowanceToMonthlyBudget() {
+        if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             if (_uiState.value.isSubmitting) return@launch
             _uiState.update { it.copy(isSubmitting = true) }
@@ -202,6 +226,7 @@ class ProfileViewModel(
     }
 
     fun recordCurrentMonthIncome() {
+        if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             if (_uiState.value.isSubmitting) return@launch
             _uiState.update { it.copy(isSubmitting = true) }
@@ -221,8 +246,28 @@ class ProfileViewModel(
                 val incomeCategories = categoryRepo.getCategoriesByType(RecordType.INCOME).first()
                 val targetAccountId: Long? = if (state.accountModeEnabled) {
                     val activeAccounts = accountRepo.activeAccounts.first()
-                    state.defaultIncomeAccountId?.takeIf { id -> activeAccounts.any { it.id == id } }
-                        ?: activeAccounts.firstOrNull()?.id
+                    val selectedId = state.defaultIncomeAccountId
+                    if (selectedId == null) {
+                        _message.emit(
+                            if (state.configuredAccountArchived) "原入账账户已归档，请先重新选择入账账户"
+                            else "请先选择入账账户"
+                        )
+                        return@launch
+                    }
+                    val activeMatch = activeAccounts.find { it.id == selectedId }
+                    if (activeMatch == null) {
+                        staleArchivedAccountId = selectedId
+                        _uiState.update {
+                            it.copy(
+                                accounts = activeAccounts,
+                                defaultIncomeAccountId = null,
+                                configuredAccountArchived = true
+                            )
+                        }
+                        _message.emit("所选入账账户已归档或不存在，请先重新选择")
+                        return@launch
+                    }
+                    activeMatch.id
                 } else {
                     null
                 }
@@ -321,10 +366,7 @@ class ProfileViewModel(
         incomeCategories: List<com.example.jizhang.data.db.entity.CategoryEntity>
     ): Long {
         return incomeCategories.find { it.name == "工资" }?.id
-            ?: incomeCategories.find { it.name.contains("工资") }?.id
-            ?: incomeCategories.firstOrNull { it.parentId != null }?.id
-            ?: incomeCategories.firstOrNull()?.id
-            ?: categoryRepo.addCategory(null, "工资", "art:salary", 0xFF4F9A66.toInt(), RecordType.INCOME)
+            ?: error("请先在分类管理中添加可用的工资收入分类")
     }
 
     private fun resolveOccurredAt(ym: YearMonth, configuredDay: Int): Long {
@@ -350,7 +392,7 @@ class ProfileViewModel(
             otherDeductionCents = Money.parseToCents(state.otherDeductionInput).coerceAtLeast(0L),
             salaryDayOfMonth = state.salaryDayInput.toIntOrNull()?.coerceIn(1, 31) ?: 10,
             lastAutoRecordedYm = state.lastAutoRecordedYm,
-            defaultIncomeAccountId = state.defaultIncomeAccountId
+            defaultIncomeAccountId = state.defaultIncomeAccountId ?: staleArchivedAccountId
         )
     }
 

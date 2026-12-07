@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.TransferWithAccountNames
@@ -85,6 +89,17 @@ fun AccountDetailScreen(
     var showTransferDialog by remember { mutableStateOf(false) }
     var editingTransfer by remember { mutableStateOf<TransferWithAccountNames?>(null) }
     var deletingAdjustment by remember { mutableStateOf<AccountAdjustmentEntity?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBalances()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.message.collect { msg ->
@@ -237,6 +252,15 @@ fun AccountDetailScreen(
                                         color = if (acctBalance.balanceCents < 0L) LocalTeaColors.current.expense
                                         else MaterialTheme.colorScheme.onSurface
                                     )
+                                    if (acctBalance.hasFutureEntries) {
+                                        val fDelta = acctBalance.futureDeltaCents
+                                        val fSign = if (fDelta >= 0L) "+" else "-"
+                                        Text(
+                                            text = "含 ${acctBalance.futureEntryCount} 笔未来预记（$fSign¥${Money.formatCents(kotlin.math.abs(fDelta))}）未计入当前余额",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                                 if (acctBalance.account.archived) {
                                     Text(

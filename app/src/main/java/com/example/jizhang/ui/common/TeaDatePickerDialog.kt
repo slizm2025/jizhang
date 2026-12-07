@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -45,26 +48,39 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.jizhang.util.DateRange
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val WEEKDAY_HEADERS = listOf("一", "二", "三", "四", "五", "六", "日")
 private val PICKER_HEADER_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日")
+private val TIME_PRESETS = listOf(
+    "早间" to LocalTime.of(8, 30),
+    "午间" to LocalTime.of(12, 0),
+    "晚间" to LocalTime.of(19, 0),
+    "深夜" to LocalTime.of(23, 0)
+)
 
 /**
  * 「素雅茶笺」定制日期选择器弹窗，替代原生系统 DatePickerDialog，保持与全站日历/卡片完全一致的视觉语言。
+ * 传入 [initialTime] 与 [onConfirmDateTime] 时同时支持精确消费时段/时分选择。
  */
 @Composable
 fun TeaDatePickerDialog(
     initialDate: LocalDate,
     title: String = "选择日期",
+    initialTime: LocalTime? = null,
+    onConfirmDateTime: ((LocalDate, LocalTime) -> Unit)? = null,
     onDismiss: () -> Unit,
-    onConfirm: (LocalDate) -> Unit
+    onConfirm: (LocalDate) -> Unit = {}
 ) {
     val today = remember { LocalDate.now(DateRange.zoneId) }
     var selectedDate by remember(initialDate) { mutableStateOf(initialDate) }
+    var selectedTime by remember(initialTime) { mutableStateOf(initialTime ?: LocalTime.NOON) }
     var displayMonth by remember(initialDate) { mutableStateOf(YearMonth.from(initialDate)) }
     var pickingYear by remember { mutableStateOf(false) }
+    val showTimePicker = initialTime != null && onConfirmDateTime != null
 
     val yearList = remember(today) {
         ((today.year - 12)..(today.year + 8)).toList().reversed()
@@ -89,7 +105,11 @@ fun TeaDatePickerDialog(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = selectedDate.format(PICKER_HEADER_FMT),
+                        text = if (showTimePicker) {
+                            "${selectedDate.format(PICKER_HEADER_FMT)} ${String.format(Locale.US, "%02d:%02d", selectedTime.hour, selectedTime.minute)}"
+                        } else {
+                            selectedDate.format(PICKER_HEADER_FMT)
+                        },
                         fontFamily = FontFamily.Serif,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -104,6 +124,9 @@ fun TeaDatePickerDialog(
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
                         .appleClickable(role = Role.Button, pressedScale = 0.94f) {
                             selectedDate = today
+                            if (showTimePicker) {
+                                selectedTime = LocalTime.now(DateRange.zoneId).withSecond(0).withNano(0)
+                            }
                             displayMonth = YearMonth.from(today)
                             pickingYear = false
                         }
@@ -296,11 +319,110 @@ fun TeaDatePickerDialog(
                         }
                     }
                 }
+
+                if (showTimePicker) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "消费时间",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TimeStepperButton("-") {
+                                    selectedTime = selectedTime.withHour((selectedTime.hour + 23) % 24)
+                                }
+                                Text(
+                                    text = String.format(Locale.US, "%02d", selectedTime.hour),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                )
+                                TimeStepperButton("+") {
+                                    selectedTime = selectedTime.withHour((selectedTime.hour + 1) % 24)
+                                }
+                                Text(":", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                TimeStepperButton("-") {
+                                    selectedTime = selectedTime.withMinute((selectedTime.minute + 55) % 60)
+                                }
+                                Text(
+                                    text = String.format(Locale.US, "%02d", selectedTime.minute),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                )
+                                TimeStepperButton("+") {
+                                    selectedTime = selectedTime.withMinute((selectedTime.minute + 5) % 60)
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TIME_PRESETS.forEach { (label, presetTime) ->
+                                val active = selectedTime.hour == presetTime.hour && selectedTime.minute == presetTime.minute
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (active) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .appleClickable(role = Role.Button, pressedScale = 0.94f) {
+                                            selectedTime = presetTime
+                                        }
+                                        .padding(vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(selectedDate) },
+                onClick = {
+                    if (showTimePicker) {
+                        onConfirmDateTime?.invoke(selectedDate, selectedTime)
+                    } else {
+                        onConfirm(selectedDate)
+                    }
+                },
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text("确定", fontWeight = FontWeight.SemiBold)
@@ -312,4 +434,27 @@ fun TeaDatePickerDialog(
             }
         }
     )
+}
+
+@Composable
+private fun TimeStepperButton(
+    symbol: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .appleClickable(role = Role.Button, pressedScale = 0.9f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (symbol == "+") Icons.Default.Add else Icons.Default.Remove,
+            contentDescription = if (symbol == "+") "增加" else "减少",
+            modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }

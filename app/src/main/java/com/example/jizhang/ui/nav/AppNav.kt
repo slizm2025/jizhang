@@ -177,10 +177,10 @@ fun AppNav(
         composable(Screen.Stats.route) {
             StatsScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToSearch = { categoryId, type, from, to, ledgerId ->
-                    navController.navigate(Screen.Search.createRoute(categoryId, type, from, to, ledgerId))
+                onNavigateToSearch = { categoryId, type, from, to, ledgerId, accountId ->
+                    navController.navigate(Screen.Search.createRoute(categoryId, type, from, to, ledgerId, accountId = accountId))
                 },
-                onNavigateToKeywordSearch = { keyword, type, from, to, ledgerId ->
+                onNavigateToKeywordSearch = { keyword, type, from, to, ledgerId, accountId ->
                     navController.navigate(
                         Screen.Search.createRoute(
                             categoryId = -1L,
@@ -188,7 +188,9 @@ fun AppNav(
                             from = from,
                             to = to,
                             ledgerId = ledgerId,
-                            keyword = keyword
+                            keyword = keyword,
+                            exactNote = true,
+                            accountId = accountId
                         )
                     )
                 },
@@ -262,6 +264,7 @@ fun AppNav(
                 navArgument("to") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("ledgerId") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("keyword") { type = NavType.StringType; defaultValue = "" },
+                navArgument("exactNote") { type = NavType.BoolType; defaultValue = false },
                 navArgument("accountId") { type = NavType.LongType; defaultValue = Screen.Search.ACCOUNT_FILTER_NONE }
             )
         ) { entry ->
@@ -278,6 +281,7 @@ fun AppNav(
                 initialTo = entry.arguments?.getLong("to")?.takeIf { it >= 0 },
                 initialLedgerId = entry.arguments?.getLong("ledgerId")?.takeIf { it >= 0 },
                 initialKeyword = decodedKeyword,
+                exactNote = entry.arguments?.getBoolean("exactNote") == true,
                 initialAccountId = initialAccountId
             )
         }

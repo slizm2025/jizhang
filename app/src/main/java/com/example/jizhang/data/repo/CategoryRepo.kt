@@ -1,16 +1,20 @@
 package com.example.jizhang.data.repo
 
 import androidx.room.withTransaction
+import com.example.jizhang.data.backup.BackupRestore
+import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.dao.CategoryDao
 import com.example.jizhang.data.db.dao.RecordDao
 import com.example.jizhang.data.db.entity.CategoryEntity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 class CategoryRepo(
     private val categoryDao: CategoryDao,
     private val recordDao: RecordDao? = null,
-    private val database: AppDatabase? = null
+    private val database: AppDatabase? = null,
+    private val userPreferences: UserPreferences? = null
 ) {
     val allActiveCategories: Flow<List<CategoryEntity>> = categoryDao.getAllActiveCategories()
     val allCategories: Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
@@ -108,10 +112,17 @@ class CategoryRepo(
         }
 
         val db = database
-        return if (db != null) {
-            db.withTransaction { performMigration() }
-        } else {
-            performMigration()
+        return BackupRestore.withExclusiveAccess {
+            val count = if (db != null) db.withTransaction { performMigration() } else performMigration()
+            userPreferences?.let { prefs ->
+                val bills = prefs.recurringBills.first()
+                if (bills.any { it.categoryId == sourceCategoryId }) {
+                    prefs.saveRecurringBills(bills.map { bill ->
+                        if (bill.categoryId == sourceCategoryId) bill.copy(categoryId = targetCategoryId) else bill
+                    })
+                }
+            }
+            count
         }
     }
 }

@@ -13,6 +13,7 @@ import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
+import com.example.jizhang.data.repo.RecordUpdateResult
 import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.ui.common.evaluateSimpleExpression
 import com.example.jizhang.util.DateRange
@@ -32,6 +33,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+sealed interface RecordEditConflict {
+    data object Deleted : RecordEditConflict
+    data object ModifiedExternally : RecordEditConflict
+}
+
 data class RecordUiState(
     val editingRecordId: Long? = null,
     val type: Int = RecordType.EXPENSE,
@@ -50,6 +56,7 @@ data class RecordUiState(
     val accounts: List<AccountEntity> = emptyList(),
     val selectedAccountId: Long? = null,
     val editingLegacyUnassignedAccount: Boolean = false,
+    val editConflict: RecordEditConflict? = null,
     val isSaved: Boolean = false,
     val isLoading: Boolean = true
 )
@@ -65,10 +72,11 @@ class RecordViewModel(
     private val _uiState = MutableStateFlow(RecordUiState())
     val uiState: StateFlow<RecordUiState> = _uiState.asStateFlow()
 
-    private val _message = MutableSharedFlow<String>()
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
     @Volatile private var isSaving = false
     val message: SharedFlow<String> = _message.asSharedFlow()
     private var originalRecord: RecordEntity? = null
+    private var originalTagIds: Set<Long>? = null
     private var typeJob: Job? = null
     private var initialDateApplied = false
     private var initialAccountApplied = false
@@ -123,18 +131,20 @@ class RecordViewModel(
         }
     }
 
-    fun loadRecordForEdit(recordId: Long) {
-        if (_uiState.value.editingRecordId == recordId) return
-        _uiState.update { it.copy(editingRecordId = recordId, isLoading = true) }
+    fun loadRecordForEdit(recordId: Long, forceReload: Boolean = false) {
+        if (!forceReload && _uiState.value.editingRecordId == recordId) return
+        _uiState.update { it.copy(editingRecordId = recordId, editConflict = null, isLoading = true) }
         viewModelScope.launch {
             initJob.join()
             val record = recordRepo.getRecordById(recordId)
             if (record == null) {
+                _uiState.update { it.copy(isLoading = false, editConflict = RecordEditConflict.Deleted) }
                 _message.emit("记录已不存在，请返回列表")
                 return@launch
             }
             originalRecord = record
             val tags = recordRepo.getTagsForRecordSync(recordId).map { it.id }.toSet()
+            originalTagIds = tags
             val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), record.type, record.categoryId)
             val ledgers = ledgerRepo.allLedgers.first().filter { !it.archived || it.id == record.ledgerId }
             val accounts = accountRepo.allAccounts.first().filter { !it.archived || it.id == record.accountId }
@@ -161,11 +171,21 @@ class RecordViewModel(
                     ledgers = ledgers,
                     accounts = accounts,
                     selectedAccountId = record.accountId,
-                    editingLegacyUnassignedAccount = record.accountId == null,
+                    editingLegacyUnassignedAccount = record.type != RecordType.EXCLUDE && record.accountId == null,
+                    editConflict = null,
                     isLoading = false
                 )
             }
         }
+    }
+
+    fun reloadEditingRecord() {
+        val id = _uiState.value.editingRecordId ?: return
+        loadRecordForEdit(id, forceReload = true)
+    }
+
+    fun dismissEditConflict() {
+        _uiState.update { it.copy(editConflict = null) }
     }
 
     fun setType(type: Int) {
@@ -177,12 +197,26 @@ class RecordViewModel(
                 val categories = RecordFormOptions.categories(categoryRepo.allCategories.first(), type, retainedId)
                 val defaultCategory = categories.find { it.id == _uiState.value.selectedCategoryId }
                     ?: RecordFormOptions.defaultCategory(categories)
+                val current = _uiState.value
+                val shouldPreselectAccount = type != RecordType.EXCLUDE &&
+                    current.accountModeEnabled &&
+                    current.selectedAccountId == null &&
+                    !(current.editingRecordId != null && current.editingLegacyUnassignedAccount)
+                val preselectedAccountId = if (shouldPreselectAccount) {
+                    val activeAccounts = current.accounts.filter { !it.archived }
+                    val lastUsed = userPreferences.lastUsedAccountId.first()
+                    lastUsed?.takeIf { id -> activeAccounts.any { it.id == id } }
+                        ?: activeAccounts.firstOrNull()?.id
+                } else {
+                    current.selectedAccountId
+                }
                 _uiState.update {
                     it.copy(
                         type = type,
                         categories = categories,
                         selectedPrimaryCategoryId = defaultCategory?.parentId ?: defaultCategory?.id ?: 0L,
                         selectedCategoryId = defaultCategory?.id ?: 0L,
+                        selectedAccountId = if (it.selectedAccountId == null) preselectedAccountId else it.selectedAccountId,
                         isLoading = false
                     )
                 }
@@ -222,6 +256,11 @@ class RecordViewModel(
 
     fun setOccurredAt(time: Long) {
         _uiState.update { it.copy(occurredAt = time) }
+    }
+
+    fun setOccurredDateTime(date: LocalDate, time: LocalTime) {
+        val millis = date.atTime(time).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+        _uiState.update { it.copy(occurredAt = millis) }
     }
 
     fun setInitialDateEpochDay(epochDay: Long) {
@@ -313,7 +352,7 @@ class RecordViewModel(
                     }
                 }
                 if (state.editingRecordId != null) {
-                    recordRepo.updateRecord(
+                    val result = recordRepo.updateRecord(
                         recordId = state.editingRecordId,
                         ledgerId = state.selectedLedgerId,
                         categoryId = state.selectedCategoryId,
@@ -324,8 +363,23 @@ class RecordViewModel(
                         imagePath = state.imagePath,
                         tagIds = state.selectedTagIds.toList(),
                         accountId = resolvedAccountId,
-                        preserveExistingAccount = !state.accountModeEnabled
+                        preserveExistingAccount = !state.accountModeEnabled,
+                        expectedOriginal = originalRecord,
+                        expectedTagIds = originalTagIds
                     )
+                    when (result) {
+                        RecordUpdateResult.Updated -> Unit
+                        RecordUpdateResult.NotFound -> {
+                            _uiState.update { it.copy(editConflict = RecordEditConflict.Deleted) }
+                            _message.emit("原记录已被删除，未能保存修改")
+                            return@launch
+                        }
+                        is RecordUpdateResult.Conflict -> {
+                            _uiState.update { it.copy(editConflict = RecordEditConflict.ModifiedExternally) }
+                            _message.emit("该记录已被云同步或其他操作修改，请刷新核对后再保存")
+                            return@launch
+                        }
+                    }
                 } else {
                     recordRepo.insertRecord(
                         ledgerId = state.selectedLedgerId,

@@ -315,4 +315,110 @@ class AccountSystemTest {
         assertEquals(2500_00L, afterDisable.monthlyAllowanceCents)
         assertEquals(15, afterDisable.salaryDayOfMonth)
     }
+
+    @Test
+    fun futureExpenseExcludedFromDisplayBalanceAndCalibrationWithoutBogusAdjustment() = runBlocking {
+        val (ledgerId, cats) = seedLedgerAndCategories()
+        val acctId = accountRepo.createAccount("工资卡", "acct:bank_card", -1, initialBalanceCents = 1000_00L)
+        val now = System.currentTimeMillis()
+        val tomorrow = now + 86_400_000L
+
+        // 预记明天支出 ¥200
+        recordRepo.insertRecord(
+            ledgerId = ledgerId,
+            categoryId = cats.first,
+            amountCents = 200_00L,
+            type = RecordType.EXPENSE,
+            occurredAt = tomorrow,
+            note = "明日预定扣款",
+            imagePath = null,
+            tagIds = emptyList(),
+            accountId = acctId
+        )
+
+        // 今天展示的当前余额仍为 ¥1,000，且标注存在 1 笔未来预记 (-¥200)
+        val todayBalance = accountRepo.allAccountsWithBalance.first().single { it.account.id == acctId }
+        assertEquals(1000_00L, todayBalance.balanceCents)
+        assertEquals(-200_00L, todayBalance.futureDeltaCents)
+        assertEquals(1, todayBalance.futureEntryCount)
+        assertTrue(todayBalance.hasFutureEntries)
+
+        // 今天按真实余额 ¥1,000 校准 -> 差额为 0，绝不写入 +¥200 的虚假调整
+        assertEquals(0L, accountRepo.calibrateBalance(acctId, 1000_00L, occurredAt = now))
+        assertTrue(accountRepo.getAdjustmentsForAccount(acctId).first().isEmpty())
+
+        // 今天按真实余额 ¥950 校准 -> 仅写入 -¥50 调整，明天扣款后账户自然为 ¥750
+        assertEquals(-50_00L, accountRepo.calibrateBalance(acctId, 950_00L, occurredAt = now))
+        val tomorrowAfterDue = accountRepo.getAccountWithBalanceAt(acctId, asOf = tomorrow + 1000L)!!
+        assertEquals(750_00L, tomorrowAfterDue.balanceCents)
+        assertEquals(0, tomorrowAfterDue.futureEntryCount)
+    }
+
+    @Test
+    fun updatingRecordAmountAndRefreshingBalancesAfterClockAdvancesReflectImmediately() = runBlocking {
+        val (ledgerId, cats) = seedLedgerAndCategories()
+        var currentNow = 1_700_000_000_000L
+        val clockRepo = AccountRepo(
+            db,
+            db.accountDao(),
+            db.accountTransferDao(),
+            db.accountAdjustmentDao(),
+            db.recordDao(),
+            nowProvider = { currentNow }
+        )
+        val acctId = clockRepo.createAccount("微信", "acct:wechat", -1, initialBalanceCents = 1000_00L)
+
+        // 插入一笔当前支出 ¥100 与一笔未来预记支出 ¥300
+        val recId = recordRepo.insertRecord(
+            ledgerId = ledgerId,
+            categoryId = cats.first,
+            amountCents = 100_00L,
+            type = RecordType.EXPENSE,
+            occurredAt = currentNow - 1000L,
+            note = "当下支出",
+            imagePath = null,
+            tagIds = emptyList(),
+            accountId = acctId
+        )
+        recordRepo.insertRecord(
+            ledgerId = ledgerId,
+            categoryId = cats.first,
+            amountCents = 300_00L,
+            type = RecordType.EXPENSE,
+            occurredAt = currentNow + 3_600_000L,
+            note = "1小时后扣款",
+            imagePath = null,
+            tagIds = emptyList(),
+            accountId = acctId
+        )
+
+        val initial = clockRepo.allAccountsWithBalance.first().single { it.account.id == acctId }
+        assertEquals(900_00L, initial.balanceCents)
+        assertEquals(-300_00L, initial.futureDeltaCents)
+        assertEquals(1, initial.futureEntryCount)
+
+        // 仅修改既有流水金额（总行数不变）：余额必须同步刷新为 ¥750
+        recordRepo.updateRecord(
+            recordId = recId,
+            ledgerId = ledgerId,
+            categoryId = cats.first,
+            amountCents = 250_00L,
+            type = RecordType.EXPENSE,
+            occurredAt = currentNow - 1000L,
+            note = "改大金额",
+            imagePath = null,
+            tagIds = emptyList(),
+            accountId = acctId
+        )
+        val afterUpdate = clockRepo.allAccountsWithBalance.first().single { it.account.id == acctId }
+        assertEquals(750_00L, afterUpdate.balanceCents)
+
+        // 时间推进越过未来预记并触发 refreshBalances() -> 扣款自动计入当前余额（¥450）
+        currentNow += 7_200_000L
+        clockRepo.refreshBalances()
+        val afterClockAdvance = clockRepo.allAccountsWithBalance.first().single { it.account.id == acctId }
+        assertEquals(450_00L, afterClockAdvance.balanceCents)
+        assertEquals(0L, afterClockAdvance.futureDeltaCents)
+        assertEquals(0, afterClockAdvance.futureEntryCount)
+    }
 }
