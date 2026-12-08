@@ -3,6 +3,7 @@ package com.example.jizhang.data.backup
 import androidx.room.withTransaction
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.AccountAdjustmentEntity
 import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.AccountTransferEntity
 import com.example.jizhang.data.db.entity.CategoryEntity
@@ -29,21 +30,27 @@ object CsvExport {
         database: AppDatabase,
         userPreferences: UserPreferences? = null
     ): String {
-        val accountModeEnabled = userPreferences?.accountModeEnabled?.first() ?: false
-        val snapshot = database.withTransaction {
-            val recs = database.recordDao().getAllRecords().first()
-            val leds = database.ledgerDao().getAllLedgers().first().associateBy { it.id }
-            val cats = database.categoryDao().getAllCategories().first().associateBy { it.id }
-            val tgs = database.tagDao().getAllTags().first().associateBy { it.id }
-            val rTags = database.recordTagDao().getAllRecordTags().groupBy { it.recordId }
-            val accts = database.accountDao().getAllAccounts().first().associateBy { it.id }
-            val transfers = database.accountTransferDao().getAllTransfers().first()
-            SnapshotData(recs, leds, cats, tgs, rTags, accts, transfers)
+        val (accountModeEnabled, snapshot) = BackupRestore.withExclusiveAccess {
+            val enabled = userPreferences?.accountModeEnabled?.first() ?: false
+            val data = database.withTransaction {
+                val recs = database.recordDao().getAllRecords().first()
+                val leds = database.ledgerDao().getAllLedgers().first().associateBy { it.id }
+                val cats = database.categoryDao().getAllCategories().first().associateBy { it.id }
+                val tgs = database.tagDao().getAllTags().first().associateBy { it.id }
+                val rTags = database.recordTagDao().getAllRecordTags().groupBy { it.recordId }
+                val accts = database.accountDao().getAllAccounts().first().associateBy { it.id }
+                val transfers = database.accountTransferDao().getAllTransfers().first()
+                val adjustments = database.accountAdjustmentDao().getAllAdjustments().first()
+                SnapshotData(recs, leds, cats, tgs, rTags, accts, transfers, adjustments)
+            }
+            enabled to data
         }
 
         val includeAccounts = accountModeEnabled ||
+            snapshot.accounts.values.any { it.initialBalanceCents != 0L } ||
             snapshot.records.any { it.accountId != null } ||
-            snapshot.transfers.isNotEmpty()
+            snapshot.transfers.isNotEmpty() ||
+            snapshot.adjustments.isNotEmpty()
 
         return withContext(Dispatchers.Default) {
             val sb = StringBuilder()
@@ -60,15 +67,33 @@ object CsvExport {
                     appendRecordRow(sb, record, snapshot, includeAccounts = false)
                 }
             } else {
-                val merged: List<Pair<Long, () -> Unit>> = buildList {
+                val merged: List<CsvTimelineRow> = buildList {
+                    for (account in snapshot.accounts.values.filter { it.initialBalanceCents != 0L }) {
+                        add(CsvTimelineRow(account.createdAt, -1, account.id) {
+                            sb.append("${DateRange.formatDate(account.createdAt)},${DateRange.formatTime(account.createdAt)},,${escapeCsvText(account.name)},,,期初余额,${Money.formatCentsPlain(account.initialBalanceCents)},,\n")
+                        })
+                    }
                     for (record in snapshot.records) {
-                        add(record.occurredAt to { appendRecordRow(sb, record, snapshot, includeAccounts = true) })
+                        add(CsvTimelineRow(record.occurredAt, 0, record.id) {
+                            appendRecordRow(sb, record, snapshot, includeAccounts = true)
+                        })
                     }
                     for (transfer in snapshot.transfers) {
-                        add(transfer.occurredAt to { appendTransferRow(sb, transfer, snapshot.accounts) })
+                        add(CsvTimelineRow(transfer.occurredAt, 1, transfer.id) {
+                            appendTransferRow(sb, transfer, snapshot.accounts)
+                        })
                     }
-                }.sortedByDescending { it.first }
-                merged.forEach { it.second() }
+                    for (adjustment in snapshot.adjustments) {
+                        add(CsvTimelineRow(adjustment.occurredAt, 2, adjustment.id) {
+                            appendAdjustmentRow(sb, adjustment, snapshot.accounts)
+                        })
+                    }
+                }.sortedWith(
+                    compareByDescending<CsvTimelineRow> { it.occurredAt }
+                        .thenBy { it.kindOrder }
+                        .thenByDescending { it.id }
+                )
+                merged.forEach { it.emit() }
             }
 
             sb.toString()
@@ -110,7 +135,8 @@ object CsvExport {
         val amountStr = escapeCsv(Money.formatCentsPlain(record.amountCents))
         val noteEscaped = escapeCsvText(record.note)
 
-        val tagList = snapshot.recordTags[record.id]?.mapNotNull { snapshot.tags[it.tagId]?.name } ?: emptyList()
+        val tagList = snapshot.recordTags[record.id].orEmpty().mapNotNull { snapshot.tags[it.tagId] }
+            .sortedWith(compareBy({ it.sortOrder }, { it.id })).map { it.name }
         val tagStr = escapeCsvText(tagList.joinToString(";"))
 
         if (includeAccounts) {
@@ -140,7 +166,30 @@ object CsvExport {
         val rawNote = listOf(transfer.note.trim(), feeSuffix).filter { it.isNotEmpty() }.joinToString(" · ")
         val noteEscaped = escapeCsvText(rawNote)
         sb.append("$dateStr,$timeStr,,$accountCol,,,转账,$amountStr,$noteEscaped,\n")
+        if (transfer.feeCents > 0) {
+            sb.append("$dateStr,$timeStr,,${escapeCsvText(fromName)},,,转账手续费,${Money.formatCentsPlain(transfer.feeCents)},,\n")
+        }
     }
+
+    private fun appendAdjustmentRow(
+        sb: StringBuilder,
+        adjustment: AccountAdjustmentEntity,
+        accounts: Map<Long, AccountEntity>
+    ) {
+        val dateStr = escapeCsv(DateRange.formatDate(adjustment.occurredAt))
+        val timeStr = escapeCsv(DateRange.formatTime(adjustment.occurredAt))
+        val accountCol = escapeCsvText(accounts[adjustment.accountId]?.name ?: "未知账户")
+        val amountStr = escapeCsv(Money.formatCentsPlain(adjustment.deltaCents))
+        val noteEscaped = escapeCsvText(adjustment.note)
+        sb.append("$dateStr,$timeStr,,$accountCol,,,余额校准,$amountStr,$noteEscaped,\n")
+    }
+
+    private data class CsvTimelineRow(
+        val occurredAt: Long,
+        val kindOrder: Int,
+        val id: Long,
+        val emit: () -> Unit
+    )
 
     private data class SnapshotData(
         val records: List<RecordEntity>,
@@ -149,7 +198,8 @@ object CsvExport {
         val tags: Map<Long, TagEntity>,
         val recordTags: Map<Long, List<RecordTagEntity>>,
         val accounts: Map<Long, AccountEntity>,
-        val transfers: List<AccountTransferEntity>
+        val transfers: List<AccountTransferEntity>,
+        val adjustments: List<AccountAdjustmentEntity>
     )
 
     /**
@@ -157,7 +207,8 @@ object CsvExport {
      * 若首字符为 =, +, -, @, \t, \r，则前置单引号中和公式语义，再执行标准 RFC 4180 转义。
      */
     internal fun escapeCsvText(value: String): String {
-        val neutralized = if (value.isNotEmpty() && value[0] in FORMULA_TRIGGER_CHARS) {
+        val neutralized = if (value.firstOrNull() in listOf('\t', '\r', '\n') ||
+            value.dropWhile { it.isWhitespace() || it.isISOControl() || it == '\uFEFF' }.firstOrNull()?.let { it in FORMULA_TRIGGER_CHARS } == true) {
             "'$value"
         } else {
             value

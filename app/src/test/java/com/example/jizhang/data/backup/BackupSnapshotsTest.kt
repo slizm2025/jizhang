@@ -298,8 +298,30 @@ class BackupSnapshotsTest {
               "schemaVersion": 1,
               "exportedAt": 1700000000000,
               "appVersion": "1.0.0",
-              "ledgers": [],
-              "categories": [],
+              "ledgers": [
+                {
+                  "id": 1,
+                  "name": "日常",
+                  "icon": "art:ledger_daily",
+                  "colorArgb": -1,
+                  "archived": false,
+                  "sortOrder": 0,
+                  "createdAt": 1700000000000
+                }
+              ],
+              "categories": [
+                {
+                  "id": 2,
+                  "parentId": null,
+                  "name": "餐饮",
+                  "icon": "art:food",
+                  "colorArgb": -1,
+                  "type": 0,
+                  "sortOrder": 0,
+                  "hidden": false,
+                  "isPreset": false
+                }
+              ],
               "tags": [],
               "records": [],
               "recordTags": [],
@@ -359,8 +381,30 @@ class BackupSnapshotsTest {
               "schemaVersion": 1,
               "exportedAt": 1700000000000,
               "appVersion": "1.0.0",
-              "ledgers": [],
-              "categories": [],
+              "ledgers": [
+                {
+                  "id": 1,
+                  "name": "日常",
+                  "icon": "art:ledger_daily",
+                  "colorArgb": -1,
+                  "archived": false,
+                  "sortOrder": 0,
+                  "createdAt": 1700000000000
+                }
+              ],
+              "categories": [
+                {
+                  "id": 2,
+                  "parentId": null,
+                  "name": "餐饮",
+                  "icon": "art:food",
+                  "colorArgb": -1,
+                  "type": 0,
+                  "sortOrder": 0,
+                  "hidden": false,
+                  "isPreset": false
+                }
+              ],
               "tags": [],
               "records": [],
               "recordTags": [],

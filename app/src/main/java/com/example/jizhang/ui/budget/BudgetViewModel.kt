@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.YearMonth
+import kotlin.math.roundToLong
 
 internal fun isOverBudget(usedCents: Long, budgetCents: Long): Boolean = usedCents > budgetCents
 
@@ -42,6 +43,7 @@ data class BudgetUiState(
     val totalBudgetId: Long? = null,
     val totalBudgetCents: Long = 0L,
     val totalUsedCents: Long = 0L,
+    val projectedCents: Long? = null,
     val totalBudgetLedgerId: Long? = null,
     val hasGlobalTotalBudget: Boolean = false,
     val categoryBudgets: List<BudgetCategoryItem> = emptyList(),
@@ -59,6 +61,9 @@ class BudgetViewModel(
 ) : ViewModel() {
 
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
+    private val asOf = MutableStateFlow(System.currentTimeMillis())
+
+    fun refreshProjection(now: Long = System.currentTimeMillis()) { asOf.value = now }
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
     private var userManuallySelectedLedger = false
     private val _uiState = MutableStateFlow(BudgetUiState())
@@ -94,13 +99,8 @@ class BudgetViewModel(
                             statsRepo.sumByPrimaryCategory(RecordType.EXPENSE, from, to, null)
                         ) { ledgerCat, allCat -> ledgerCat to allCat }
                     }
-                    val summariesFlow = if (selectedLedgerId == null) {
-                        statsRepo.getSummaryByRange(from, to, null).map { it to it }
-                    } else {
-                        combine(
-                            statsRepo.getSummaryByRange(from, to, selectedLedgerId),
-                            statsRepo.getSummaryByRange(from, to, null)
-                        ) { ledgerSum, allSum -> ledgerSum to allSum }
+                    val summariesFlow = asOf.flatMapLatest { now ->
+                        budgetRepo.spendingByLedger(from, to, now).map { DateRange.toLocalDate(now) to it }
                     }
 
                     combine(
@@ -110,7 +110,7 @@ class BudgetViewModel(
                         categoryRepo.getCategoriesByType(RecordType.EXPENSE)
                     ) { budgets, expenses, summaries, categories ->
                         val (ledgerCatExpenses, allCatExpenses) = expenses
-                        val (ledgerSummary, allSummary) = summaries
+                        val (today, spendingByLedger) = summaries
                         val ledgerExpenseMap = ledgerCatExpenses.associateBy { it.categoryId }
                         val allExpenseMap = allCatExpenses.associateBy { it.categoryId }
 
@@ -124,11 +124,14 @@ class BudgetViewModel(
                         val totalBudgetRow = effectiveBudgets.firstOrNull { it.first.categoryId == 0L }
                         val hasGlobalTotalBudget = budgets.any { it.categoryId == 0L && it.ledgerId == 0L }
                         val totalBudget = totalBudgetRow?.second ?: 0L
-                        val totalUsed = if (totalBudgetRow?.third == true) {
-                            allSummary?.expenseCents ?: 0L
-                        } else {
-                            ledgerSummary?.expenseCents ?: 0L
-                        }
+                        val scope = selectedLedgerId.takeUnless { totalBudgetRow?.third == true }
+                        val spending = spendingByLedger.filter { scope == null || it.ledgerId == scope }
+                        val totalUsed = spending.sumOf { it.totalCents }
+                        val projected = if (YearMonth.from(today) == ym) {
+                            val occurred = spending.sumOf { it.occurredCents }
+                            val future = totalUsed - occurred
+                            (occurred.toDouble() * ym.lengthOfMonth() / today.dayOfMonth).roundToLong() + future
+                        } else null
                         val catBudgetItems = effectiveBudgets.filter { it.first.categoryId != 0L }.map { (b, amount, useAllLedgers) ->
                             val usedMap = if (useAllLedgers) allExpenseMap else ledgerExpenseMap
                             val used = usedMap[b.categoryId]?.totalCents ?: 0L
@@ -149,6 +152,7 @@ class BudgetViewModel(
                             totalBudgetId = totalBudgetRow?.first?.id,
                             totalBudgetCents = totalBudget,
                             totalUsedCents = totalUsed,
+                            projectedCents = projected,
                             totalBudgetLedgerId = totalBudgetRow?.first?.ledgerId,
                             hasGlobalTotalBudget = hasGlobalTotalBudget,
                             categoryBudgets = catBudgetItems,

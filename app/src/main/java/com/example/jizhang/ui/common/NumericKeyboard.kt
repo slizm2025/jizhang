@@ -403,8 +403,22 @@ internal fun evaluateSimpleExpression(input: String): String {
     if (tokens.isEmpty()) return "0"
 
     try {
-        var total = tokens[0].toBigDecimalOrNull() ?: BigDecimal.ZERO
-        var i = 1
+        var total: BigDecimal
+        var i: Int
+        when (tokens[0]) {
+            "-" -> {
+                total = (tokens.getOrNull(1)?.toBigDecimalOrNull() ?: BigDecimal.ZERO).negate()
+                i = 2
+            }
+            "+" -> {
+                total = tokens.getOrNull(1)?.toBigDecimalOrNull() ?: BigDecimal.ZERO
+                i = 2
+            }
+            else -> {
+                total = tokens[0].toBigDecimalOrNull() ?: BigDecimal.ZERO
+                i = 1
+            }
+        }
         while (i < tokens.size) {
             val op = tokens[i]
             val nextVal = if (i + 1 < tokens.size) tokens[i + 1].toBigDecimalOrNull() ?: BigDecimal.ZERO else BigDecimal.ZERO

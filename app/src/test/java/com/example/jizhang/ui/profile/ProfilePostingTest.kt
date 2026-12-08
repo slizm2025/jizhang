@@ -58,10 +58,23 @@ class ProfilePostingTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel() = ProfileViewModel(prefs, RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
+    private fun viewModel(savePostedProfile: suspend (UserProfile) -> Unit = prefs::saveUserProfile) = ProfileViewModel(prefs, RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
         CategoryRepo(db.categoryDao()), LedgerRepo(db.ledgerDao()), BudgetRepo(db.budgetDao()),
-        AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao())
+        AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao()),
+        savePostedProfile = savePostedProfile
     ).also { store.put("profile", it) }
+
+    @Test fun failedProfileSaveStillReportsPostedIncome() = runBlocking {
+        val vm = viewModel { throw java.io.IOException("write failed") }
+        withTimeout(7000) { vm.uiState.first { it.isLoaded } }
+        val message = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
+        vm.recordCurrentMonthIncome()
+        val result = withTimeout(7000) { message.await() }
+        assertTrue(result, result.startsWith("已入账") && result.contains("无需再次入账"))
+        assertTrue(vm.uiState.value.hasRecordedThisMonth)
+        assertEquals(vm.uiState.value.salaryBreakdown.netSalaryCents, db.recordDao().getAllRecords().first().single().amountCents)
+        assertEquals(saved, prefs.userProfile.first())
+    }
 
     @Test fun loadingProfileCannotPostDefaultsOrOverwriteSavedSettings() = runBlocking {
         val started = CompletableDeferred<Unit>()

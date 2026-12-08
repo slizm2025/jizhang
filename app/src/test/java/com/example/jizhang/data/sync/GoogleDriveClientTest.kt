@@ -106,6 +106,15 @@ class GoogleDriveClientTest {
     }
 
     @Test
+    fun duplicateFoldersStopSyncWithoutWritingToEitherCopy() = runTest {
+        val client = buildClient(FakeTokenProvider()) { req, _ ->
+            assertEquals("GET", req.method)
+            jsonResponse(req, 200, """{"files":[{"id":"first"},{"id":"second"}]}""")
+        }
+        assertTrue(client.ensureDirectory(googleConfig).exceptionOrNull()?.message.orEmpty().contains("改名"))
+    }
+
+    @Test
     fun ensureDirectory_createsNestedFoldersAndPutUpdateDownloadWorks() = runTest {
         val tokenProvider = FakeTokenProvider()
         val createdFolders = mutableListOf<String>()
@@ -402,5 +411,60 @@ class GoogleDriveClientTest {
             createOnly = false
         )
         assertTrue(conditionalOk.isSuccess)
+    }
+
+    @Test
+    fun cleanupDuplicateFiles_removesRedundantCopiesAndFolderCheckHandlesFormattedJson() = runTest {
+        val tokenProvider = FakeTokenProvider()
+        val metaFiles = mutableListOf("meta-latest" to "rev2", "meta-stale-1" to "rev1", "meta-stale-2" to "rev1")
+        val deletedIds = mutableListOf<String>()
+
+        val client = buildClient(tokenProvider) { req, _ ->
+            val path = req.url.encodedPath
+            when {
+                req.method == "GET" && path == "/drive/v3/files" -> {
+                    val q = req.url.queryParameter("q").orEmpty()
+                    when {
+                        q.contains("name='jizhang'") ->
+                            jsonResponse(req, 200, """{"files":[{"id":"folder-jizhang","name":"jizhang"}]}""")
+                        q.contains("name='sync_meta.json'") -> {
+                            val entries = metaFiles.joinToString(",") { (id, rev) ->
+                                """{"id":"$id","name":"sync_meta.json","headRevisionId":"$rev"}"""
+                            }
+                            jsonResponse(req, 200, """{"files":[$entries]}""")
+                        }
+                        else -> jsonResponse(req, 200, """{"files":[]}""")
+                    }
+                }
+                req.method == "GET" && path == "/drive/v3/files/folder-jizhang" ->
+                    // 带空格的 JSON 格式必须由 JSON 解析正确识别 trashed=false
+                    jsonResponse(req, 200, """{ "id" : "folder-jizhang", "trashed" : false }""")
+                req.method == "DELETE" && path.startsWith("/drive/v3/files/") -> {
+                    val id = path.substringAfterLast('/')
+                    deletedIds.add(id)
+                    metaFiles.removeAll { it.first == id }
+                    jsonResponse(req, 204, "")
+                }
+                else -> error("Unexpected request: ${req.method} ${req.url}")
+            }
+        }
+
+        val cfg = WebDavConfig(
+            provider = CloudSyncProvider.GOOGLE_DRIVE,
+            remoteDir = "jizhang",
+            googleAccountEmail = "alice@gmail.com",
+            googleAuthorized = true
+        )
+
+        client.ensureDirectory(cfg).getOrThrow()
+        val listing = "meta-latest:rev2,meta-stale-1:rev1,meta-stale-2:rev1"
+        metaFiles[1] = "meta-stale-1" to "rev3"
+        assertTrue(client.cleanupDuplicateFiles(cfg, "sync_meta.json", listing).isFailure)
+        assertTrue(deletedIds.isEmpty())
+        metaFiles[1] = "meta-stale-1" to "rev1"
+        client.cleanupDuplicateFiles(cfg, "sync_meta.json", listing).getOrThrow()
+
+        assertEquals(listOf("meta-stale-1", "meta-stale-2"), deletedIds)
+        assertEquals(listOf("meta-latest" to "rev2"), metaFiles)
     }
 }

@@ -8,6 +8,13 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 class SalaryCalculatorTest {
+    @Test fun extremeDeductionsCannotWrapBackToPositiveTax() {
+        val salary = SalaryCalculator.calculate(UserProfile(grossSalaryCents = 1000,
+            medicalExtraCents = Long.MAX_VALUE, pensionRatePercent = Double.NaN, specialAdditionalDeductionCents = Long.MAX_VALUE))
+        assertEquals(0L, salary.taxableIncomeCents)
+        assertEquals(0L, salary.netSalaryCents)
+        assertEquals(1000L, salary.totalSocialAndFundCents)
+    }
 
     @Test
     fun careerStandardSalaryBreakdownCalculatesSocialSecurityTaxAndNet() {

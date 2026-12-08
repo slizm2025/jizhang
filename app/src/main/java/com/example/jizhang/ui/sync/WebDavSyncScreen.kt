@@ -144,7 +144,7 @@ fun WebDavSyncScreen(
     var pendingForceAction by remember { mutableStateOf<ForceSyncDirection?>(null) }
     var showDisconnectDialog by remember { mutableStateOf(false) }
     var isAuthorizingGoogle by remember { mutableStateOf(false) }
-    var pendingSelectedGoogleEmail by remember { mutableStateOf<String?>(null) }
+    var pendingSelectedGoogleEmail by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     val isBusy = isAuthorizingGoogle ||
         uiState.phase is WebDavSyncPhase.Testing ||
@@ -164,6 +164,9 @@ fun WebDavSyncScreen(
         encryptEnabled = encryptEnabled,
         encryptPassphrase = encryptPassphrase,
         deviceName = deviceName.trim().ifEmpty { controller.defaultDeviceName() }
+    )
+    val hasUnsavedConfig = buildDraftConfig() != savedConfig.copy(
+        deviceName = savedConfig.deviceName.ifBlank { controller.defaultDeviceName() }
     )
 
     val googleAuthLauncher = rememberLauncherForActivityResult(
@@ -458,9 +461,10 @@ fun WebDavSyncScreen(
                         }
 
                         // 主同步按钮 + 手动覆盖双按钮
+                        if (hasUnsavedConfig) Text("配置已修改，请先保存再同步", fontSize = 13.sp)
                         Button(
                             onClick = {
-                                val draft = buildDraftConfig()
+                                val draft = savedConfig
                                 if (!draft.isConfigured) {
                                     val hint = if (draft.provider == CloudSyncProvider.GOOGLE_DRIVE) {
                                         "请先在下方连接 Google 账号"
@@ -470,12 +474,9 @@ fun WebDavSyncScreen(
                                     Toast.makeText(context, hint, Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                scope.launch {
-                                    controller.saveConfig(draft)
-                                    controller.syncNow()
-                                }
+                                controller.syncNow()
                             },
-                            enabled = !isBusy,
+                            enabled = !isBusy && !hasUnsavedConfig,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -501,7 +502,7 @@ fun WebDavSyncScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { pendingForceAction = ForceSyncDirection.UPLOAD },
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !hasUnsavedConfig,
                                     shape = RoundedCornerShape(11.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
@@ -512,7 +513,7 @@ fun WebDavSyncScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { pendingForceAction = ForceSyncDirection.DOWNLOAD },
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !hasUnsavedConfig,
                                     shape = RoundedCornerShape(11.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
@@ -664,7 +665,7 @@ fun WebDavSyncScreen(
                                     Button(
                                         onClick = {
                                             scope.launch {
-                                                controller.saveConfig(buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE))
+                                                if (!controller.saveConfig(buildDraftConfig(CloudSyncProvider.GOOGLE_DRIVE))) return@launch
                                                 Toast.makeText(context, "Google 云盘配置已保存", Toast.LENGTH_SHORT).show()
                                             }
                                         },
@@ -792,7 +793,7 @@ fun WebDavSyncScreen(
                                             return@Button
                                         }
                                         scope.launch {
-                                            controller.saveConfig(draft)
+                                            if (!controller.saveConfig(draft)) return@launch
                                             Toast.makeText(context, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show()
                                         }
                                     },
@@ -832,7 +833,7 @@ fun WebDavSyncScreen(
                                     autoSyncEnabled = checked
                                     scope.launch {
                                         controller.saveConfig(
-                                            buildDraftConfig(savedConfig.provider).copy(autoSyncEnabled = checked)
+                                            savedConfig.copy(autoSyncEnabled = checked)
                                         )
                                     }
                                 }
@@ -859,7 +860,7 @@ fun WebDavSyncScreen(
                                     syncWifiOnly = checked
                                     scope.launch {
                                         controller.saveConfig(
-                                            buildDraftConfig(savedConfig.provider).copy(syncWifiOnly = checked)
+                                            savedConfig.copy(syncWifiOnly = checked)
                                         )
                                     }
                                 }
@@ -884,7 +885,7 @@ fun WebDavSyncScreen(
                                     encryptEnabled = checked
                                     scope.launch {
                                         controller.saveConfig(
-                                            buildDraftConfig(savedConfig.provider).copy(encryptEnabled = checked)
+                                            savedConfig.copy(encryptEnabled = checked)
                                         )
                                     }
                                 }
@@ -979,11 +980,9 @@ fun WebDavSyncScreen(
                 TextButton(
                     onClick = {
                         pendingForceAction = null
-                        scope.launch {
-                            controller.saveConfig(buildDraftConfig())
-                            controller.syncNow(forceDirection = direction)
-                        }
-                    }
+                        controller.syncNow(forceDirection = direction)
+                    },
+                    enabled = !isBusy && !hasUnsavedConfig
                 ) {
                     Text(
                         if (isUpload) "确认上传" else "确认拉取",

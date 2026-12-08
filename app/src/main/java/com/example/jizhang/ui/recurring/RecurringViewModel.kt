@@ -14,6 +14,8 @@ import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.recurring.RecurringBillController
 import com.example.jizhang.data.recurring.RecurringScheduleCalculator
 import com.example.jizhang.data.recurring.RecurringSummary
+import com.example.jizhang.data.recurring.needsAttention
+import com.example.jizhang.data.recurring.setupNeeded
 import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -21,6 +23,7 @@ import com.example.jizhang.di.ServiceLocator
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.LedgerSelection
 import com.example.jizhang.util.Money
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -95,6 +99,7 @@ class RecurringViewModel(
 ) : ViewModel() {
 
     private val _filterType = MutableStateFlow(RecurringFilterType.ALL)
+    private val _today = MutableStateFlow(LocalDate.now(DateRange.zoneId))
     private val _uiState = MutableStateFlow(RecurringUiState())
     val uiState: StateFlow<RecurringUiState> = _uiState.asStateFlow()
 
@@ -115,6 +120,14 @@ class RecurringViewModel(
         }
     }
 
+    fun refreshDate() {
+        val nowDate = LocalDate.now(DateRange.zoneId)
+        if (_today.value != nowDate) {
+            _today.value = nowDate
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeData() {
         viewModelScope.launch {
             val accountMetaFlow = combine(
@@ -124,92 +137,90 @@ class RecurringViewModel(
             ) { enabled, accounts, lastUsed ->
                 Triple(enabled, accounts, lastUsed)
             }
-            combine(
-                combine(controller.bills, controller.monthlyPaid(LocalDate.now(DateRange.zoneId)), ::Pair),
-                categoryRepo.allCategories,
-                ledgerRepo.activeLedgers,
-                combine(userPreferences.currentLedgerId, _filterType, ::Pair),
-                accountMetaFlow
-            ) { (bills, paid), categories, ledgers, (savedLedgerId, filterType), (accountModeEnabled, accounts, lastUsedAccountId) ->
-                val today = LocalDate.now(DateRange.zoneId)
-                val todayEpoch = today.toEpochDay()
-                val categoryMap = categories.associateBy { it.id }
-                val ledgerMap = ledgers.associateBy { it.id }
-                val sorted = RecurringScheduleCalculator.sortBillsForDisplay(bills, todayEpoch)
-                val summary = RecurringScheduleCalculator.calculateSummary(bills, today, paid)
-                val defaultLedgerId = LedgerSelection.forNewRecord(savedLedgerId, ledgers)
-                val defaultAccountId = if (!accountModeEnabled) {
-                    null
-                } else {
-                    lastUsedAccountId?.takeIf { id -> accounts.any { it.id == id } }
-                        ?: accounts.firstOrNull()?.id
-                }
-
-                val displayItems = sorted.map { bill ->
-                    val cat = categoryMap[bill.categoryId]
-                    val parentCat = cat?.parentId?.let { categoryMap[it] }
-                    val ledger = ledgerMap[bill.ledgerId]
-                    val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-                    val dow = dueDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
-                    val days = RecurringScheduleCalculator.daysUntilDue(bill.nextDueEpochDay, todayEpoch)
-                    val setupNeeded = when {
-                        ledger == null -> "请重选账本"
-                        cat == null || cat.hidden || cat.type != bill.type -> "请重选分类"
-                        accountModeEnabled && bill.accountId == null -> "请绑定账户"
-                        accountModeEnabled && accounts.none { it.id == bill.accountId } -> "请重选账户"
-                        else -> null
+            _today.flatMapLatest { today ->
+                combine(
+                    combine(controller.bills, controller.monthlyPaid(today), ::Pair),
+                    categoryRepo.allCategories,
+                    ledgerRepo.activeLedgers,
+                    combine(userPreferences.currentLedgerId, _filterType, ::Pair),
+                    accountMetaFlow
+                ) { (bills, paid), categories, ledgers, (savedLedgerId, filterType), (accountModeEnabled, accounts, lastUsedAccountId) ->
+                    val todayEpoch = today.toEpochDay()
+                    val categoryMap = categories.associateBy { it.id }
+                    val ledgerMap = ledgers.associateBy { it.id }
+                    val sorted = RecurringScheduleCalculator.sortBillsForDisplay(bills, todayEpoch)
+                    val summary = RecurringScheduleCalculator.calculateSummary(bills, today, paid)
+                    val defaultLedgerId = LedgerSelection.forNewRecord(savedLedgerId, ledgers)
+                    val defaultAccountId = if (!accountModeEnabled) {
+                        null
+                    } else {
+                        lastUsedAccountId?.takeIf { id -> accounts.any { it.id == id } }
+                            ?: accounts.firstOrNull()?.id
                     }
-                    val isPending = bill.enabled && (!bill.autoRecord || setupNeeded != null) && days <= 0L
-                    val cycleProgress = RecurringScheduleCalculator.cycleProgressRatio(
-                        nextDueEpochDay = bill.nextDueEpochDay,
-                        todayEpochDay = todayEpoch,
-                        frequency = bill.frequency,
-                        interval = bill.interval,
-                        anchorDayOfMonth = bill.anchorDayOfMonth
-                    )
-                    val recordedText = if (bill.recordedCount > 0) {
-                        "累计 ${bill.recordedCount} 期 · ¥${Money.formatCents(bill.recordedTotalCents)}"
-                    } else null
 
-                    RecurringBillDisplayItem(
-                        bill = bill,
-                        categoryName = cat?.name ?: "未分类",
-                        parentCategoryName = parentCat?.name,
-                        categoryIcon = cat?.icon ?: "🔄",
-                        categoryColor = cat?.colorArgb ?: 0xFF266A46.toInt(),
-                        ledgerName = ledger?.name ?: "账本已归档",
-                        monthlyNormalizedCents = RecurringScheduleCalculator.monthlyNormalizedCents(
-                            bill.amountCents,
-                            bill.frequency,
-                            bill.interval
-                        ),
-                        countdown = setupNeeded?.let { CountdownBadge(it, CountdownUrgency.OVERDUE_PENDING) }
-                            ?: RecurringScheduleCalculator.formatCountdown(
+                    val displayItems = sorted.map { bill ->
+                        val cat = categoryMap[bill.categoryId]
+                        val parentCat = cat?.parentId?.let { categoryMap[it] }
+                        val ledger = ledgerMap[bill.ledgerId]
+                        val dueDate = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+                        val dow = dueDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
+                        val setupNeeded = bill.setupNeeded(
+                            ledgerAvailable = ledger != null,
+                            category = cat,
+                            accountModeEnabled = accountModeEnabled,
+                            accountAvailable = accounts.any { it.id == bill.accountId }
+                        )
+                        val cycleProgress = RecurringScheduleCalculator.cycleProgressRatio(
                             nextDueEpochDay = bill.nextDueEpochDay,
                             todayEpochDay = todayEpoch,
-                            autoRecord = bill.autoRecord
-                        ),
-                        nextDueDateText = "${dueDate.format(dateFormatter)} $dow",
-                        shortDueDateText = dueDate.format(shortDateFormatter),
-                        cycleProgress = cycleProgress,
-                        recordedSummaryText = recordedText,
-                        isPendingConfirm = isPending,
-                        setupNeeded = setupNeeded,
-                        frequencyLabel = bill.frequency.describe(bill.interval)
+                            frequency = bill.frequency,
+                            interval = bill.interval,
+                            anchorDayOfMonth = bill.anchorDayOfMonth
+                        )
+                        val recordedText = if (bill.recordedCount > 0) {
+                            "累计 ${bill.recordedCount} 期 · ¥${Money.formatCents(bill.recordedTotalCents)}"
+                        } else null
+
+                        RecurringBillDisplayItem(
+                            bill = bill,
+                            categoryName = cat?.name ?: "未分类",
+                            parentCategoryName = parentCat?.name,
+                            categoryIcon = cat?.icon ?: "🔄",
+                            categoryColor = cat?.colorArgb ?: 0xFF266A46.toInt(),
+                            ledgerName = ledger?.name ?: "账本已归档",
+                            monthlyNormalizedCents = RecurringScheduleCalculator.monthlyNormalizedCents(
+                                bill.amountCents,
+                                bill.frequency,
+                                bill.interval
+                            ),
+                            countdown = setupNeeded?.let { CountdownBadge(it, CountdownUrgency.OVERDUE_PENDING) }
+                                ?: RecurringScheduleCalculator.formatCountdown(
+                                nextDueEpochDay = bill.nextDueEpochDay,
+                                todayEpochDay = todayEpoch,
+                                autoRecord = bill.autoRecord
+                            ),
+                            nextDueDateText = "${dueDate.format(dateFormatter)} $dow",
+                            shortDueDateText = dueDate.format(shortDateFormatter),
+                            cycleProgress = cycleProgress,
+                            recordedSummaryText = recordedText,
+                            isPendingConfirm = bill.needsAttention(todayEpoch, setupNeeded),
+                            setupNeeded = setupNeeded,
+                            frequencyLabel = bill.frequency.describe(bill.interval)
+                        )
+                    }
+
+                    RecurringUiState(
+                        summary = summary.copy(duePendingCount = displayItems.count { it.isPendingConfirm }),
+                        items = displayItems,
+                        filterType = filterType,
+                        ledgers = ledgers,
+                        categories = categories.filter { !it.hidden },
+                        defaultLedgerId = defaultLedgerId,
+                        accountModeEnabled = accountModeEnabled,
+                        accounts = accounts,
+                        defaultAccountId = defaultAccountId
                     )
                 }
-
-                RecurringUiState(
-                    summary = summary.copy(duePendingCount = displayItems.count { it.isPendingConfirm }),
-                    items = displayItems,
-                    filterType = filterType,
-                    ledgers = ledgers,
-                    categories = categories.filter { !it.hidden },
-                    defaultLedgerId = defaultLedgerId,
-                    accountModeEnabled = accountModeEnabled,
-                    accounts = accounts,
-                    defaultAccountId = defaultAccountId
-                )
             }.collect { state ->
                 _uiState.value = state
             }
@@ -222,7 +233,12 @@ class RecurringViewModel(
 
     fun saveBill(bill: RecurringBill, isNew: Boolean, originalDue: Long) {
         viewModelScope.launch {
-            controller.upsertBill(bill, originalDue)
+            try {
+                controller.upsertBill(bill, originalDue.takeUnless { isNew })
+            } catch (e: IllegalArgumentException) {
+                _message.emit(e.message ?: "周期账单无效")
+                return@launch
+            }
             val autoCount = if (bill.enabled && bill.autoRecord) {
                 controller.processDueAutoBills()
             } else {

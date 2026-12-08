@@ -4,12 +4,12 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-34875B?style=flat-square)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-266A46?style=flat-square)
-![Version](https://img.shields.io/badge/Latest-v1.8.0%20(Build%2029)-C98A32?style=flat-square)
+![Version](https://img.shields.io/badge/Latest-v1.8.1%20(Build%2030)-C98A32?style=flat-square)
 ![License](https://img.shields.io/badge/Data-100%25%20Local%20First-3C7A72?style=flat-square)
 
 ---
 
-## ✨ 当前版本（v1.8.0）核心功能
+## ✨ 当前版本（v1.8.1）核心功能
 
 ### 1. 液态流体启动画境
 - 启动页采用「茶绿 × 暖蜜」双色液态流体动态水波效果，液面高度随当月支出占比实时起伏；
@@ -102,6 +102,7 @@
 
 ## 📝 近期版本记录
 
+- **`v1.8.1` (Build 30)**：两轮深度代码审查专项加固（数据准确性、一致性与云同步安全）——全链路写操作与备份/导出统一接入可重入互斥锁，数据库建库改为同步播种防首次恢复竞态、`RecordDao`/`TagDao`/`BudgetDao` 移除误触发级联删除或静默覆盖的 `REPLACE`；JSON 备份恢复补充主键/外键/层级/周期/溢出与 `sqlite_sequence` 重置、规范哈希确定性排序、受损配置提示及偏好游标清理，CSV 导出补齐期初余额与余额校准；云同步补齐同版本号内容基线冲突校验、E2E 口令轮换与远端加密降级保护、发布异常保留活备份、WebDAV 禁用不安全重定向、Google 云盘同名元数据安全清理及 Keystore 拒绝明文落盘；修复启动同步迁移至根导航防取消卡死、周期账单按类型隔离历史统计与 O(1) 跳过长暂停周期、薪资计算与大件使用次数防溢出、月度统计本地时区与预算含未来预记预测、账户/转账防溢出与归档约束、记一笔防重复提交及多项 UI/ViewModel 稳定性问题，新增全链路数据一致性回归测试。
 - **`v1.8.0` (Build 29)**：全面数据安全与账务体验深度加固——云同步升级版本化不可变备份文件、条件发布（`If-Match` / `If-None-Match` + 写后回读核对）、Google 云盘同名元数据并发自愈、下载期间本地改动冲突拦截及恢复后游标防丢失；流式 JSON 备份导入支持超 20 MB 大账本且增加格式/BOM 预检与 100 MB 安全上限；记账编辑新增乐观锁防覆盖、「不计入」转收支账户校验及记账时间精确选择；账户余额排除未来预记并随时间推进自动刷新，修正余额校准偏差与混合模式金额排序含转账；周期账单与身份收入禁止静默迁移归档账本/账户或隐藏分类，并保留历史累计统计；财务透视优化 ISO 周同比、果冻罐溢出桶高亮、茶流桑基图贝塞尔命中反演、环盘 360° 边界、月均零支出月开关及预算总览管理体验。
 - **`v1.7.9` (Build 28)**：更换全新「暖米宣纸账本 × 茶芽 × 暖金硬币」自适应桌面图标（`#FEF2DF` → `#F4DEC4` 暖米渐层底 + 闭合轮廓无损提取与光学居中 + 全密度 `mipmap` 适配）。
 - **`v1.7.8` (Build 27)**：全新通用品牌升级——应用正式更名为 **YoDu**，更换全新「双液平衡 · 茶韵流转」3D 哑光陶瓷桌面图标并升级为 Android Adaptive Icon 自适应图标（覆盖全密度 `mipmap`、青瓷渐层底与安全圆留白），同步更新启动页品牌抬首与 GitHub Release 发布标题。

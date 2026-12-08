@@ -52,6 +52,7 @@ data class AccountDayGroup(
 data class AccountDetailUiState(
     val accountWithBalance: AccountWithBalance? = null,
     val allActiveAccounts: List<AccountWithBalance> = emptyList(),
+    val allAccounts: List<AccountWithBalance> = emptyList(),
     val dayGroups: List<AccountDayGroup> = emptyList(),
     val monthInflowCents: Long = 0L,
     val monthOutflowCents: Long = 0L,
@@ -63,9 +64,11 @@ data class AccountDetailUiState(
 class AccountDetailViewModel(
     private val accountId: Long,
     private val accountRepo: AccountRepo = ServiceLocator.accountRepo,
-    private val recordRepo: RecordRepo = ServiceLocator.recordRepo
+    private val recordRepo: RecordRepo = ServiceLocator.recordRepo,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
+    private val _isDeleted = MutableStateFlow(false)
     private val _uiState = MutableStateFlow(AccountDetailUiState())
     val uiState: StateFlow<AccountDetailUiState> = _uiState.asStateFlow()
 
@@ -78,17 +81,20 @@ class AccountDetailViewModel(
                 accountRepo.allAccountsWithBalance,
                 recordRepo.getRecordsByAccount(accountId),
                 accountRepo.getTransfersForAccount(accountId),
-                accountRepo.getAdjustmentsForAccount(accountId)
-            ) { allAccounts, records, transfers, adjustments ->
+                accountRepo.getAdjustmentsForAccount(accountId),
+                _isDeleted
+            ) { allAccounts, records, transfers, adjustments, isDeleted ->
                 val accountWithBalance = allAccounts.find { it.account.id == accountId }
-                val (monthStart, monthEnd) = DateRange.getMonthRange(YearMonth.now(DateRange.zoneId))
+                val nowMillis = nowProvider()
+                val currentMonth = YearMonth.from(DateRange.toLocalDate(nowMillis))
+                val (monthStart, monthEnd) = DateRange.getMonthRange(currentMonth)
                 var monthIn = 0L
                 var monthOut = 0L
 
                 val timeline = buildList<AccountTimelineItem>(records.size + transfers.size + adjustments.size) {
                     for (r in records) {
                         add(AccountTimelineItem.RecordItem(r))
-                        if (r.occurredAt in monthStart until monthEnd) {
+                        if (r.occurredAt >= monthStart && r.occurredAt < monthEnd && r.occurredAt <= nowMillis) {
                             when (r.type) {
                                 RecordType.INCOME -> monthIn += r.amountCents
                                 RecordType.EXPENSE -> monthOut += r.amountCents
@@ -98,7 +104,7 @@ class AccountDetailViewModel(
                     for (t in transfers) {
                         val incoming = t.toAccountId == accountId
                         add(AccountTimelineItem.TransferItem(t, isIncoming = incoming))
-                        if (t.occurredAt in monthStart until monthEnd) {
+                        if (t.occurredAt >= monthStart && t.occurredAt < monthEnd && t.occurredAt <= nowMillis) {
                             if (incoming) {
                                 monthIn += t.amountCents
                             } else {
@@ -127,12 +133,13 @@ class AccountDetailViewModel(
                 AccountDetailUiState(
                     accountWithBalance = accountWithBalance,
                     allActiveAccounts = allAccounts.filter { !it.account.archived },
+                    allAccounts = allAccounts,
                     dayGroups = groups,
                     monthInflowCents = monthIn,
                     monthOutflowCents = monthOut,
                     totalItemCount = timeline.size,
                     isLoading = false,
-                    isDeleted = _uiState.value.isDeleted
+                    isDeleted = isDeleted
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -164,6 +171,7 @@ class AccountDetailViewModel(
         viewModelScope.launch {
             when (accountRepo.deleteAccountIfUnused(account.id)) {
                 AccountDeleteResult.DELETED -> {
+                    _isDeleted.value = true
                     _message.emit("已删除账户「${account.name}」")
                     _uiState.update { it.copy(isDeleted = true) }
                 }
@@ -205,14 +213,14 @@ class AccountDetailViewModel(
         amountCents: Long,
         feeCents: Long,
         occurredAt: Long,
-        note: String
+        note: String, expected: TransferWithAccountNames? = null
     ) = viewModelScope.async {
-        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note, expected)
         _message.emit(if (transferId == null) "转账成功" else "已更新转账记录")
     }.await()
 
-    suspend fun deleteTransfer(transferId: Long) = viewModelScope.async {
-        accountRepo.deleteTransfer(transferId)
+    suspend fun deleteTransfer(expected: TransferWithAccountNames) = viewModelScope.async {
+        accountRepo.deleteTransfer(expected)
         _message.emit("已删除转账记录")
     }.await()
 

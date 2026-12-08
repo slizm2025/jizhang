@@ -31,10 +31,10 @@ interface TagDao {
     """)
     suspend fun getTagsForRecordSync(recordId: Long): List<TagEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insert(tag: TagEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insertAll(tags: List<TagEntity>): List<Long>
 
     @Update

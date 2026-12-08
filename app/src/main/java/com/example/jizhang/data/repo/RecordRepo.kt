@@ -12,6 +12,7 @@ import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.dao.TagDao
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
+import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -44,7 +45,7 @@ class RecordRepo(
             if (bill != null && bill.unlinkedHistory == null) {
                 // Freeze pre-occurrence history before the first edit changes the linked portion.
                 // Uses suspend query instead of Room Flow and runs outside SQLite write transaction.
-                val posted = recordDao.postedPaymentsSync().totalsByBill()[billId] ?: PaymentTotals()
+                val posted = recordDao.postedPaymentsSync().totalsByBill()[billId to bill.type] ?: PaymentTotals()
                 val count = (bill.recordedCount - posted.count).coerceAtLeast(0)
                 val cents = if (count > 0) (bill.recordedTotalCents - posted.cents).coerceAtLeast(0L) else 0L
                 userPreferences.saveRecurringBills(bills.map {
@@ -54,12 +55,18 @@ class RecordRepo(
         }
     }
 
-    private suspend fun changeRecord(id: Long, change: suspend (RecordEntity) -> Unit): Boolean = BackupRestore.withExclusiveAccess {
+    suspend fun deleteRecord(id: Long, expected: RecordWithCategoryAndTags? = null): Boolean = BackupRestore.withExclusiveAccess {
         val preExisting = recordDao.getRecordById(id) ?: return@withExclusiveAccess false
+        if (expected != null && (expected.id != id || expected.updatedAt != preExisting.updatedAt ||
+                expected.createdAt != preExisting.createdAt || expected.amountCents != preExisting.amountCents ||
+                expected.type != preExisting.type || expected.ledgerId != preExisting.ledgerId ||
+                expected.categoryId != preExisting.categoryId || expected.accountId != preExisting.accountId ||
+                expected.occurredAt != preExisting.occurredAt || expected.note != preExisting.note)) return@withExclusiveAccess false
         freezeRecurringHistoryIfNeeded(preExisting)
         database.withTransaction {
-            val existing = recordDao.getRecordById(id) ?: return@withTransaction false
-            change(existing)
+            if (recordDao.getRecordById(id) != preExisting) return@withTransaction false
+            recordTagDao.deleteByRecordId(id)
+            recordDao.deleteById(id)
             true
         }
     }
@@ -98,29 +105,31 @@ class RecordRepo(
         note: String,
         automatic: Boolean,
         accountId: Long? = null
-    ): PostOccurrenceResult? = database.withTransaction {
-        val key = "${bill.id}:$due"
-        recordDao.getOccurrence(key)?.let { return@withTransaction PostOccurrenceResult(it, inserted = false) }
-        val ledger = database.ledgerDao().getLedgerById(ledgerId)
-        if (ledger == null || ledger.archived) return@withTransaction null
-        if (accountId != null && database.accountDao().getAccountById(accountId)?.archived != false) return@withTransaction null
-        val category = database.categoryDao().getCategoryById(categoryId)
-        if (category == null || category.hidden || category.type != bill.type) return@withTransaction null
-        val now = System.currentTimeMillis()
-        val record = RecordEntity(
-            ledgerId = ledgerId,
-            categoryId = categoryId,
-            amountCents = bill.amountCents,
-            type = bill.type,
-            occurredAt = occurredAt,
-            note = note,
-            createdAt = now,
-            updatedAt = now,
-            recurringOccurrence = key,
-            recurringAuto = automatic,
-            accountId = accountId
-        )
-        PostOccurrenceResult(record.copy(id = recordDao.insert(record)), inserted = true)
+    ): PostOccurrenceResult? = BackupRestore.withExclusiveAccess {
+        database.withTransaction {
+            val key = "${bill.id}:$due"
+            recordDao.getOccurrence(key)?.let { return@withTransaction PostOccurrenceResult(it, inserted = false) }
+            val ledger = database.ledgerDao().getLedgerById(ledgerId)
+            if (ledger == null || ledger.archived) return@withTransaction null
+            if (accountId != null && database.accountDao().getAccountById(accountId)?.archived != false) return@withTransaction null
+            val category = database.categoryDao().getCategoryById(categoryId)
+            if (category == null || category.hidden || category.type != bill.type) return@withTransaction null
+            val now = System.currentTimeMillis()
+            val record = RecordEntity(
+                ledgerId = ledgerId,
+                categoryId = categoryId,
+                amountCents = bill.amountCents,
+                type = bill.type,
+                occurredAt = occurredAt,
+                note = note,
+                createdAt = now,
+                updatedAt = now,
+                recurringOccurrence = key,
+                recurringAuto = automatic,
+                accountId = accountId
+            )
+            PostOccurrenceResult(record.copy(id = recordDao.insert(record)), inserted = true)
+        }
     }
 
     fun getRecordsByRange(from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<List<RecordWithCategoryAndTags>> =
@@ -148,27 +157,37 @@ class RecordRepo(
         imagePath: String?,
         tagIds: List<Long>,
         accountId: Long? = null
-    ): Long = database.withTransaction {
-        val now = System.currentTimeMillis()
-        val record = RecordEntity(
-            ledgerId = ledgerId,
-            categoryId = categoryId,
-            amountCents = amountCents,
-            type = type,
-            occurredAt = occurredAt,
-            note = note,
-            imagePath = imagePath,
-            createdAt = now,
-            updatedAt = now,
-            accountId = accountId
-        )
-        val recordId = recordDao.insert(record)
-        val distinctTagIds = tagIds.distinct()
-        if (distinctTagIds.isNotEmpty()) {
-            val recordTags = distinctTagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
-            recordTagDao.insertAll(recordTags)
+    ): Long = BackupRestore.withExclusiveAccess {
+        require(amountCents > 0L) { "金额必须大于 0" }
+        require(type in RecordType.EXPENSE..RecordType.EXCLUDE) { "收支类型无效" }
+        database.withTransaction {
+            requireNotNull(database.ledgerDao().getLedgerById(ledgerId)) { "账本不存在" }
+            val category = requireNotNull(database.categoryDao().getCategoryById(categoryId)) { "分类不存在" }
+            require(RecordType.acceptsCategory(type, category.type)) { "分类与收支类型不匹配" }
+            if (accountId != null) {
+                requireNotNull(database.accountDao().getAccountById(accountId)) { "账户不存在" }
+            }
+            val now = System.currentTimeMillis()
+            val record = RecordEntity(
+                ledgerId = ledgerId,
+                categoryId = categoryId,
+                amountCents = amountCents,
+                type = type,
+                occurredAt = occurredAt,
+                note = note,
+                imagePath = imagePath,
+                createdAt = now,
+                updatedAt = now,
+                accountId = accountId
+            )
+            val recordId = recordDao.insert(record)
+            val distinctTagIds = tagIds.distinct()
+            if (distinctTagIds.isNotEmpty()) {
+                val recordTags = distinctTagIds.map { RecordTagEntity(recordId = recordId, tagId = it) }
+                recordTagDao.insertAll(recordTags)
+            }
+            recordId
         }
-        recordId
     }
 
     suspend fun updateRecord(
@@ -186,6 +205,8 @@ class RecordRepo(
         expectedOriginal: RecordEntity? = null,
         expectedTagIds: Set<Long>? = null
     ): RecordUpdateResult = BackupRestore.withExclusiveAccess {
+        require(amountCents > 0L) { "金额必须大于 0" }
+        require(type in RecordType.EXPENSE..RecordType.EXCLUDE) { "收支类型无效" }
         val preExisting = recordDao.getRecordById(recordId) ?: return@withExclusiveAccess RecordUpdateResult.NotFound
         if (expectedOriginal != null && preExisting != expectedOriginal) {
             return@withExclusiveAccess RecordUpdateResult.Conflict(preExisting)
@@ -208,7 +229,15 @@ class RecordRepo(
                     return@withTransaction RecordUpdateResult.Conflict(existing)
                 }
             }
+            requireNotNull(database.ledgerDao().getLedgerById(ledgerId)) { "账本不存在" }
+            val category = requireNotNull(database.categoryDao().getCategoryById(categoryId)) { "分类不存在" }
+            val categoryCompatible = RecordType.acceptsCategory(type, category.type) ||
+                (type == RecordType.EXCLUDE && existing.categoryId == categoryId)
+            require(categoryCompatible) { "分类与收支类型不匹配" }
             val resolvedAccountId = if (preserveExistingAccount) existing.accountId else accountId
+            if (resolvedAccountId != null) {
+                requireNotNull(database.accountDao().getAccountById(resolvedAccountId)) { "账户不存在" }
+            }
             val updated = existing.copy(
                 ledgerId = ledgerId,
                 categoryId = categoryId,
@@ -232,26 +261,23 @@ class RecordRepo(
         }
     }
 
-    suspend fun deleteRecord(id: Long) {
-        changeRecord(id) {
-            recordTagDao.deleteByRecordId(id)
-            recordDao.deleteById(id)
-        }
-    }
-
-    suspend fun createTag(name: String, colorArgb: Int): Long {
+    suspend fun createTag(name: String, colorArgb: Int): Long = BackupRestore.withExclusiveAccess {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "标签名称不能为空" }
         val tag = TagEntity(
-            name = name,
+            name = trimmed,
             colorArgb = colorArgb,
             sortOrder = 0,
             createdAt = System.currentTimeMillis()
         )
-        return tagDao.insert(tag)
+        tagDao.insert(tag)
     }
 
-    suspend fun deleteTag(tag: TagEntity) = database.withTransaction {
-        recordTagDao.deleteByTagId(tag.id)
-        tagDao.delete(tag)
+    suspend fun deleteTag(tag: TagEntity) = BackupRestore.withExclusiveAccess {
+        database.withTransaction {
+            recordTagDao.deleteByTagId(tag.id)
+            tagDao.delete(tag)
+        }
     }
 
     fun searchRecords(

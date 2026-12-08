@@ -86,7 +86,8 @@ data class WebDavSyncState(
     val lastSyncedAt: Long = 0L,
     val lastSyncedHash: String = "",
     val lastError: String? = null,
-    val pendingPlainCleanupFile: String? = null
+    val pendingPlainCleanupFile: String? = null,
+    val needsPassphraseRotation: Boolean = false
 )
 
 @Serializable
@@ -105,6 +106,7 @@ data class RemoteSyncMeta(
     fun resolvedDataFileName(): String {
         val raw = dataFileName?.trim()?.takeIf { it.isNotEmpty() }
         if (raw != null) {
+            require(!raw.equals(WebDavSyncController.META_FILE_NAME, ignoreCase = true)) { "元数据不能引用自身" }
             require(!raw.contains('/') && !raw.contains('\\') && raw != "." && raw != "..") {
                 "云端元数据中的文件名无效"
             }
@@ -163,16 +165,22 @@ object WebDavSyncPlanner {
         lastSyncedRevision: Long,
         remoteMeta: RemoteSyncMeta?,
         hasUserData: Boolean = localRecordCount > 0,
-        encryptEnabled: Boolean = false
+        encryptEnabled: Boolean = false,
+        needsPassphraseRotation: Boolean = false
     ): SyncDecision {
         // 1. 云端尚未建立任何同步版本 -> 首次上传
         if (remoteMeta == null) {
             return SyncDecision.UPLOAD_INITIAL
         }
 
-        // 2. 内容哈希完全一致 -> 无需传输，直接视为已同步
+        // 2. 内容哈希完全一致 -> 若需首次加密迁移或已更换加密口令则重传，否则视为已同步
         if (remoteMeta.contentSha256.isNotBlank() && remoteMeta.contentSha256 == localHash) {
-            return if (encryptEnabled && !remoteMeta.encrypted) SyncDecision.UPLOAD_LOCAL else SyncDecision.ALREADY_IN_SYNC
+            val rotateCurrentRevision = needsPassphraseRotation && remoteMeta.revision == lastSyncedRevision
+            return if (encryptEnabled && (!remoteMeta.encrypted || rotateCurrentRevision)) {
+                SyncDecision.UPLOAD_LOCAL
+            } else {
+                SyncDecision.ALREADY_IN_SYNC
+            }
         }
 
         val localChanged = lastSyncedHash.isBlank() || localHash != lastSyncedHash
@@ -189,7 +197,9 @@ object WebDavSyncPlanner {
 
         // 5. 云端版本号未前进：若本机改过 -> 上传本机；若本机未改但远端摘要与本机不一致（步骤 2 已排除一致）-> 冲突保护
         if (remoteMeta.revision == lastSyncedRevision) {
-            return if (localChanged) SyncDecision.UPLOAD_LOCAL else SyncDecision.CONFLICT
+            return if (localChanged && lastSyncedHash.isNotBlank() && remoteMeta.contentSha256 == lastSyncedHash) {
+                SyncDecision.UPLOAD_LOCAL
+            } else SyncDecision.CONFLICT
         }
 
         // 6. 云端版本号更新且本机未改动 -> 拉取云端

@@ -5,6 +5,10 @@ import androidx.room.Room
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.entity.LedgerEntity
+import com.example.jizhang.data.db.entity.RecordEntity
+import com.example.jizhang.data.db.entity.RecordType
+import com.example.jizhang.util.DateRange
+import java.time.YearMonth
 import com.example.jizhang.data.repo.BudgetRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -83,5 +87,30 @@ class BudgetViewModelTest {
         val reverted = withTimeout(5000) { vm.uiState.first { it.totalBudgetCents == 3000_00L && it.totalBudgetLedgerId == 0L } }
         assertEquals(10L, reverted.currentLedgerId)
         assertEquals(0L, reverted.totalBudgetLedgerId)
+    }
+
+    @Test fun forecastExtrapolatesOnlyOccurredExpensesInEffectiveBudgetScope() = runBlocking {
+        val month = YearMonth.of(2026, 4)
+        fun timestamp(day: Int) = month.atDay(day).atStartOfDay(DateRange.zoneId).toInstant().toEpochMilli()
+        val now = timestamp(10)
+        db.ledgerDao().insert(LedgerEntity(id = 11, name = "B", icon = "", colorArgb = -1, createdAt = 1))
+        val expense = RecordEntity(ledgerId = 10, categoryId = 1, amountCents = 300_00, type = RecordType.EXPENSE,
+            occurredAt = now, createdAt = now, updatedAt = now)
+        db.recordDao().insertAll(listOf(expense, expense.copy(ledgerId = 11, occurredAt = timestamp(20), amountCents = 900_00),
+            expense.copy(type = RecordType.INCOME), expense.copy(type = RecordType.EXCLUDE)))
+        val budgets = BudgetRepo(db.budgetDao())
+        budgets.setBudget(0, 0, 202604, 2000_00)
+        val vm = BudgetViewModel(budgets, StatsRepo(db.recordDao()), CategoryRepo(db.categoryDao()), prefs, LedgerRepo(db.ledgerDao()))
+        store.put("budget", vm)
+        vm.refreshProjection(now)
+        vm.selectYearMonth(month)
+        vm.selectLedger(10)
+        val global = withTimeout(5000) { vm.uiState.first { it.currentLedgerId == 10L && it.totalBudgetLedgerId == 0L && it.projectedCents != null } }
+        assertEquals(1200_00L, global.totalUsedCents)
+        assertEquals(1800_00L, global.projectedCents)
+        budgets.setBudget(10, 0, 202604, 1000_00)
+        val local = withTimeout(5000) { vm.uiState.first { it.totalBudgetLedgerId == 10L } }
+        assertEquals(300_00L, local.totalUsedCents)
+        assertEquals(900_00L, local.projectedCents)
     }
 }

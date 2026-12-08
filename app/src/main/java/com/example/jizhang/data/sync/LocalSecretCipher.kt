@@ -14,7 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
  * 使用 Android Keystore 硬件/系统密钥加密本地持久化敏感凭据（WebDAV 密码与 E2E 同步口令）。
  * - 密文格式：`enc:v1:<base64(12-byte IV + ciphertext + 16-byte GCM tag)>`
  * - 兼容旧版明文配置：未带前缀的值直接原样返回，下次保存时自动升级为密文。
- * - 在不支持 AndroidKeyStore 的纯 JVM/Robolectric 单元测试环境中安全退化为直通，不影响测试。
+ * - JVM 测试注入临时密钥；生产环境无法加密时不写入凭据。
  */
 object LocalSecretCipher {
     internal const val PREFIX = "enc:v1:"
@@ -28,9 +28,9 @@ object LocalSecretCipher {
     internal var testKeyOverride: SecretKey? = null
 
     fun encrypt(plain: String): String {
-        if (plain.isEmpty() || plain.startsWith(PREFIX)) return plain
-        val key = resolveSecretKey() ?: return plain
-        return runCatching {
+        if (plain.isEmpty()) return plain
+        val key = checkNotNull(resolveSecretKey()) { "系统密钥不可用，未保存云同步凭据" }
+        return try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             if (testKeyOverride != null) {
                 val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
@@ -44,7 +44,9 @@ object LocalSecretCipher {
                 val cipherBytes = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
                 encodeEnvelope(iv, cipherBytes)
             }
-        }.getOrElse { plain }
+        } catch (e: Exception) {
+            throw IllegalStateException("本地安全加密失败，已拒绝明文落盘", e)
+        }
     }
 
     fun decrypt(stored: String): String {

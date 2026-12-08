@@ -54,13 +54,13 @@ object SalaryCalculator {
         val base = if (profile.socialSecurityBaseCents > 0L) profile.socialSecurityBaseCents else gross
 
         val pension = percentOf(base, profile.pensionRatePercent)
-        val medical = percentOf(base, profile.medicalRatePercent) + profile.medicalExtraCents.coerceAtLeast(0L)
+        val medical = addCapped(percentOf(base, profile.medicalRatePercent), profile.medicalExtraCents.coerceAtLeast(0L))
         val unemployment = percentOf(base, profile.unemploymentRatePercent)
         val housingFund = percentOf(base, profile.housingFundRatePercent)
 
-        val totalSocialAndFund = (pension + medical + unemployment + housingFund).coerceAtMost(gross)
+        val totalSocialAndFund = addCapped(addCapped(pension, medical), addCapped(unemployment, housingFund)).coerceAtMost(gross)
         val specialDeduction = profile.specialAdditionalDeductionCents.coerceAtLeast(0L)
-        val taxable = (gross - totalSocialAndFund - TAX_THRESHOLD_CENTS - specialDeduction).coerceAtLeast(0L)
+        val taxable = ((gross - totalSocialAndFund - TAX_THRESHOLD_CENTS).coerceAtLeast(0L) - specialDeduction).coerceAtLeast(0L)
         val personalTax = calculateMonthlyTaxCents(taxable)
         val otherDeduction = profile.otherDeductionCents.coerceAtLeast(0L)
         val net = (gross - totalSocialAndFund - personalTax - otherDeduction).coerceAtLeast(0L)
@@ -99,12 +99,15 @@ object SalaryCalculator {
     }
 
     private fun percentOf(amountCents: Long, percent: Double): Long {
-        if (amountCents <= 0L || percent <= 0.0) return 0L
+        if (amountCents <= 0L || !percent.isFinite() || percent <= 0.0) return 0L
         return BigDecimal.valueOf(amountCents)
             .multiply(BigDecimal.valueOf(percent))
             .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP)
+            .min(BigDecimal.valueOf(Long.MAX_VALUE))
             .toLong()
     }
+
+    private fun addCapped(a: Long, b: Long): Long = a + minOf(b, Long.MAX_VALUE - a)
 
     /**
      * 学生模式：结合本月固定生活费与当前已支出，计算剩余额度与日均可用。

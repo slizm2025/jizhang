@@ -18,6 +18,7 @@ import com.example.jizhang.data.sync.LocalSecretCipher
 import com.example.jizhang.data.sync.WebDavConfig
 import com.example.jizhang.data.sync.WebDavSyncState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -141,7 +142,28 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setCurrentLedgerId(id: Long?) {
+    internal data class BackupSettings(val profile: UserProfile, val bills: List<RecurringBill>, val items: List<DurableItem>, val accountMode: Boolean)
+
+    internal suspend fun backupSettings(onInvalid: ((String) -> Unit)? = null): BackupSettings {
+        val p = context.dataStore.data.first()
+        return BackupSettings(
+            decodeSetting(p[KEY_USER_PROFILE_JSON], "个人档案", onInvalid) ?: UserProfile(),
+            decodeSetting<List<RecurringBill>>(p[KEY_RECURRING_BILLS_JSON], "周期账单", onInvalid).orEmpty(),
+            decodeSetting<List<DurableItem>>(p[KEY_DURABLE_ITEMS_JSON], "耐用品", onInvalid).orEmpty(),
+            p[KEY_ACCOUNT_MODE_ENABLED] ?: false
+        )
+    }
+
+    private inline fun <reified T> decodeSetting(raw: String?, label: String, noinline onInvalid: ((String) -> Unit)?): T? =
+        try {
+            raw?.let { profileJson.decodeFromString<T>(it) }
+        } catch (e: kotlinx.serialization.SerializationException) {
+            if (onInvalid == null) throw e
+            onInvalid(label)
+            null
+        }
+
+    suspend fun setCurrentLedgerId(id: Long?): Unit = BackupRestore.withExclusiveAccess {
         context.dataStore.edit { prefs ->
             if (id == null) {
                 prefs.remove(KEY_CURRENT_LEDGER_ID)
@@ -157,7 +179,7 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun setLastUsedAccountId(id: Long?) {
+    suspend fun setLastUsedAccountId(id: Long?): Unit = BackupRestore.withExclusiveAccess {
         context.dataStore.edit { prefs ->
             if (id == null) {
                 prefs.remove(KEY_LAST_USED_ACCOUNT_ID)
@@ -204,7 +226,7 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun saveRecurringBills(bills: List<RecurringBill>) {
+    suspend fun saveRecurringBills(bills: List<RecurringBill>): Unit = BackupRestore.withExclusiveAccess {
         val serialized = profileJson.encodeToString(bills)
         context.dataStore.edit { prefs ->
             prefs[KEY_RECURRING_BILLS_JSON] = serialized
@@ -237,13 +259,25 @@ class UserPreferences(private val context: Context) {
         profile: UserProfile?,
         bills: List<RecurringBill>?,
         items: List<DurableItem>?,
-        accountModeEnabled: Boolean? = null
+        accountModeEnabled: Boolean? = null,
+        validLedgerIds: Set<Long>? = null,
+        validAccountIds: Set<Long>? = null
     ) {
         context.dataStore.edit { prefs ->
             prefs[KEY_USER_PROFILE_JSON] = profileJson.encodeToString(profile ?: UserProfile())
             prefs[KEY_RECURRING_BILLS_JSON] = profileJson.encodeToString(bills ?: emptyList())
             prefs[KEY_DURABLE_ITEMS_JSON] = profileJson.encodeToString(items ?: emptyList())
             prefs[KEY_ACCOUNT_MODE_ENABLED] = accountModeEnabled ?: false
+            if (validLedgerIds != null) {
+                val currentLedger = prefs[KEY_CURRENT_LEDGER_ID]
+                if (currentLedger != null && currentLedger !in validLedgerIds) {
+                    prefs.remove(KEY_CURRENT_LEDGER_ID)
+                }
+            }
+            val lastAccount = prefs[KEY_LAST_USED_ACCOUNT_ID]
+            if (lastAccount != null && (validAccountIds == null || lastAccount !in validAccountIds)) {
+                prefs.remove(KEY_LAST_USED_ACCOUNT_ID)
+            }
         }
     }
 

@@ -43,4 +43,7 @@ interface LedgerDao {
 
     @Query("SELECT COUNT(*) FROM ledgers WHERE archived = 0")
     suspend fun countActive(): Int
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM ledgers")
+    suspend fun maxSortOrder(): Int
 }

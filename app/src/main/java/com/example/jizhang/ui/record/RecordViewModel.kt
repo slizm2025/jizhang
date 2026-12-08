@@ -78,6 +78,7 @@ class RecordViewModel(
     private var originalRecord: RecordEntity? = null
     private var originalTagIds: Set<Long>? = null
     private var typeJob: Job? = null
+    private var typeGeneration = 0L
     private var initialDateApplied = false
     private var initialAccountApplied = false
     private var pendingInitialAccountId: Long? = null
@@ -190,6 +191,7 @@ class RecordViewModel(
 
     fun setType(type: Int) {
         typeJob?.cancel()
+        val generation = ++typeGeneration
         _uiState.update { it.copy(isLoading = true) }
         typeJob = viewModelScope.launch {
             try {
@@ -210,6 +212,7 @@ class RecordViewModel(
                 } else {
                     current.selectedAccountId
                 }
+                if (typeGeneration != generation) return@launch
                 _uiState.update {
                     it.copy(
                         type = type,
@@ -221,7 +224,9 @@ class RecordViewModel(
                     )
                 }
             } finally {
-                _uiState.update { it.copy(isLoading = false) }
+                if (typeGeneration == generation) {
+                    _uiState.update { it.copy(isLoading = false) }
+                }
             }
         }
     }
@@ -295,9 +300,14 @@ class RecordViewModel(
     fun saveRecord() {
         if (isSaving) return
         val state = _uiState.value
-        if (state.isLoading) return
+        if (state.isLoading || state.isSaved) return
         val evaluatedInput = evaluateSimpleExpression(state.amountInput)
-        val amountCents = Money.parseToCents(evaluatedInput)
+        val parsedAmountCents = Money.parseToCentsOrNull(evaluatedInput)
+        if (parsedAmountCents == null) {
+            viewModelScope.launch { _message.emit("金额超出允许范围，请重新输入") }
+            return
+        }
+        val amountCents = parsedAmountCents
         // 失败时必须给出提示：静默 return 会让人反复点「完成」却不知道发生了什么。
         if (amountCents <= 0) {
             viewModelScope.launch { _message.emit("请输入大于 0 的金额") }
@@ -333,6 +343,12 @@ class RecordViewModel(
                     _message.emit("该分类已隐藏或不存在，请选择其他分类")
                     return@launch
                 }
+                val categoryCompatible = RecordType.acceptsCategory(state.type, category.type) ||
+                    (state.type == RecordType.EXCLUDE && originalRecord?.categoryId == category.id)
+                if (!categoryCompatible) {
+                    _message.emit("所选分类与当前收支类型不匹配，请重新选择")
+                    return@launch
+                }
                 val resolvedAccountId: Long? = if (!state.accountModeEnabled) {
                     null
                 } else if (state.type == RecordType.EXCLUDE) {
@@ -363,7 +379,7 @@ class RecordViewModel(
                         imagePath = state.imagePath,
                         tagIds = state.selectedTagIds.toList(),
                         accountId = resolvedAccountId,
-                        preserveExistingAccount = !state.accountModeEnabled,
+                        preserveExistingAccount = !state.accountModeEnabled && state.type != RecordType.EXCLUDE,
                         expectedOriginal = originalRecord,
                         expectedTagIds = originalTagIds
                     )
@@ -393,18 +409,18 @@ class RecordViewModel(
                         accountId = resolvedAccountId
                     )
                 }
+                _uiState.update { it.copy(isSaved = true) }
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
                 if (state.accountModeEnabled && resolvedAccountId != null) {
                     val savedAcct = accountRepo.getAccountById(resolvedAccountId)
                     if (savedAcct != null && !savedAcct.archived) {
                         userPreferences.setLastUsedAccountId(resolvedAccountId)
                     }
                 }
-                ServiceLocator.notifyCloudDataChangedIfInitialized()
-                _uiState.update { it.copy(isSaved = true) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _message.emit("保存失败: ${e.message}")
+                _message.emit(if (_uiState.value.isSaved) "流水已保存，更新偏好失败: ${e.message}" else "保存失败: ${e.message}")
             } finally {
                 isSaving = false
             }

@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.migration.Migration
+import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.db.dao.AccountAdjustmentDao
 import com.example.jizhang.data.db.dao.AccountDao
 import com.example.jizhang.data.db.dao.AccountTransferDao
@@ -27,9 +28,6 @@ import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.TagEntity
 import com.example.jizhang.data.preset.PresetAccounts
 import com.example.jizhang.data.preset.PresetCategories
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [
@@ -195,6 +193,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                INSTANCE?.let { return@synchronized it }
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
@@ -202,10 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
                 ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        // 首次创建数据库时异步灌入种子数据
-                        CoroutineScope(Dispatchers.IO).launch {
-                            seedDatabase(getInstance(context))
-                        }
+                        seedNewDatabase(db)
                     }
                 }).build()
                 INSTANCE = instance
@@ -213,7 +209,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        suspend fun seedDatabase(database: AppDatabase) = database.withTransaction {
+        private fun seedNewDatabase(db: SupportSQLiteDatabase) {
+            for (l in PresetCategories.getDefaultLedgers()) db.execSQL(
+                "INSERT INTO ledgers(name,icon,colorArgb,archived,sortOrder,createdAt) VALUES(?,?,?,0,?,?)",
+                arrayOf(l.name, l.icon, l.colorArgb, l.sortOrder, l.createdAt))
+            for (t in PresetCategories.getDefaultTags()) db.execSQL(
+                "INSERT INTO tags(name,colorArgb,sortOrder,createdAt) VALUES(?,?,?,?)", arrayOf(t.name, t.colorArgb, t.sortOrder, t.createdAt))
+            for (a in PresetAccounts.getDefaultAccounts()) db.execSQL(
+                "INSERT INTO accounts(name,icon,colorArgb,initialBalanceCents,includeInTotal,archived,sortOrder,createdAt) VALUES(?,?,?,?,?,?,?,?)",
+                arrayOf(a.name, a.icon, a.colorArgb, a.initialBalanceCents, if (a.includeInTotal) 1 else 0, if (a.archived) 1 else 0, a.sortOrder, a.createdAt))
+            db.compileStatement("INSERT INTO categories(parentId,name,icon,colorArgb,type,sortOrder,hidden,isPreset) VALUES(?,?,?,?,?,?,0,1)").use { stmt ->
+                for (p in PresetCategories.presetExpenseCategories + PresetCategories.presetIncomeCategories) {
+                    stmt.bindNull(1)
+                    stmt.bindString(2, p.name)
+                    stmt.bindString(3, p.icon)
+                    stmt.bindLong(4, p.colorArgb.toLong())
+                    stmt.bindLong(5, p.type.toLong())
+                    stmt.bindLong(6, p.sortOrder.toLong())
+                    val parent = stmt.executeInsert()
+                    p.subCategories.forEachIndexed { index, sub ->
+                        stmt.bindLong(1, parent)
+                        stmt.bindString(2, sub.name)
+                        stmt.bindString(3, sub.icon)
+                        stmt.bindLong(6, index.toLong())
+                        stmt.executeInsert()
+                    }
+                }
+            }
+        }
+
+        suspend fun seedDatabase(database: AppDatabase) = BackupRestore.withExclusiveAccess {
+            database.withTransaction {
             val ledgerDao = database.ledgerDao()
             val categoryDao = database.categoryDao()
             val tagDao = database.tagDao()
@@ -259,6 +285,7 @@ abstract class AppDatabase : RoomDatabase() {
                     }
                     categoryDao.insertAll(subEntities)
                 }
+            }
             }
         }
     }

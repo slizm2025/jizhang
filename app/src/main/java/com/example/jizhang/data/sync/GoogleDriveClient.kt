@@ -54,6 +54,12 @@ private data class DriveCreateMetadata(
     val parents: List<String> = emptyList()
 )
 
+@Serializable
+private data class DriveFolderStatusDto(
+    val id: String = "",
+    val trashed: Boolean = false
+)
+
 /**
  * 轻量级 Google Drive REST API v3 客户端（基于现有 OkHttp，零重型 Google Java SDK 依赖）。
  *
@@ -126,6 +132,8 @@ class GoogleDriveClient(
 
     override suspend fun ensureDirectory(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
         withFreshToken(config) { token ->
+            // Resolve the path once per sync; a cached folder may now have a same-name sibling.
+            folderIdCache.remove(cacheKey(config))
             resolveFolderId(config, token, createIfMissing = true)
             Unit
         }
@@ -156,7 +164,7 @@ class GoogleDriveClient(
                 when (resp.code) {
                     in 200..299 -> {
                         val bytes = resp.body?.bytes() ?: ByteArray(0)
-                        RemoteFileContent(bytes = bytes, etag = buildVersionTag(file))
+                        RemoteFileContent(bytes = bytes, etag = versionTagForListing(files))
                     }
                     404 -> {
                         folderIdCache.remove(cacheKey(config))
@@ -243,6 +251,19 @@ class GoogleDriveClient(
         }
     }
 
+    override suspend fun cleanupDuplicateFiles(config: WebDavConfig, fileName: String, expectedEtag: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        withFreshToken(config) { token ->
+            val folder = resolveFolderId(config, token, createIfMissing = false) ?: return@withFreshToken
+            val files = findAllFilesInFolder(token, folder, fileName)
+            if (files.size > 1) {
+                check(versionTagForListing(files) == expectedEtag) { "云端副本已变化，未清理，请重新同步" }
+                files.drop(1).forEach { dup ->
+                    deleteFileById(token, dup.id)
+                }
+            }
+        }
+    }
+
     private fun deleteFileById(token: String, id: String) {
         val req = Request.Builder()
             .url("$apiBaseUrl/files/$id")
@@ -298,7 +319,10 @@ class GoogleDriveClient(
             val found = findFolderId(token, parentId, segment)
             parentId = when {
                 found != null -> found
-                createIfMissing -> createFolder(token, parentId, segment)
+                createIfMissing -> {
+                    createFolder(token, parentId, segment)
+                    findFolderId(token, parentId, segment) ?: throw IOException("新建的云盘目录尚不可见，请稍后重试")
+                }
                 else -> return null
             }
         }
@@ -319,13 +343,16 @@ class GoogleDriveClient(
             if (resp.code == 401) throw UnauthorizedDriveException("Google 授权已过期")
             if (resp.code !in 200..299) return false
             val body = resp.body?.string().orEmpty()
-            return !body.contains("\"trashed\":true") && !body.contains("\"trashed\": true")
+            val status = runCatching { json.decodeFromString<DriveFolderStatusDto>(body) }.getOrNull()
+            return status != null && !status.trashed
         }
     }
 
     private fun findFolderId(token: String, parentId: String, folderName: String): String? {
         val query = "name='${escapeDriveQuery(folderName)}' and '$parentId' in parents and mimeType='$FOLDER_MIME_TYPE' and trashed=false"
-        return queryFirstFileId(token, query)
+        val folders = queryFiles(token, query)
+        if (folders.size > 1) throw IOException("Google 云盘有多个名为「$folderName」的目录。请保留目标目录名称，将其他目录改名后重试。")
+        return folders.singleOrNull()?.id
     }
 
     private fun findFileIdInFolder(token: String, folderId: String, fileName: String): String? {
@@ -346,13 +373,7 @@ class GoogleDriveClient(
         return if (rev.isNotBlank()) "${file.id}:$rev" else file.id
     }
 
-    private fun queryFirstFileId(token: String, query: String): String? {
-        return queryFileIds(token, query).firstOrNull()
-    }
-
-    private fun queryFileIds(token: String, query: String): List<String> {
-        return queryFiles(token, query).map { it.id }
-    }
+    private fun versionTagForListing(files: List<DriveFileDto>): String = files.joinToString(",", transform = ::buildVersionTag)
 
     private fun queryFiles(token: String, query: String): List<DriveFileDto> {
         val url = "$apiBaseUrl/files".toHttpUrl().newBuilder()
@@ -553,4 +574,7 @@ class RoutingCloudSyncTransport(
         expectedEtag: String?,
         createOnly: Boolean
     ): Result<Unit> = resolve(config).putFileConditional(config, fileName, content, contentType, expectedEtag, createOnly)
+
+    override suspend fun cleanupDuplicateFiles(config: WebDavConfig, fileName: String, expectedEtag: String?): Result<Unit> =
+        resolve(config).cleanupDuplicateFiles(config, fileName, expectedEtag)
 }

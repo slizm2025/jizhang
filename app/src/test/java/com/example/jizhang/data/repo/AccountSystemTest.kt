@@ -1,6 +1,8 @@
 package com.example.jizhang.data.repo
 
 import android.content.Context
+import androidx.datastore.preferences.core.edit
+import com.example.jizhang.data.datastore.dataStore
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.example.jizhang.data.backup.CsvExport
@@ -8,6 +10,7 @@ import com.example.jizhang.data.backup.JsonBackup
 import com.example.jizhang.data.backup.hasUserData
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.dao.AccountWithBalance
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
@@ -15,8 +18,15 @@ import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.profile.UserProfile
 import com.example.jizhang.ui.common.AccountIconCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +53,7 @@ class AccountSystemTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        runBlocking { context.dataStore.edit { it.clear() } }
         context.deleteDatabase(migrationDbName)
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -79,6 +90,50 @@ class AccountSystemTest {
             CategoryEntity(parentId = null, name = "工资", icon = "art:salary", colorArgb = -2, type = RecordType.INCOME, sortOrder = 0)
         )
         return ledgerId to (expCatId to incCatId)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun observedBalanceIncludesDueExpenseWithoutDatabaseChangeOrResume() = runTest {
+        val (ledger, cats) = seedLedgerAndCategories()
+        val start = 1_000_000L
+        val repo = AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao(),
+            nowProvider = { start + testScheduler.currentTime })
+        val account = repo.createAccount("银行卡", "", -1, initialBalanceCents = 200_00)
+        recordRepo.insertRecord(ledger, cats.first, 100_00, RecordType.EXPENSE, start + 30_000,
+            "预记支出", null, emptyList(), account)
+
+        val emissions = Channel<AccountWithBalance>(Channel.UNLIMITED)
+        backgroundScope.launch {
+            repo.allAccountsWithBalance.collect { emissions.send(it.single()) }
+        }
+        suspend fun nextBalance() = withContext(Dispatchers.Default) { withTimeout(5000) { emissions.receive() } }
+        val before = nextBalance()
+        assertEquals(200_00L, before.balanceCents)
+        assertEquals(1, before.futureEntryCount)
+
+        testScheduler.advanceTimeBy(60_000L)
+        testScheduler.runCurrent()
+        val after = nextBalance()
+        assertEquals(100_00L, after.balanceCents)
+        assertEquals(0, after.futureEntryCount)
+    }
+
+    @Test
+    fun staleTransferCannotBeDeletedUntilReopened() = runBlocking {
+        val from = accountRepo.createAccount("A", "", -1, 1000_00L)
+        val to = accountRepo.createAccount("B", "", -1)
+        val id = accountRepo.createTransfer(from, to, 100_00L, occurredAt = 1L)
+        val opened = accountRepo.getTransfersForAccount(from).first().single()
+        val original = checkNotNull(accountRepo.getTransferById(id))
+        db.accountTransferDao().update(original.copy(amountCents = 800_00L))
+        val error = runCatching { accountRepo.deleteTransfer(opened) }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertEquals(200_00L, accountRepo.getAccountWithBalanceAt(from, 1L)?.balanceCents)
+        assertEquals(800_00L, accountRepo.getAccountWithBalanceAt(to, 1L)?.balanceCents)
+        accountRepo.deleteTransfer(accountRepo.getTransfersForAccount(from).first().single())
+        assertNull(accountRepo.getTransferById(id))
+        assertEquals(1000_00L, accountRepo.getAccountWithBalanceAt(from, 1L)?.balanceCents)
+        assertEquals(0L, accountRepo.getAccountWithBalanceAt(to, 1L)?.balanceCents)
     }
 
     @Test
@@ -158,6 +213,7 @@ class AccountSystemTest {
     @Test
     fun backupRoundTripAndLegacyRestoreAndAdaptiveCsv() = runBlocking {
         val prefs = UserPreferences(context)
+        prefs.restoreSettings(profile = null, bills = emptyList(), items = emptyList())
         prefs.setAccountModeEnabled(true)
         val (ledgerId, cats) = seedLedgerAndCategories()
         val acct1 = accountRepo.createAccount("微信", "acct:wechat", -1, initialBalanceCents = 200_00L)
@@ -188,13 +244,16 @@ class AccountSystemTest {
         try {
             prefs.setAccountModeEnabled(false)
             val result = JsonBackup.restoreFromJson(restoreDb, jsonStr, prefs)
-            assertTrue(result.isSuccess)
+            result.getOrThrow()
             assertEquals(true, prefs.accountModeEnabled.first())
             assertEquals(2, restoreDb.accountDao().count())
             assertEquals(1, restoreDb.accountTransferDao().count())
             assertEquals(1, restoreDb.accountAdjustmentDao().count())
             val restoredRecord = restoreDb.recordDao().getAllRecords().first().single()
             assertEquals(acct1, restoredRecord.accountId)
+            val balances = restoreDb.accountDao().getAllAccountsWithBalanceSync(Long.MAX_VALUE)
+                .associate { it.account.id to it.balanceCents }
+            assertEquals(mapOf(acct1 to 260_00L, acct2 to 2899_90L), balances)
 
             // 模拟旧版 v1 备份（去掉 account 字段与 record.accountId）-> 无损恢复并自动关闭账户模式 + 补齐 4 个预置账户
             val legacyObj = JSONObject(jsonStr).apply {

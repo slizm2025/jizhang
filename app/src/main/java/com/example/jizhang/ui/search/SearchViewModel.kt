@@ -144,31 +144,41 @@ class SearchViewModel(
         viewModelScope.launch {
             combine(
                 ledgerRepo.allLedgers,
-                categoryRepo.allActiveCategories,
+                categoryRepo.allCategories,
                 recordRepo.allTags,
                 accountRepo.allAccounts,
                 userPreferences.accountModeEnabled
-            ) { ledgers, cats, tags, accounts, accountModeEnabled ->
-                MetadataBundle(ledgers, cats, tags, accounts, accountModeEnabled)
-            }.collect { (ledgers, cats, tags, accounts, accountModeEnabled) ->
-                // 若通过统计页传入了一级分类 id，自动归位到 primaryCategoryId，保证筛选区高亮与二级分类联动一致
+            ) { ledgers, allCats, tags, accounts, accountModeEnabled ->
+                MetadataBundle(ledgers, allCats, tags, accounts, accountModeEnabled)
+            }.collect { (ledgers, allCats, tags, accounts, accountModeEnabled) ->
+                // 若通过统计页传入了一级分类（含历史已隐藏分类）id，自动归位到 primaryCategoryId，保证筛选区高亮与二级分类联动一致
                 val currentFilter = _filter.value
+                var resolvedFilter = currentFilter
                 if (currentFilter.primaryCategoryId == null && currentFilter.categoryId != null) {
-                    val matched = cats.find { it.id == currentFilter.categoryId }
+                    val matched = allCats.find { it.id == currentFilter.categoryId }
                     if (matched != null) {
-                        _filter.value = if (matched.parentId == null) {
+                        resolvedFilter = if (matched.parentId == null) {
                             currentFilter.copy(primaryCategoryId = matched.id, categoryId = null)
                         } else {
                             currentFilter.copy(primaryCategoryId = matched.parentId, categoryId = matched.id)
                         }
+                        _filter.value = resolvedFilter
                     }
                 }
+                val retainedIds = buildSet {
+                    resolvedFilter.primaryCategoryId?.let { add(it) }
+                    resolvedFilter.categoryId?.let { id ->
+                        add(id)
+                        allCats.find { it.id == id }?.parentId?.let { add(it) }
+                    }
+                }
+                val visibleCategories = allCats.filter { !it.hidden || it.id in retainedIds }
                 _uiState.update { state ->
                     state.copy(
                         ledgers = ledgers,
                         accounts = accounts,
                         accountModeEnabled = accountModeEnabled,
-                        categories = cats,
+                        categories = visibleCategories,
                         tags = tags
                     )
                 }

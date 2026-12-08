@@ -53,7 +53,7 @@ class DurableItemController(
 
     suspend fun incrementUseCount(id: String, delta: Int = 1) {
         updateItem(id) { item -> item.copy(
-            useCount = (item.useCount + delta).coerceAtLeast(1),
+            useCount = (item.useCount.toLong() + delta).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(),
             updatedAt = System.currentTimeMillis()
         ) }
     }

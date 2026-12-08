@@ -20,8 +20,15 @@ data class BudgetWithCategory(
     val categoryColor: Int?
 )
 
+data class BudgetSpending(val ledgerId: Long, val totalCents: Long, val occurredCents: Long)
+
 @Dao
 interface BudgetDao {
+    @Query("""SELECT ledgerId, SUM(amountCents) AS totalCents,
+        SUM(CASE WHEN occurredAt <= :asOf THEN amountCents ELSE 0 END) AS occurredCents
+        FROM records WHERE type = 0 AND occurredAt >= :from AND occurredAt < :to GROUP BY ledgerId""")
+    fun spendingByLedger(from: Long, to: Long, asOf: Long): Flow<List<BudgetSpending>>
+
     /**
      * 取某月的生效预算。
      *
@@ -51,7 +58,7 @@ interface BudgetDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(budget: BudgetEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert
     suspend fun insertAll(budgets: List<BudgetEntity>): List<Long>
 
     @Update

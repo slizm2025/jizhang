@@ -100,22 +100,25 @@ fun SettingsScreen(
     val updateController = remember { ServiceLocator.updateController }
     val updateState by updateController.uiState.collectAsState()
     val webDavState by remember { ServiceLocator.webDavSyncController.uiState }.collectAsState()
+    var today by remember { mutableStateOf(LocalDate.now(DateRange.zoneId)) }
     val recurringBills by remember { ServiceLocator.recurringController.bills }.collectAsState(initial = emptyList())
-    val recurringSummary = remember(recurringBills) {
-        RecurringScheduleCalculator.calculateSummary(recurringBills, LocalDate.now(DateRange.zoneId))
+    val recurringSummary = remember(recurringBills, today) {
+        RecurringScheduleCalculator.calculateSummary(recurringBills, today)
     }
     val durableItems by remember { ServiceLocator.durableController.items }.collectAsState(initial = emptyList())
-    val durableSummary = remember(durableItems) {
-        DurableCostCalculator.summarize(durableItems, LocalDate.now(DateRange.zoneId))
+    val durableSummary = remember(durableItems, today) {
+        DurableCostCalculator.summarize(durableItems, today)
     }
     var showMirrorDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // 每次进入设置页或从系统文件选择器/后台返回时，自动重新检索本地快照目录
+    // 每次进入设置页或从系统文件选择器/后台返回时，自动刷新本地快照、资产余额与当日统计基准
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                today = LocalDate.now(DateRange.zoneId)
+                viewModel.refreshBalances()
                 viewModel.loadSnapshots(context)
             }
         }

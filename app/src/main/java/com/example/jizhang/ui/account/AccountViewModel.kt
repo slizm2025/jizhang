@@ -133,11 +133,6 @@ class AccountViewModel(
         _message.emit(if (transferId == null) "转账成功" else "已更新转账记录")
     }.await()
 
-    suspend fun deleteTransfer(transferId: Long) = viewModelScope.async {
-        accountRepo.deleteTransfer(transferId)
-        _message.emit("已删除转账记录")
-    }.await()
-
     fun calibrateBalance(accountId: Long, targetBalanceCents: Long, note: String) {
         viewModelScope.launch {
             runCatching {

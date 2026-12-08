@@ -3,6 +3,8 @@ package com.example.jizhang.data.backup
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.example.jizhang.data.datastore.UserPreferences
+import kotlinx.coroutines.flow.first
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
@@ -78,6 +80,15 @@ class BackupRestoreTest {
     private suspend fun assertOriginalData() {
         assertEquals(original, database.recordDao().getRecordById(42))
         assertEquals(listOf(5L), database.tagDao().getTagsForRecordSync(42).map { it.id })
+    }
+
+    @Test fun restoreRejectsExhaustedIdsAndRepairsExhaustedSequence() = runBlocking {
+        val dto = JsonBackup.createBackupDto(database)
+        val bad = dto.copy(records = listOf(original.copy(id = Long.MAX_VALUE)), recordTags = emptyList())
+        assertTrue(JsonBackup.restoreFromJson(database, JsonBackup.encodeDto(bad)).isFailure)
+        database.recordDao().insert(original.copy(id = Long.MAX_VALUE))
+        JsonBackup.restoreFromJson(database, JsonBackup.encodeDto(dto)).getOrThrow()
+        assertEquals(43L, database.recordDao().insert(original.copy(id = 0)))
     }
 
     @Test fun repeatedMalformedImportsNeverEvictHistory() = runBlocking {
@@ -183,10 +194,12 @@ class BackupRestoreTest {
 
     @Test fun cancellationDuringRestoreKeepsHistoryAndBeforeRestoreSnapshot() = runBlocking {
         val old = oldSnapshots()
+        val prefs = UserPreferences(context)
+        prefs.restoreSettings(null, null, null, accountModeEnabled = false)
         val dto = JsonBackup.parseBackup(JsonBackup.createBackupJson(database))
-            .copy(records = listOf(original.copy(note = "replacement")))
+            .copy(records = listOf(original.copy(note = "replacement")), accountModeEnabled = true)
         val job = launch(start = CoroutineStart.LAZY) {
-            BackupRestore.fromJson(context, database, Json.encodeToString(dto))
+            BackupRestore.fromJson(context, database, Json.encodeToString(dto), prefs)
         }
         onDelete = { job.cancel() }
         job.start()
@@ -199,6 +212,7 @@ class BackupRestoreTest {
         // Cancellation may be observed just after commit; either complete state must be recoverable.
         val actual = database.recordDao().getRecordById(42)
         assertTrue(actual == original || actual == original.copy(note = "replacement"))
+        assertEquals(actual != original, prefs.accountModeEnabled.first())
         assertEquals(listOf(5L), database.tagDao().getTagsForRecordSync(42).map { it.id })
     }
 }

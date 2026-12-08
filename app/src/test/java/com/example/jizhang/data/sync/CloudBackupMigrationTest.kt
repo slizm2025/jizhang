@@ -2,12 +2,16 @@ package com.example.jizhang.data.sync
 
 import androidx.room.Room
 import androidx.datastore.preferences.core.edit
+import com.example.jizhang.data.backup.BackupDto
 import com.example.jizhang.data.backup.JsonBackup
 import com.example.jizhang.data.backup.hasUserData
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.datastore.dataStore
 import com.example.jizhang.data.db.AppDatabase
+import com.example.jizhang.data.db.entity.AccountEntity
+import com.example.jizhang.data.db.entity.AccountTransferEntity
 import com.example.jizhang.data.db.entity.BudgetEntity
+import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.durable.DurableItem
 import com.example.jizhang.data.durable.DurableItemController
 import com.example.jizhang.data.sync.WebDavSyncController.Companion.ENCRYPTED_DATA_FILE_NAME
@@ -63,6 +67,7 @@ class CloudBackupMigrationTest {
     }
 
     @Before fun setUp() = runBlocking {
+        LocalSecretCipher.testKeyOverride = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
         val context = RuntimeEnvironment.getApplication()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         AppDatabase.seedDatabase(db)
@@ -74,11 +79,62 @@ class CloudBackupMigrationTest {
     }
 
     @After fun close() {
+        LocalSecretCipher.testKeyOverride = null
         scope.cancel()
         db.close()
     }
 
     private fun remoteMeta() = Json.decodeFromString<RemoteSyncMeta>(files.getValue(META_FILE_NAME).decodeToString())
+
+    @Test fun remotePassphraseChangeRequiresDecryptionBeforeAdvancingCursor() = runBlocking {
+        prefs.saveWebDavConfig(encrypted)
+        controller.performSync().getOrThrow()
+        val oldState = prefs.webDavSyncState.first()
+        val rotated = encrypted.copy(encryptPassphrase = "new-passphrase")
+        controller.saveConfig(rotated)
+        controller.performSync().getOrThrow()
+        val newRevision = remoteMeta().revision
+        assertTrue(newRevision > oldState.lastSyncedRevision)
+
+        // Another device has the same ledger, but still has its previous cursor and passphrase.
+        prefs.saveWebDavConfig(encrypted)
+        prefs.saveWebDavSyncState(oldState)
+        assertTrue(controller.performSync().isFailure)
+        assertEquals(oldState.lastSyncedRevision, prefs.webDavSyncState.first().lastSyncedRevision)
+        controller.saveConfig(rotated.copy(encryptPassphrase = "mistyped"))
+        assertTrue(controller.performSync().isFailure)
+        assertEquals(newRevision, remoteMeta().revision)
+        assertEquals(oldState.lastSyncedRevision, prefs.webDavSyncState.first().lastSyncedRevision)
+        controller.saveConfig(rotated)
+        controller.performSync().getOrThrow()
+        assertEquals(newRevision, prefs.webDavSyncState.first().lastSyncedRevision)
+        assertEquals(newRevision, remoteMeta().revision)
+    }
+
+    @Test fun restoreSkipsCorruptLocalSettingsButNormalBackupDoesNot() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        prefs.saveDurableItems(listOf(item))
+        val backup = JsonBackup.createBackupJson(db, prefs)
+        context.dataStore.edit { it[UserPreferences.KEY_DURABLE_ITEMS_JSON] = "{corrupt" }
+        assertTrue(runCatching { JsonBackup.createBackupJson(db, prefs) }.isFailure)
+        val outcome = com.example.jizhang.data.backup.BackupRestore.fromJson(context, db, backup, prefs).getOrThrow()
+        assertTrue(outcome.cleanupWarning.orEmpty().contains("耐用品"))
+        assertEquals(listOf(item), prefs.durableItems.first())
+    }
+
+    @Test fun lostMetaPutAcknowledgementKeepsReferencedPayload() = runBlocking {
+        val uncertain = object : WebDavTransport by transport {
+            override suspend fun putFileConditional(config: WebDavConfig, fileName: String, content: ByteArray,
+                contentType: String, expectedEtag: String?, createOnly: Boolean): Result<Unit> {
+                files[fileName] = content
+                return Result.failure(java.io.IOException("ack lost"))
+            }
+        }
+        val sync = WebDavSyncController(RuntimeEnvironment.getApplication(), db, prefs, transport = uncertain, scope = scope)
+        assertTrue(sync.performSync().isFailure)
+        assertTrue(files.containsKey(remoteMeta().resolvedDataFileName()))
+        assertEquals(0L, prefs.webDavSyncState.first().lastSyncedRevision)
+    }
 
     @Test fun newExpenseDuringDownloadPreservesLocalDataAndSyncCursor() = runBlocking {
         controller.performSync().getOrThrow()
@@ -116,6 +172,36 @@ class CloudBackupMigrationTest {
         assertEquals("旧流水", restored.note)
         assertNull(restored.recurringOccurrence)
         assertNull(restored.recurringAuto)
+    }
+
+    @Test fun downloadsLegacyCloudBackupWithAccountAndTransferExportOrder() = runBlocking {
+        val active = AccountEntity(id = 2, name = "现金", icon = "", colorArgb = -1, createdAt = 1)
+        val archived = active.copy(id = 1, name = "银行卡", archived = true)
+        val first = AccountTransferEntity(
+            id = 1, fromAccountId = 1, toAccountId = 2, amountCents = 100, feeCents = 0,
+            occurredAt = 2, createdAt = 2, updatedAt = 2
+        )
+        val second = first.copy(id = 2, amountCents = 250, occurredAt = 3, createdAt = 3, updatedAt = 3)
+        val backup = BackupDto(
+            exportedAt = 12, appVersion = "1.7.0",
+            ledgers = listOf(LedgerEntity(id = 1, name = "日常", icon = "", colorArgb = -1, createdAt = 1)),
+            categories = emptyList(), tags = emptyList(), records = emptyList(),
+            recordTags = emptyList(), budgets = emptyList(),
+            accounts = listOf(active, archived), accountTransfers = listOf(second, first)
+        )
+        // Old clients hashed account-related lists in the order they exported them.
+        val legacyJson = Json.parseToJsonElement(JsonBackup.encodeDto(backup.copy(exportedAt = 0, appVersion = "")))
+            .toString()
+        val meta = RemoteSyncMeta(
+            revision = 1, updatedAt = 12, contentSha256 = SyncCrypto.sha256Hex(legacyJson.encodeToByteArray())
+        )
+        files[META_FILE_NAME] = Json.encodeToString(RemoteSyncMeta.serializer(), meta).encodeToByteArray()
+        files[PLAIN_DATA_FILE_NAME] = SyncCrypto.gzipCompress(JsonBackup.encodeDto(backup))
+
+        controller.performSync().getOrThrow()
+
+        assertEquals(listOf(active, archived), db.accountDao().getAllAccounts().first())
+        assertEquals(listOf(second, first), db.accountTransferDao().getAllTransfers().first())
     }
 
     @Test fun migrationRetainsPlainBackupOnVerificationFailureAndRetriesCleanup() = runBlocking {

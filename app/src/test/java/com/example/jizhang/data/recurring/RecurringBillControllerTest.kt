@@ -49,6 +49,15 @@ class RecurringBillControllerTest {
 
     @After fun close() = db.close()
 
+    @Test fun staleEditDoesNotRecreateDeletedBill() = runBlocking {
+        controller.upsertBill(bill)
+        controller.deleteBill(bill.id)
+        val failure = runCatching { controller.upsertBill(bill, originalDue = bill.nextDueEpochDay) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(controller.bills.first().isEmpty())
+        assertEquals(0, controller.processDueAutoBills(today))
+    }
+
     @Test fun archivedAccountHoldsDueDateUntilAccountIsReplaced() = runBlocking {
         val active = accounts.activeAccounts.first()
         prefs.setAccountModeEnabled(true)

@@ -146,18 +146,28 @@ fun AccountDetailScreen(
     }
 
     if (showTransferDialog || editingTransfer != null) {
+        val editing = editingTransfer
+        val transferAccounts = if (editing != null) {
+            uiState.allAccounts.filter {
+                !it.account.archived ||
+                    it.account.id == editing.fromAccountId ||
+                    it.account.id == editing.toAccountId
+            }
+        } else {
+            uiState.allActiveAccounts
+        }
         TransferDialog(
-            accounts = uiState.allActiveAccounts,
+            accounts = transferAccounts,
             initialFromAccountId = accountId,
-            editingTransfer = editingTransfer,
+            editingTransfer = editing,
             onDismiss = {
                 showTransferDialog = false
                 editingTransfer = null
             },
             onSave = { transferId, fromId, toId, amountCents, feeCents, occurredAt, note ->
-                viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note)
+                viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note, editing)
             },
-            onDelete = { id -> viewModel.deleteTransfer(id) }
+            onDelete = viewModel::deleteTransfer
         )
     }
 

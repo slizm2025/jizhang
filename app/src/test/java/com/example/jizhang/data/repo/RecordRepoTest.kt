@@ -30,6 +30,7 @@ class RecordRepoTest {
 
     private var defaultLedgerId: Long = 0
     private var defaultCategoryId: Long = 0
+    private var incomeCategoryId: Long = 0
     private var tag1Id: Long = 0
     private var tag2Id: Long = 0
 
@@ -65,6 +66,18 @@ class RecordRepoTest {
                 icon = "🍜",
                 colorArgb = 0xFFFF9800.toInt(),
                 type = 0,
+                sortOrder = 0,
+                hidden = false,
+                isPreset = false
+            )
+        )
+        incomeCategoryId = db.categoryDao().insert(
+            CategoryEntity(
+                parentId = null,
+                name = "工资",
+                icon = "💰",
+                colorArgb = 0xFF4CAF50.toInt(),
+                type = 1,
                 sortOrder = 0,
                 hidden = false,
                 isPreset = false
@@ -128,7 +141,7 @@ class RecordRepoTest {
             repo.updateRecord(
                 recordId = originalRecordId,
                 ledgerId = defaultLedgerId,
-                categoryId = defaultCategoryId,
+                categoryId = incomeCategoryId,
                 amountCents = 9999L,
                 type = 1,
                 occurredAt = 7654321L,
@@ -175,7 +188,7 @@ class RecordRepoTest {
         repo.updateRecord(
             recordId = originalRecordId,
             ledgerId = defaultLedgerId,
-            categoryId = defaultCategoryId,
+            categoryId = incomeCategoryId,
             amountCents = 4500L,
             type = 1,
             occurredAt = newOccurredAt,
@@ -192,6 +205,7 @@ class RecordRepoTest {
         assertEquals(newImagePath, afterUpdate.imagePath)
         assertEquals(4500L, afterUpdate.amountCents)
         assertEquals(1, afterUpdate.type)
+        assertEquals(incomeCategoryId, afterUpdate.categoryId)
         assertEquals("已更新备注", afterUpdate.note)
         assertTrue(afterUpdate.updatedAt >= beforeUpdate.updatedAt)
 
@@ -304,5 +318,95 @@ class RecordRepoTest {
             expectedTagIds = setOf(tag1Id)
         )
         assertEquals(RecordUpdateResult.NotFound, missing)
+    }
+
+    @Test
+    fun insertAndUpdateRecord_rejectsInvalidAmountAndCategoryTypeMismatch() = runBlocking {
+        try {
+            repo.insertRecord(
+                ledgerId = defaultLedgerId,
+                categoryId = defaultCategoryId,
+                amountCents = 0L,
+                type = 0,
+                occurredAt = 1000L,
+                note = "",
+                imagePath = null,
+                tagIds = emptyList()
+            )
+            fail("Expected IllegalArgumentException for zero amount")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        try {
+            repo.insertRecord(
+                ledgerId = defaultLedgerId,
+                categoryId = defaultCategoryId, // EXPENSE category
+                amountCents = 1000L,
+                type = 1, // INCOME
+                occurredAt = 1000L,
+                note = "",
+                imagePath = null,
+                tagIds = emptyList()
+            )
+            fail("Expected IllegalArgumentException for INCOME record using EXPENSE category")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        val recordId = repo.insertRecord(
+            ledgerId = defaultLedgerId,
+            categoryId = defaultCategoryId,
+            amountCents = 1000L,
+            type = 0,
+            occurredAt = 1000L,
+            note = "合法支出",
+            imagePath = null,
+            tagIds = emptyList()
+        )
+
+        try {
+            repo.updateRecord(
+                recordId = recordId,
+                ledgerId = defaultLedgerId,
+                categoryId = defaultCategoryId, // still EXPENSE category
+                amountCents = 1000L,
+                type = 1, // switched to INCOME without switching category
+                occurredAt = 1000L,
+                note = "非法类型",
+                imagePath = null,
+                tagIds = emptyList()
+            )
+            fail("Expected IllegalArgumentException for mismatched update")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+
+        val untouched = db.recordDao().getRecordById(recordId)!!
+        assertEquals(0, untouched.type)
+        assertEquals("合法支出", untouched.note)
+    }
+
+    @Test
+    fun recordDaoInsert_abortsOnDuplicatePrimaryKeyInsteadOfCascadingReplace() = runBlocking {
+        val recordId = repo.insertRecord(
+            ledgerId = defaultLedgerId,
+            categoryId = defaultCategoryId,
+            amountCents = 1000L,
+            type = 0,
+            occurredAt = 1000L,
+            note = "原始记录",
+            imagePath = null,
+            tagIds = listOf(tag1Id)
+        )
+        val existing = db.recordDao().getRecordById(recordId)!!
+        try {
+            db.recordDao().insert(existing.copy(note = "冲突覆写"))
+            fail("Expected SQLiteConstraintException when inserting duplicate record primary key")
+        } catch (_: SQLiteConstraintException) {
+            // expected: OnConflictStrategy.ABORT prevents silent DELETE+INSERT & tag cascade wipe
+        }
+        assertEquals("原始记录", db.recordDao().getRecordById(recordId)!!.note)
+        assertEquals(listOf(tag1Id), repo.getTagsForRecordSync(recordId).map { it.id })
     }
 }

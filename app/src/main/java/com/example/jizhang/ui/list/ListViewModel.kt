@@ -6,10 +6,14 @@ import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.dao.AccountWithBalance
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
 import com.example.jizhang.data.db.dao.TransferWithAccountNames
+import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.recurring.needsAttention
+import com.example.jizhang.data.recurring.setupNeeded
 import com.example.jizhang.data.repo.AccountRepo
+import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.data.repo.StatsRepo
@@ -87,7 +91,8 @@ data class ListUiState(
     val pendingRecurringCount: Int = 0,
     val activeRecurringCount: Int = 0,
     val accountModeEnabled: Boolean = false,
-    val activeAccountsWithBalance: List<AccountWithBalance> = emptyList()
+    val activeAccountsWithBalance: List<AccountWithBalance> = emptyList(),
+    val allAccountsWithBalance: List<AccountWithBalance> = emptyList()
 )
 
 class ListViewModel(
@@ -95,7 +100,8 @@ class ListViewModel(
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
     private val statsRepo: StatsRepo = ServiceLocator.statsRepo,
     private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
-    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo,
+    private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo
 ) : ViewModel() {
 
     private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
@@ -136,8 +142,10 @@ class ListViewModel(
                 QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner, accountModeEnabled)
             }.distinctUntilChanged().flatMapLatest { params ->
                 val (from, to) = DateRange.getMonthRange(params.ym)
-                val controlsFlow = combine(_sortOrder, _viewMode, userPreferences.recurringBills) { sortOrder, viewMode, bills ->
-                    Triple(sortOrder, viewMode, bills)
+                val controlsFlow = combine(
+                    _sortOrder, _viewMode, userPreferences.recurringBills, categoryRepo.allCategories
+                ) { sortOrder, viewMode, bills, categories ->
+                    Triple(sortOrder, viewMode, bills to categories.associateBy(CategoryEntity::id))
                 }
                 val transfersFlow = if (params.accountModeEnabled && params.ledgerId == null) {
                     accountRepo.getTransfersByRange(from, to)
@@ -150,7 +158,7 @@ class ListViewModel(
                     flowOf(emptyList())
                 }
                 val accountDataFlow = combine(transfersFlow, accountsFlow) { transfers, accts ->
-                    transfers to accts.filter { !it.account.archived }
+                    Triple(transfers, accts.filter { !it.account.archived }, accts)
                 }
                 var calendarRecords: List<RecordWithCategoryAndTags>? = null
                 var calendarDate: LocalDate? = null
@@ -161,8 +169,9 @@ class ListViewModel(
                     controlsFlow,
                     userPreferences.userProfile,
                     accountDataFlow
-                ) { records, summary, controls, profile, (transfers, activeAccounts) ->
-                    val (sortOrder, viewMode, recurringBills) = controls
+                ) { records, summary, controls, profile, (transfers, activeAccounts, allAccounts) ->
+                    val (sortOrder, viewMode, recurringData) = controls
+                    val (recurringBills, categoriesById) = recurringData
                     val currentDate = LocalDate.now(DateRange.zoneId)
                     val today = currentDate.toEpochDay()
                     if (viewMode == ListViewMode.CALENDAR && (calendarRecords !== records || calendarDate != currentDate)) {
@@ -207,10 +216,19 @@ class ListViewModel(
                         unbackedDays = params.unbackedDays,
                         showBackupBanner = params.showBanner,
                         userProfile = profile,
-                        pendingRecurringCount = recurringBills.count { it.enabled && !it.autoRecord && it.nextDueEpochDay <= today },
+                        pendingRecurringCount = recurringBills.count { bill ->
+                            val setupNeeded = bill.setupNeeded(
+                                ledgerAvailable = params.ledgers.any { it.id == bill.ledgerId },
+                                category = categoriesById[bill.categoryId],
+                                accountModeEnabled = params.accountModeEnabled,
+                                accountAvailable = activeAccounts.any { it.account.id == bill.accountId }
+                            )
+                            bill.needsAttention(today, setupNeeded)
+                        },
                         activeRecurringCount = recurringBills.count { it.enabled },
                         accountModeEnabled = params.accountModeEnabled,
-                        activeAccountsWithBalance = activeAccounts
+                        activeAccountsWithBalance = activeAccounts,
+                        allAccountsWithBalance = allAccounts
                     )
                 }
             }.flowOn(Dispatchers.Default).collect { newState ->
@@ -326,11 +344,10 @@ class ListViewModel(
         _viewMode.value = mode
     }
 
-    fun deleteRecord(id: Long) {
-        viewModelScope.launch {
-            recordRepo.deleteRecord(id)
-            ServiceLocator.notifyCloudDataChangedIfInitialized()
-        }
+    suspend fun deleteRecord(record: RecordWithCategoryAndTags): Boolean {
+        val deleted = recordRepo.deleteRecord(record.id, record)
+        if (deleted) ServiceLocator.notifyCloudDataChangedIfInitialized()
+        return deleted
     }
 
     suspend fun saveTransfer(
@@ -340,12 +357,12 @@ class ListViewModel(
         amountCents: Long,
         feeCents: Long,
         occurredAt: Long,
-        note: String
+        note: String, expected: TransferWithAccountNames? = null
     ) = viewModelScope.async {
-        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note)
+        accountRepo.saveTransfer(transferId, fromAccountId, toAccountId, amountCents, feeCents, occurredAt, note, expected)
     }.await()
 
-    suspend fun deleteTransfer(transferId: Long) = viewModelScope.async {
-        accountRepo.deleteTransfer(transferId)
+    suspend fun deleteTransfer(expected: TransferWithAccountNames) = viewModelScope.async {
+        accountRepo.deleteTransfer(expected)
     }.await()
 }

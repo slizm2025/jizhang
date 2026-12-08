@@ -39,45 +39,72 @@ class CategoryRepo(
         type: Int,
         sortOrder: Int? = null
     ): Long {
-        val nextSortOrder = sortOrder ?: (categoryDao.getMaxSortOrder(parentId, type) + 1)
-        val cat = CategoryEntity(
-            parentId = parentId,
-            name = name,
-            icon = icon,
-            colorArgb = colorArgb,
-            type = type,
-            sortOrder = nextSortOrder,
-            hidden = false,
-            isPreset = false
-        )
-        return categoryDao.insert(cat)
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "分类名称不能为空" }
+        return BackupRestore.withExclusiveAccess {
+            val op: suspend () -> Long = {
+                if (parentId != null) {
+                    val parent = requireNotNull(categoryDao.getCategoryById(parentId)) { "父分类不存在" }
+                    require(parent.parentId == null) { "仅支持二级分类层级" }
+                    require(parent.type == type) { "子分类类型必须与父分类一致" }
+                }
+                val nextSortOrder = sortOrder ?: (categoryDao.getMaxSortOrder(parentId, type) + 1)
+                val cat = CategoryEntity(
+                    parentId = parentId,
+                    name = trimmed,
+                    icon = icon,
+                    colorArgb = colorArgb,
+                    type = type,
+                    sortOrder = nextSortOrder,
+                    hidden = false,
+                    isPreset = false
+                )
+                categoryDao.insert(cat)
+            }
+            val db = database
+            if (db != null) db.withTransaction { op() } else op()
+        }
     }
 
     suspend fun updateCategory(category: CategoryEntity) {
-        categoryDao.update(category)
+        val trimmed = category.name.trim()
+        require(trimmed.isNotEmpty()) { "分类名称不能为空" }
+        BackupRestore.withExclusiveAccess {
+            val op: suspend () -> Unit = {
+                categoryDao.update(category.copy(name = trimmed))
+            }
+            val db = database
+            if (db != null) db.withTransaction { op() } else op()
+        }
     }
 
     suspend fun updateCategoryOrders(ordered: List<CategoryEntity>) {
         if (ordered.isEmpty()) return
-        val updated = ordered.mapIndexed { index, entity ->
-            entity.copy(sortOrder = index)
+        BackupRestore.withExclusiveAccess {
+            val updated = ordered.mapIndexed { index, entity ->
+                entity.copy(sortOrder = index)
+            }
+            val db = database
+            if (db != null) db.withTransaction { categoryDao.updateAll(updated) }
+            else categoryDao.updateAll(updated)
         }
-        categoryDao.updateAll(updated)
     }
 
     // 软删除决策：只置 hidden = true，不物理删除；若为该类型最后一个活跃一级分类则拒绝隐藏
     suspend fun hideCategory(id: Long) {
-        val op: suspend () -> Unit = {
-            val target = categoryDao.getCategoryById(id)
-            if (target != null && target.parentId == null && !target.hidden) {
-                require(categoryDao.countActivePrimaryByType(target.type) > 1) {
-                    "至少需要保留一个可用的一级分类"
+        BackupRestore.withExclusiveAccess {
+            val op: suspend () -> Unit = {
+                val target = categoryDao.getCategoryById(id)
+                if (target != null && target.parentId == null && !target.hidden) {
+                    require(categoryDao.countActivePrimaryByType(target.type) > 1) {
+                        "至少需要保留一个可用的一级分类"
+                    }
                 }
+                categoryDao.hideCategoryAndChildren(id)
             }
-            categoryDao.hideCategoryAndChildren(id)
+            val db = database
+            if (db != null) db.withTransaction { op() } else op()
         }
-        val db = database
-        if (db != null) db.withTransaction { op() } else op()
     }
 
     suspend fun countRecordsForCategory(categoryId: Long): Int {

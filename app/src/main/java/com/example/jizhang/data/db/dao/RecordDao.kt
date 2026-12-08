@@ -49,10 +49,10 @@ data class RecordWithCategoryAndTags(
 
 @Dao
 interface RecordDao {
-    @Query("SELECT recurringOccurrence, amountCents FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
+    @Query("SELECT recurringOccurrence, amountCents, type FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
     fun postedPayments(): Flow<List<PostedPayment>>
 
-    @Query("SELECT recurringOccurrence, amountCents FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
+    @Query("SELECT recurringOccurrence, amountCents, type FROM records WHERE recurringOccurrence IS NOT NULL AND type IN (0, 1)")
     suspend fun postedPaymentsSync(): List<PostedPayment>
 
     @Query("SELECT * FROM records WHERE recurringOccurrence = :key LIMIT 1")
@@ -63,10 +63,10 @@ interface RecordDao {
         OR note LIKE '%[周期自动]' OR note LIKE '%[周期账单]')""")
     fun recurringExpense(from: Long, to: Long): Flow<Long>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(record: RecordEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(records: List<RecordEntity>): List<Long>
 
     @Update
@@ -81,7 +81,7 @@ interface RecordDao {
     @Query("SELECT * FROM records WHERE id = :id LIMIT 1")
     suspend fun getRecordById(id: Long): RecordEntity?
 
-    @Query("SELECT * FROM records ORDER BY occurredAt DESC")
+    @Query("SELECT * FROM records ORDER BY occurredAt DESC, id DESC")
     fun getAllRecords(): Flow<List<RecordEntity>>
 
     @Query("""
@@ -210,10 +210,13 @@ interface RecordDao {
         accountId: Long? = null
     ): Flow<List<MonthSumRow>>
 
+    @androidx.room.RawQuery(observedEntities = [RecordEntity::class])
+    fun sumByMonthRanges(query: androidx.sqlite.db.SupportSQLiteQuery): Flow<List<MonthSumRow>>
+
     // 某月总支出与总收入（排除了 type = 2 EXCLUDE）
     @Query("""
-        SELECT SUM(CASE WHEN r.type = 0 THEN r.amountCents ELSE 0 END) AS expenseCents,
-               SUM(CASE WHEN r.type = 1 THEN r.amountCents ELSE 0 END) AS incomeCents,
+        SELECT COALESCE(SUM(CASE WHEN r.type = 0 THEN r.amountCents ELSE 0 END), 0) AS expenseCents,
+               COALESCE(SUM(CASE WHEN r.type = 1 THEN r.amountCents ELSE 0 END), 0) AS incomeCents,
                '' AS ym
         FROM records r
         WHERE r.occurredAt >= :from AND r.occurredAt < :to
@@ -242,7 +245,7 @@ interface RecordDao {
           AND r.occurredAt >= :from AND r.occurredAt < :to
           AND (:ledgerId IS NULL OR r.ledgerId = :ledgerId)
           AND (:accountId IS NULL OR r.accountId = :accountId)
-        ORDER BY r.amountCents DESC
+        ORDER BY r.amountCents DESC, r.occurredAt DESC, r.id DESC
         LIMIT :limit
     """)
     fun getTopExpenses(
@@ -276,7 +279,7 @@ interface RecordDao {
           AND (:from IS NULL OR r.occurredAt >= :from)
           AND (:to IS NULL OR r.occurredAt < :to)
           AND (:keyword IS NULL OR r.note LIKE '%' || :keyword || '%' ESCAPE '\' OR c.name LIKE '%' || :keyword || '%' ESCAPE '\' OR p.name LIKE '%' || :keyword || '%' ESCAPE '\' OR a.name LIKE '%' || :keyword || '%' ESCAPE '\')
-        ORDER BY r.occurredAt DESC
+        ORDER BY r.occurredAt DESC, r.id DESC
     """)
     fun searchRecords(
         ledgerId: Long?,

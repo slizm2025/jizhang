@@ -18,6 +18,8 @@ class WebDavSyncPlannerTest {
 
     @Test
     fun decide_coversAllSyncDirectionsAndConflictProtection() {
+        assertEquals(SyncDecision.CONFLICT,
+            WebDavSyncPlanner.decide("local", 1, "baseline", 3L, meta(3L, "other-device")))
         // 1. 云端无数据 -> 首次上传
         assertEquals(
             SyncDecision.UPLOAD_INITIAL,

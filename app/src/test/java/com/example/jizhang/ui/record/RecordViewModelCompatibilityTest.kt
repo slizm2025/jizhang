@@ -11,6 +11,7 @@ import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
+import com.example.jizhang.data.recurring.RecurringBill
 import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.data.repo.CategoryRepo
 import com.example.jizhang.data.repo.LedgerRepo
@@ -164,7 +165,9 @@ class RecordViewModelCompatibilityTest {
 
     @Test fun calendarSelectionSurvivesBackdatedSaveAndResetsOnMonthChange() = runBlocking {
         val list = ListViewModel(RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
-            LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences)
+            LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences,
+            AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao()),
+            CategoryRepo(db.categoryDao()))
         store.put("list", list)
         val day = LocalDate.now(DateRange.zoneId).minusDays(1)
         list.selectViewMode(ListViewMode.CALENDAR)
@@ -253,6 +256,30 @@ class RecordViewModelCompatibilityTest {
         assertEquals(acctId, db.recordDao().getRecordById(91)!!.accountId)
     }
 
+    @Test fun homeFlagsDueAutoBillWhenItsAccountIsArchived() = runBlocking {
+        preferences.setAccountModeEnabled(true)
+        val accountRepo = AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao())
+        val billAccount = accountRepo.createAccount("银行卡", "", -1)
+        accountRepo.createAccount("现金", "", -1)
+        val today = LocalDate.now(DateRange.zoneId).toEpochDay()
+        preferences.saveRecurringBills(listOf(
+            RecurringBill(title = "房租", amountCents = 100_00, ledgerId = 7, categoryId = 20,
+                accountId = billAccount, nextDueEpochDay = today)
+        ))
+        val list = ListViewModel(
+            RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
+            LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences, accountRepo, CategoryRepo(db.categoryDao())
+        )
+        store.put("list", list)
+
+        val initial = withTimeout(5000) { list.uiState.first { it.activeRecurringCount == 1 } }
+        assertEquals(0, initial.pendingRecurringCount)
+
+        assertTrue(accountRepo.archiveAccountGuarded(billAccount, true))
+        val archived = withTimeout(5000) { list.uiState.first { it.activeAccountsWithBalance.size == 1 } }
+        assertEquals(1, archived.pendingRecurringCount)
+    }
+
     @Test fun amountSortingInMixedModeIncludesTransfersAndSetOccurredDateTimeUpdatesTime() = runBlocking {
         preferences.setAccountModeEnabled(true)
         preferences.setCurrentLedgerId(null)
@@ -269,7 +296,8 @@ class RecordViewModelCompatibilityTest {
             LedgerRepo(db.ledgerDao()),
             StatsRepo(db.recordDao()),
             preferences,
-            accountRepo
+            accountRepo,
+            CategoryRepo(db.categoryDao())
         )
         store.put("list_mixed", list)
         list.selectSortOrder(RecordSortOrder.AMOUNT_DESC)

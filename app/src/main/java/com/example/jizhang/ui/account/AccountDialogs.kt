@@ -38,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,18 +84,19 @@ fun AccountEditorDialog(
     onToggleArchive: ((AccountEntity) -> Unit)? = null,
     onDelete: ((AccountEntity) -> Unit)? = null
 ) {
-    val defaultIconEntry = remember(editing) {
+    val editingId = editing?.id
+    val defaultIconEntry = remember(editingId) {
         AccountIconCatalog.resolve(editing?.icon, editing?.name)
     }
-    var name by remember(editing) { mutableStateOf(editing?.name.orEmpty()) }
-    var selectedIconKey by remember(editing) { mutableStateOf(editing?.icon ?: defaultIconEntry.key) }
-    var selectedColorArgb by remember(editing) { mutableStateOf(editing?.colorArgb ?: defaultIconEntry.defaultColorArgb) }
-    var initialBalanceText by remember(editing) {
+    var name by remember(editingId) { mutableStateOf(editing?.name.orEmpty()) }
+    var selectedIconKey by remember(editingId) { mutableStateOf(editing?.icon ?: defaultIconEntry.key) }
+    var selectedColorArgb by remember(editingId) { mutableStateOf(editing?.colorArgb ?: defaultIconEntry.defaultColorArgb) }
+    var initialBalanceText by remember(editingId) {
         mutableStateOf(
             if (editing == null) "0" else Money.formatCentsPlain(editing.initialBalanceCents)
         )
     }
-    var includeInTotal by remember(editing) { mutableStateOf(editing?.includeInTotal ?: true) }
+    var includeInTotal by remember(editingId) { mutableStateOf(editing?.includeInTotal ?: true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -296,7 +298,7 @@ fun TransferDialog(
         occurredAt: Long,
         note: String
     ) -> Unit,
-    onDelete: (suspend (Long) -> Unit)? = null
+    onDelete: (suspend (TransferWithAccountNames) -> Unit)? = null
 ) {
     val defaultFromId = editingTransfer?.fromAccountId
         ?: initialFromAccountId?.takeIf { id -> accounts.any { it.account.id == id } }
@@ -306,12 +308,21 @@ fun TransferDialog(
         ?: accounts.firstOrNull { it.account.id != defaultFromId }?.account?.id
         ?: defaultFromId
 
-    var fromId by remember(editingTransfer, initialFromAccountId, accounts) { mutableStateOf(defaultFromId) }
-    var toId by remember(editingTransfer, initialFromAccountId, accounts) { mutableStateOf(defaultToId) }
-    var amountText by remember(editingTransfer) {
+    val dialogKey = editingTransfer?.id
+    var fromId by remember(dialogKey, initialFromAccountId) { mutableStateOf(defaultFromId) }
+    var toId by remember(dialogKey, initialFromAccountId) { mutableStateOf(defaultToId) }
+    LaunchedEffect(accounts) {
+        if (fromId <= 0L && defaultFromId > 0L) {
+            fromId = defaultFromId
+        }
+        if (toId <= 0L && defaultToId > 0L) {
+            toId = defaultToId
+        }
+    }
+    var amountText by remember(dialogKey) {
         mutableStateOf(editingTransfer?.let { Money.formatCentsPlain(it.amountCents) } ?: "")
     }
-    var feeText by remember(editingTransfer) {
+    var feeText by remember(dialogKey) {
         mutableStateOf(
             if (editingTransfer != null && editingTransfer.feeCents > 0L) {
                 Money.formatCentsPlain(editingTransfer.feeCents)
@@ -320,8 +331,8 @@ fun TransferDialog(
             }
         )
     }
-    var note by remember(editingTransfer) { mutableStateOf(editingTransfer?.note.orEmpty()) }
-    var selectedDate by remember(editingTransfer) {
+    var note by remember(dialogKey) { mutableStateOf(editingTransfer?.note.orEmpty()) }
+    var selectedDate by remember(dialogKey) {
         mutableStateOf(
             editingTransfer?.let { DateRange.toLocalDate(it.occurredAt) } ?: LocalDate.now(DateRange.zoneId)
         )
@@ -356,6 +367,11 @@ fun TransferDialog(
 
     val parsedAmount = Money.parseToCentsOrNull(amountText) ?: 0L
     val parsedFee = if (feeText.isBlank()) 0L else (Money.parseToCentsOrNull(feeText) ?: -1L)
+    val totalDeductCents = if (parsedAmount > 0L && parsedFee > 0L) {
+        runCatching { Math.addExact(parsedAmount, parsedFee) }.getOrNull()
+    } else {
+        null
+    }
 
     if (showDatePicker) {
         TeaDatePickerDialog(
@@ -503,12 +519,20 @@ fun TransferDialog(
                     label = { Text("手续费") },
                     prefix = { Text("¥ ") },
                     placeholder = { Text("0.00") },
-                    supportingText = if (parsedAmount > 0L && parsedFee > 0L) {
+                    supportingText = if (totalDeductCents != null) {
                         {
                             Text(
-                                "实扣 ¥${Money.formatCents(parsedAmount + parsedFee)} · 到账 ¥${Money.formatCents(parsedAmount)}",
+                                "实扣 ¥${Money.formatCents(totalDeductCents)} · 到账 ¥${Money.formatCents(parsedAmount)}（手续费不计入账本支出）",
                                 fontSize = 11.sp,
                                 color = TeaLeaf
+                            )
+                        }
+                    } else if (parsedAmount > 0L && parsedFee > 0L) {
+                        {
+                            Text(
+                                "转账金额与手续费合计超出上限",
+                                fontSize = 11.sp,
+                                color = ClayCoral
                             )
                         }
                     } else {
@@ -557,7 +581,7 @@ fun TransferDialog(
                 if (editingTransfer != null && onDelete != null) {
                     TextButton(
                         enabled = !submitting,
-                        onClick = { submit { onDelete(editingTransfer.id) } },
+                        onClick = { submit { onDelete(editingTransfer) } },
                         colors = ButtonDefaults.textButtonColors(contentColor = ClayCoral),
                         modifier = Modifier.align(Alignment.End)
                     ) {
@@ -589,6 +613,10 @@ fun TransferDialog(
                     val fee = if (feeText.isBlank()) 0L else Money.parseToCentsOrNull(feeText)
                     if (fee == null || fee < 0L) {
                         errorMsg = "手续费格式无效"
+                        return@Button
+                    }
+                    if (runCatching { Math.addExact(amt, fee) }.isFailure) {
+                        errorMsg = "转账金额与手续费合计超出上限"
                         return@Button
                     }
                     val occurredAt = if (editingTransfer != null && DateRange.toLocalDate(editingTransfer.occurredAt) == selectedDate) {
@@ -667,14 +695,18 @@ fun CalibrateBalanceDialog(
     onDismiss: () -> Unit,
     onConfirm: (targetBalanceCents: Long, note: String) -> Unit
 ) {
-    var targetText by remember(accountWithBalance) {
+    var targetText by remember(accountWithBalance.account.id) {
         mutableStateOf(Money.formatCentsPlain(accountWithBalance.balanceCents))
     }
-    var note by remember { mutableStateOf("") }
+    var note by remember(accountWithBalance.account.id) { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val parsedTarget = Money.parseToCentsOrNull(targetText)
-    val deltaCents = if (parsedTarget != null) parsedTarget - accountWithBalance.balanceCents else null
+    val deltaCents = if (parsedTarget != null) {
+        runCatching { Math.subtractExact(parsedTarget, accountWithBalance.balanceCents) }.getOrNull()
+    } else {
+        null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -730,7 +762,7 @@ fun CalibrateBalanceDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (deltaCents != null && deltaCents != 0L) {
+                if (deltaCents != null && deltaCents != 0L && deltaCents != Long.MIN_VALUE) {
                     val previewText = if (deltaCents > 0L) {
                         "差额 +¥${Money.formatCents(deltaCents)} · 不计收支"
                     } else {
@@ -763,6 +795,10 @@ fun CalibrateBalanceDialog(
                     val target = Money.parseToCentsOrNull(targetText)
                     if (target == null) {
                         errorMsg = "请输入有效的金额"
+                        return@Button
+                    }
+                    if (runCatching { Math.subtractExact(target, accountWithBalance.balanceCents) }.isFailure) {
+                        errorMsg = "校准差额超出允许范围"
                         return@Button
                     }
                     onConfirm(target, note.trim())

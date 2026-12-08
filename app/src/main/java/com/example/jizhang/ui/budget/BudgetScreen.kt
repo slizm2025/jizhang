@@ -65,6 +65,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.ui.common.AppleCard
@@ -88,7 +90,6 @@ import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToLong
 import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,7 +107,12 @@ fun BudgetScreen(
     val isReducedMotion = LocalReducedMotion.current
     val listState = rememberLazyListState()
     val teaColors = LocalTeaColors.current
-    val today = remember { LocalDate.now(DateRange.zoneId) }
+    var today by remember { mutableStateOf(LocalDate.now(DateRange.zoneId)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val now = System.currentTimeMillis()
+        today = DateRange.toLocalDate(now)
+        viewModel.refreshProjection(now)
+    }
     val currentYm = remember(today) { YearMonth.from(today) }
     val isCurrentMonth = uiState.selectedYearMonth == currentYm
     val daysInMonth = uiState.selectedYearMonth.lengthOfMonth().coerceAtLeast(1)
@@ -346,9 +352,7 @@ fun BudgetScreen(
                                 ratio >= 0.8f -> "接近上限"
                                 else -> "节奏健康"
                             }
-                            val projectedCents = if (isCurrentMonth && today.dayOfMonth > 0) {
-                                ((uiState.totalUsedCents.toDouble() / today.dayOfMonth) * daysInMonth).roundToLong()
-                            } else null
+                            val projectedCents = uiState.projectedCents
                             val remainingDays = if (isCurrentMonth) (daysInMonth - today.dayOfMonth + 1).coerceAtLeast(1) else 0
                             val dailyAvailCents = if (remainingDays > 0 && remain > 0L) remain / remainingDays else 0L
 

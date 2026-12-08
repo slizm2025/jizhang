@@ -44,7 +44,7 @@ class RecurringBillController(
     private val mutex = Mutex()
 
     val bills: Flow<List<RecurringBill>> = combine(userPreferences.recurringBills, recordRepo.postedTotals) { saved, totals ->
-        saved.map { it.withPostedTotals(totals[it.id]) }
+        saved.map { it.withPostedTotals(totals[it.id to it.type]) }
     }
 
     fun monthlyPaid(today: LocalDate): Flow<Long> {
@@ -241,12 +241,11 @@ class RecurringBillController(
             )
             val updated = currentBills.map {
                 if (it.id == billId) {
-                    val triggeredDay = DateRange.toLocalDate(posted.occurredAt).toEpochDay()
                     it.copy(
                         ledgerId = targetLedgerId,
                         categoryId = targetCategoryId,
                         nextDueEpochDay = nextDate.toEpochDay(),
-                        lastTriggeredEpochDay = maxOf(it.lastTriggeredEpochDay ?: triggeredDay, triggeredDay),
+                        lastTriggeredEpochDay = maxOf(it.lastTriggeredEpochDay ?: dueEpoch, dueEpoch),
                         recordedCount = it.recordedCount + if (notYetCounted) 1 else 0,
                         recordedTotalCents = it.recordedTotalCents + if (notYetCounted) posted.amountCents else 0L
                     )
@@ -290,9 +289,17 @@ class RecurringBillController(
         BackupRestore.withExclusiveAccess {
             val currentBills = userPreferences.recurringBills.first()
             val exists = currentBills.any { it.id == bill.id }
+            require(originalDue == null || exists) { "周期账单已删除，请重新打开列表" }
             val updated = if (exists) {
                 currentBills.map { current ->
                     if (current.id != bill.id) current else {
+                        if (current.type != bill.type) {
+                            require(current.recordedCount == 0 && current.recordedTotalCents == 0L &&
+                                current.lastTriggeredEpochDay == null && current.unlinkedHistory.let { it == null || it == PaymentTotals() } &&
+                                recordRepo.postedTotals.first().keys.none { it.first == bill.id }) {
+                                "已有历史入账的周期账单不能修改收支类型，请新建账单"
+                            }
+                        }
                         val keepSchedule = originalDue == bill.nextDueEpochDay
                         bill.copy(
                             nextDueEpochDay = if (keepSchedule) current.nextDueEpochDay else bill.nextDueEpochDay,
@@ -325,17 +332,7 @@ class RecurringBillController(
                     bill
                 } else if (enabled && !bill.enabled && bill.nextDueEpochDay < todayEpoch) {
                     // 恢复长期暂停的周期账单时，跳过暂停期间已错过的历史周期，避免瞬间补扣大量旧账单
-                    var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-                    var guard = 0
-                    while (cursor.isBefore(today) && guard < 4000) {
-                        cursor = RecurringScheduleCalculator.advanceDate(
-                            current = cursor,
-                            frequency = bill.frequency,
-                            interval = bill.interval,
-                            anchorDayOfMonth = bill.anchorDayOfMonth
-                        )
-                        guard++
-                    }
+                    val cursor = RecurringScheduleCalculator.firstDueOnOrAfter(bill, today)
                     bill.copy(enabled = true, nextDueEpochDay = cursor.toEpochDay())
                 } else {
                     bill.copy(enabled = enabled)
@@ -373,8 +370,9 @@ class RecurringBillController(
     }
 
     private fun computeOccurredAtMillis(date: LocalDate, today: LocalDate): Long {
-        return if (date == today) {
-            System.currentTimeMillis()
+        val now = java.time.ZonedDateTime.now(DateRange.zoneId)
+        return if (date == today && date == now.toLocalDate()) {
+            now.toInstant().toEpochMilli()
         } else {
             date.atTime(LocalTime.of(9, 0)).atZone(DateRange.zoneId).toInstant().toEpochMilli()
         }

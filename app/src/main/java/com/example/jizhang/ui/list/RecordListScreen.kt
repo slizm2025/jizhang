@@ -980,7 +980,11 @@ fun RecordListScreen(
                 Row {
                     TextButton(
                         onClick = {
-                            viewModel.deleteRecord(record.id)
+                            screenScope.launch {
+                                if (!viewModel.deleteRecord(record)) {
+                                    Toast.makeText(context, "流水已变更或删除，请重新确认", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             selectedRecordForAction = null
                         }
                     ) {
@@ -995,16 +999,21 @@ fun RecordListScreen(
     }
 
     editingTransfer?.let { tr ->
+        val transferAccounts = uiState.allAccountsWithBalance.filter {
+            !it.account.archived ||
+                it.account.id == tr.fromAccountId ||
+                it.account.id == tr.toAccountId
+        }
         TransferDialog(
-            accounts = uiState.activeAccountsWithBalance,
+            accounts = transferAccounts,
             editingTransfer = tr,
             onDismiss = { editingTransfer = null },
             onSave = { transferId, fromId, toId, amountCents, feeCents, occurredAt, note ->
-                viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note)
+                viewModel.saveTransfer(transferId, fromId, toId, amountCents, feeCents, occurredAt, note, tr)
                 Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
             },
-            onDelete = { id ->
-                viewModel.deleteTransfer(id)
+            onDelete = { transfer ->
+                viewModel.deleteTransfer(transfer)
                 Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
             }
         )

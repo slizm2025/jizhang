@@ -5,7 +5,11 @@ import com.example.jizhang.data.db.dao.CategorySumRow
 import com.example.jizhang.data.db.dao.MonthSumRow
 import com.example.jizhang.data.db.dao.RecordDao
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
+import com.example.jizhang.util.DateRange
+import androidx.sqlite.db.SimpleSQLiteQuery
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import java.time.YearMonth
 
 class StatsRepo(private val recordDao: RecordDao) {
     fun sumByCategory(type: Int, from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<List<CategorySumRow>> =
@@ -17,8 +21,25 @@ class StatsRepo(private val recordDao: RecordDao) {
     fun sumByAccount(type: Int, from: Long, to: Long, ledgerId: Long?): Flow<List<AccountSumRow>> =
         recordDao.sumByAccount(type, from, to, ledgerId)
 
-    fun sumByMonth(from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<List<MonthSumRow>> =
-        recordDao.sumByMonth(from, to, ledgerId, accountId)
+    fun sumByMonth(from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<List<MonthSumRow>> {
+        if (from >= to) return flowOf(emptyList())
+        val ranges = mutableListOf<String>()
+        var month = YearMonth.from(DateRange.toLocalDate(from))
+        var start = from
+        while (start < to) {
+            val end = minOf(to, DateRange.getMonthRange(month).second)
+            ranges += "(${month.year * 100 + month.monthValue},$start,$end)"
+            start = end
+            month = month.plusMonths(1)
+        }
+        val sql = """WITH months(ym, lo, hi) AS (VALUES ${ranges.joinToString()})
+            SELECT CAST(ym AS TEXT) AS ym, SUM(CASE WHEN type=0 THEN amountCents ELSE 0 END) AS expenseCents,
+                   SUM(CASE WHEN type=1 THEN amountCents ELSE 0 END) AS incomeCents
+            FROM months JOIN records ON occurredAt >= lo AND occurredAt < hi
+            WHERE type IN (0,1) AND (? IS NULL OR ledgerId=?) AND (? IS NULL OR accountId=?)
+            GROUP BY months.ym ORDER BY months.ym"""
+        return recordDao.sumByMonthRanges(SimpleSQLiteQuery(sql, arrayOf(ledgerId, ledgerId, accountId, accountId)))
+    }
 
     fun getSummaryByRange(from: Long, to: Long, ledgerId: Long?, accountId: Long? = null): Flow<MonthSumRow?> =
         recordDao.getSummaryByRange(from, to, ledgerId, accountId)

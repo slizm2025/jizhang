@@ -2,6 +2,7 @@ package com.example.jizhang.ui.profile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.entity.AccountEntity
 import com.example.jizhang.data.db.entity.RecordType
@@ -18,6 +19,7 @@ import com.example.jizhang.util.LedgerSelection
 import com.example.jizhang.util.Money
 import com.example.jizhang.util.SalaryBreakdown
 import com.example.jizhang.util.SalaryCalculator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -66,7 +69,9 @@ class ProfileViewModel(
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo,
     private val ledgerRepo: LedgerRepo = ServiceLocator.ledgerRepo,
     private val budgetRepo: BudgetRepo = ServiceLocator.budgetRepo,
-    private val accountRepo: AccountRepo = ServiceLocator.accountRepo
+    private val accountRepo: AccountRepo = ServiceLocator.accountRepo,
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val savePostedProfile: suspend (UserProfile) -> Unit = userPreferences::saveUserProfile
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -201,14 +206,17 @@ class ProfileViewModel(
                 val ledgers = ledgerRepo.activeLedgers.first()
                 val savedLedgerId = userPreferences.currentLedgerId.first()
                 val effectiveLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
-                val ymInt = DateRange.currentYearMonthInt()
-                budgetRepo.setBudget(
-                    ledgerId = effectiveLedgerId ?: 0L,
-                    categoryId = 0L,
-                    yearMonth = ymInt,
-                    amountCents = allowanceCents
-                )
-                userPreferences.saveUserProfile(toProfile(state))
+                val today = Instant.ofEpochMilli(nowProvider()).atZone(DateRange.zoneId).toLocalDate()
+                val ymInt = today.year * 100 + today.monthValue
+                BackupRestore.withExclusiveAccess {
+                    budgetRepo.setBudget(
+                        ledgerId = effectiveLedgerId ?: 0L,
+                        categoryId = 0L,
+                        yearMonth = ymInt,
+                        amountCents = allowanceCents
+                    )
+                    userPreferences.saveUserProfile(toProfile(state))
+                }
                 ServiceLocator.notifyCloudDataChangedIfInitialized()
                 _uiState.update { it.copy(isFirstSetup = false) }
                 val scopeLabel = if (effectiveLedgerId == null) {
@@ -240,9 +248,11 @@ class ProfileViewModel(
                     return@launch
                 }
 
-                val ym = YearMonth.now(DateRange.zoneId)
+                val nowMillis = nowProvider()
+                val today = Instant.ofEpochMilli(nowMillis).atZone(DateRange.zoneId).toLocalDate()
+                val ym = YearMonth.from(today)
                 val ymLabel = DateRange.formatYearMonthDisplay(ym)
-                val ymInt = DateRange.currentYearMonthInt()
+                val ymInt = today.year * 100 + today.monthValue
                 val incomeCategories = categoryRepo.getCategoriesByType(RecordType.INCOME).first()
                 val targetAccountId: Long? = if (state.accountModeEnabled) {
                     val activeAccounts = accountRepo.activeAccounts.first()
@@ -272,39 +282,24 @@ class ProfileViewModel(
                     null
                 }
 
-                if (profile.mode == UserIdentityMode.STUDENT) {
-                    val amountCents = profile.monthlyAllowanceCents
+                val student = profile.mode == UserIdentityMode.STUDENT
+                val amountCents: Long
+                val note: String
+                if (student) {
+                    amountCents = profile.monthlyAllowanceCents
                     if (amountCents <= 0L) {
                         _message.emit("请先填写大于 0 的生活费金额")
                         return@launch
                     }
-                    val targetCategoryId = resolveStudentIncomeCategoryId(incomeCategories)
-                    val occurredAt = resolveOccurredAt(ym, profile.allowanceDayOfMonth)
-                    recordRepo.insertRecord(
-                        ledgerId = ledgerId,
-                        categoryId = targetCategoryId,
-                        amountCents = amountCents,
-                        type = RecordType.INCOME,
-                        occurredAt = occurredAt,
-                        note = "${ymLabel}固定生活费",
-                        imagePath = null,
-                        tagIds = emptyList(),
-                        accountId = targetAccountId
-                    )
-                    val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
-                    userPreferences.saveUserProfile(savedProfile)
-                    ServiceLocator.notifyCloudDataChangedIfInitialized()
-                    _uiState.update { it.copy(isFirstSetup = false, lastAutoRecordedYm = ymInt) }
-                    _message.emit("已入账${ymLabel}生活费 ¥${Money.formatCents(amountCents)}")
+                    note = "${ymLabel}固定生活费"
                 } else {
                     val breakdown = SalaryCalculator.calculate(profile)
                     if (breakdown.netSalaryCents <= 0L) {
                         _message.emit("预计到手工资需大于 0，请检查薪资与扣除项")
                         return@launch
                     }
-                    val targetCategoryId = resolveSalaryCategoryId(incomeCategories)
-                    val occurredAt = resolveOccurredAt(ym, profile.salaryDayOfMonth)
-                    val note = buildString {
+                    amountCents = breakdown.netSalaryCents
+                    note = buildString {
                         append("${ymLabel}实发工资（税前¥${Money.formatCents(breakdown.grossSalaryCents)}")
                         if (breakdown.totalSocialAndFundCents > 0L) {
                             append("，五险一金-¥${Money.formatCents(breakdown.totalSocialAndFundCents)}")
@@ -317,23 +312,30 @@ class ProfileViewModel(
                         }
                         append("）")
                     }
-                    recordRepo.insertRecord(
-                        ledgerId = ledgerId,
-                        categoryId = targetCategoryId,
-                        amountCents = breakdown.netSalaryCents,
-                        type = RecordType.INCOME,
-                        occurredAt = occurredAt,
-                        note = note,
-                        imagePath = null,
-                        tagIds = emptyList(),
-                        accountId = targetAccountId
-                    )
-                    val savedProfile = profile.copy(lastAutoRecordedYm = ymInt)
-                    userPreferences.saveUserProfile(savedProfile)
-                    ServiceLocator.notifyCloudDataChangedIfInitialized()
-                    _uiState.update { it.copy(isFirstSetup = false, lastAutoRecordedYm = ymInt) }
-                    _message.emit("已入账${ymLabel}实发工资 ¥${Money.formatCents(breakdown.netSalaryCents)}")
                 }
+                val warning = BackupRestore.withExclusiveAccess {
+                    val categoryId = if (student) resolveStudentIncomeCategoryId(incomeCategories) else resolveSalaryCategoryId(incomeCategories)
+                    val day = if (student) profile.allowanceDayOfMonth else profile.salaryDayOfMonth
+                    recordRepo.insertRecord(
+                        ledgerId = ledgerId, categoryId = categoryId, amountCents = amountCents,
+                        type = RecordType.INCOME, occurredAt = resolveOccurredAt(ym, day, nowMillis, today),
+                        note = note, imagePath = null, tagIds = emptyList(), accountId = targetAccountId
+                    )
+                    _uiState.update { it.copy(isFirstSetup = false, lastAutoRecordedYm = ymInt) }
+                    try {
+                        savePostedProfile(profile.copy(lastAutoRecordedYm = ymInt))
+                        ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "；个人设置未保存，无需再次入账"
+                    }
+                }
+                ServiceLocator.notifyCloudDataChangedIfInitialized()
+                val label = if (student) "生活费" else "实发工资"
+                _message.emit("已入账$ymLabel$label ¥${Money.formatCents(amountCents)}$warning")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _message.emit("入账失败: ${e.message}")
             } finally {
@@ -369,11 +371,19 @@ class ProfileViewModel(
             ?: error("请先在分类管理中添加可用的工资收入分类")
     }
 
-    private fun resolveOccurredAt(ym: YearMonth, configuredDay: Int): Long {
-        val today = LocalDate.now(DateRange.zoneId)
+    private fun resolveOccurredAt(
+        ym: YearMonth,
+        configuredDay: Int,
+        nowMillis: Long,
+        today: LocalDate
+    ): Long {
         val clampedDay = configuredDay.coerceIn(1, ym.lengthOfMonth())
         val targetDate = if (clampedDay <= today.dayOfMonth) ym.atDay(clampedDay) else today
-        return targetDate.atTime(9, 0).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+        return if (targetDate == today) {
+            nowMillis
+        } else {
+            targetDate.atTime(9, 0).atZone(DateRange.zoneId).toInstant().toEpochMilli()
+        }
     }
 
     private fun toProfile(state: ProfileUiState): UserProfile {

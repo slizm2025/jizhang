@@ -25,5 +25,7 @@ class NumericKeyboardTest {
         assertEquals("1.99", evaluateSimpleExpression("2.00-0.01"))
         assertEquals("0", evaluateSimpleExpression("1-2"))
         assertEquals("10", evaluateSimpleExpression("10+"))
+        assertEquals("20", evaluateSimpleExpression("-10+30"))
+        assertEquals("15", evaluateSimpleExpression("+15"))
     }
 }

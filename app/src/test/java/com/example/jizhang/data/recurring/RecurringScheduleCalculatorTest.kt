@@ -7,6 +7,15 @@ import java.time.LocalDate
 
 class RecurringScheduleCalculatorTest {
 
+    @Test fun longPausedScheduleKeepsItsPhase() {
+        val first = LocalDate.of(2010, 1, 1)
+        val bill = RecurringBill(title = "rent", amountCents = 100, ledgerId = 1, categoryId = 1,
+            frequency = RecurrenceFrequency.DAILY, interval = 2, nextDueEpochDay = first.toEpochDay())
+        val start = first.plusDays(10001)
+        assertEquals(listOf(start.plusDays(1), start.plusDays(3)),
+            RecurringScheduleCalculator.occurrencesInWindow(bill, start, start.plusDays(4)))
+    }
+
     @Test
     fun advanceDate_preservesMonthEndAnchorAcrossShortMonths() {
         val jan31 = LocalDate.of(2026, 1, 31)

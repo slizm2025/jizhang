@@ -37,6 +37,9 @@ interface WebDavTransport {
         expectedEtag: String?,
         createOnly: Boolean = false
     ): Result<Unit> = putFile(config, fileName, content, contentType)
+
+    suspend fun cleanupDuplicateFiles(config: WebDavConfig, fileName: String, expectedEtag: String?): Result<Unit> =
+        Result.success(Unit)
 }
 
 class OkHttpWebDavClient(
@@ -44,8 +47,8 @@ class OkHttpWebDavClient(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 ) : WebDavTransport {
 

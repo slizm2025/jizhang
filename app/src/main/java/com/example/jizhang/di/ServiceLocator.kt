@@ -53,7 +53,7 @@ object ServiceLocator {
     }
 
     val budgetRepo: BudgetRepo by lazy {
-        BudgetRepo(database.budgetDao())
+        BudgetRepo(database.budgetDao(), database = database)
     }
 
     val accountRepo: AccountRepo by lazy {
@@ -62,7 +62,8 @@ object ServiceLocator {
             accountDao = database.accountDao(),
             transferDao = database.accountTransferDao(),
             adjustmentDao = database.accountAdjustmentDao(),
-            recordDao = database.recordDao()
+            recordDao = database.recordDao(),
+            userPreferences = userPreferences
         )
     }
 

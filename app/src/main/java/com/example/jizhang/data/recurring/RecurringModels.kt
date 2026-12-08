@@ -1,5 +1,6 @@
 package com.example.jizhang.data.recurring
 
+import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.RecordType
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
@@ -56,13 +57,33 @@ data class RecurringBill(
     val unlinkedHistory: PaymentTotals? = null
 )
 
+internal fun RecurringBill.setupNeeded(
+    ledgerAvailable: Boolean,
+    category: CategoryEntity?,
+    accountModeEnabled: Boolean,
+    accountAvailable: Boolean
+): String? = when {
+    !ledgerAvailable -> "请重选账本"
+    category == null || category.hidden || category.type != type -> "请重选分类"
+    accountModeEnabled && accountId == null -> "请绑定账户"
+    accountModeEnabled && !accountAvailable -> "请重选账户"
+    else -> null
+}
+
+internal fun RecurringBill.needsAttention(todayEpochDay: Long, setupNeeded: String? = null): Boolean =
+    enabled && nextDueEpochDay <= todayEpochDay && (!autoRecord || setupNeeded != null)
+
 @Serializable
 data class PaymentTotals(val count: Int = 0, val cents: Long = 0L)
 
-data class PostedPayment(val recurringOccurrence: String, val amountCents: Long)
+data class PostedPayment(
+    val recurringOccurrence: String,
+    val amountCents: Long,
+    val type: Int = RecordType.EXPENSE
+)
 
-internal fun Iterable<PostedPayment>.totalsByBill(): Map<String, PaymentTotals> =
-    groupingBy { it.recurringOccurrence.substringBeforeLast(':') }.fold(PaymentTotals()) { acc, payment ->
+internal fun Iterable<PostedPayment>.totalsByBill(): Map<Pair<String, Int>, PaymentTotals> =
+    groupingBy { it.recurringOccurrence.substringBeforeLast(':') to it.type }.fold(PaymentTotals()) { acc, payment ->
         PaymentTotals(acc.count + 1, acc.cents + payment.amountCents)
     }
 
@@ -229,6 +250,26 @@ object RecurringScheduleCalculator {
     /**
      * 计算某项启用中的周期账单在 [windowStart, windowEndInclusive] 区间内预计发生的到期日列表。
      */
+    internal fun firstDueOnOrAfter(bill: RecurringBill, start: LocalDate): LocalDate {
+        val due = LocalDate.ofEpochDay(bill.nextDueEpochDay)
+        if (!due.isBefore(start)) return due
+        val interval = bill.interval.coerceAtLeast(1).toLong()
+        val months = java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(due), YearMonth.from(start))
+        val candidate = when (bill.frequency) {
+            RecurrenceFrequency.DAILY, RecurrenceFrequency.WEEKLY -> {
+                val days = if (bill.frequency == RecurrenceFrequency.WEEKLY) interval * 7 else interval
+                due.plusDays((start.toEpochDay() - due.toEpochDay()) / days * days)
+            }
+            RecurrenceFrequency.MONTHLY, RecurrenceFrequency.YEARLY -> {
+                val step = if (bill.frequency == RecurrenceFrequency.YEARLY) interval * 12 else interval
+                if (months < step) due else YearMonth.from(due).plusMonths(months / step * step).let {
+                    it.atDay(bill.anchorDayOfMonth.coerceIn(1, it.lengthOfMonth()))
+                }
+            }
+        }
+        return if (candidate < start) advanceDate(candidate, bill.frequency, bill.interval, bill.anchorDayOfMonth) else candidate
+    }
+
     fun occurrencesInWindow(
         bill: RecurringBill,
         windowStart: LocalDate,
@@ -237,14 +278,10 @@ object RecurringScheduleCalculator {
     ): List<LocalDate> {
         if (!bill.enabled || windowEndInclusive.isBefore(windowStart)) return emptyList()
         val result = mutableListOf<LocalDate>()
-        var cursor = LocalDate.ofEpochDay(bill.nextDueEpochDay)
-        var stepGuard = 0
-        while (!cursor.isAfter(windowEndInclusive) && result.size < maxOccurrences && stepGuard < 4000) {
-            if (!cursor.isBefore(windowStart)) {
-                result.add(cursor)
-            }
+        var cursor = firstDueOnOrAfter(bill, windowStart)
+        while (!cursor.isAfter(windowEndInclusive) && result.size < maxOccurrences) {
+            result.add(cursor)
             cursor = advanceDate(cursor, bill.frequency, bill.interval, bill.anchorDayOfMonth)
-            stepGuard++
         }
         return result
     }
@@ -297,7 +334,7 @@ object RecurringScheduleCalculator {
             }
 
             val days = daysUntilDue(bill.nextDueEpochDay, todayEpoch)
-            if (!bill.autoRecord && days <= 0L) {
+            if (bill.needsAttention(todayEpoch)) {
                 duePendingCount++
             }
             if (days in 0L..7L) {

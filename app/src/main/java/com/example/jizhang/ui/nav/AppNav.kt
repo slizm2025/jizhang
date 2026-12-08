@@ -7,6 +7,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.time.LocalDate
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -39,6 +46,17 @@ fun AppNav(
     navController: NavHostController = rememberNavController()
 ) {
     val isReducedMotion = LocalReducedMotion.current
+    var foregroundDate by remember { mutableStateOf(LocalDate.now()) }
+    var launchSyncFinished by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { foregroundDate = LocalDate.now() }
+    LaunchedEffect(Unit) {
+        ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunchAndWait()
+        launchSyncFinished = true
+        ServiceLocator.updateController.maybeAutoCheckOnLaunch()
+    }
+    LaunchedEffect(launchSyncFinished, foregroundDate) {
+        if (launchSyncFinished) ServiceLocator.recurringController.processDueAutoBills(foregroundDate)
+    }
 
     // Reduced Motion 不等于「没有反馈」，而是换成不引起眩晕的等价物：
     // 去掉位移与视差，只留一次短促的交叉淡入淡出。
@@ -90,12 +108,6 @@ fun AppNav(
         }
 
         composable(Screen.List.route) {
-            LaunchedEffect(Unit) {
-                // 先执行启动云同步拉取其他设备已入账的周期账单，再做本机到期自动入账，避免多端假冲突
-                ServiceLocator.webDavSyncController.maybeAutoSyncOnLaunchAndWait()
-                ServiceLocator.recurringController.processDueAutoBills()
-                ServiceLocator.updateController.maybeAutoCheckOnLaunch()
-            }
             RecordListScreen(
                 onNavigateToAddRecord = { recordId ->
                     navController.navigate(Screen.AddRecord.createRoute(recordId = recordId))

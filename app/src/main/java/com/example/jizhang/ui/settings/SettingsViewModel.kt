@@ -16,6 +16,7 @@ import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.profile.UserProfile
+import com.example.jizhang.data.repo.AccountRepo
 import com.example.jizhang.di.ServiceLocator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,8 +56,22 @@ data class SettingsUiState(
 
 class SettingsViewModel(
     private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
-    private val database: AppDatabase = ServiceLocator.database
+    private val database: AppDatabase = ServiceLocator.database,
+    accountRepo: AccountRepo? = null
 ) : ViewModel() {
+
+    private val resolvedAccountRepo: AccountRepo = accountRepo
+        ?: runCatching {
+            if (database === ServiceLocator.database) ServiceLocator.accountRepo else null
+        }.getOrNull()
+        ?: AccountRepo(
+            database = database,
+            accountDao = database.accountDao(),
+            transferDao = database.accountTransferDao(),
+            adjustmentDao = database.accountAdjustmentDao(),
+            recordDao = database.recordDao(),
+            userPreferences = userPreferences
+        )
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -84,8 +98,7 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            database.accountDao().observeBalanceTablesChanged()
-                .map { database.accountDao().getAllAccountsWithBalanceSync(System.currentTimeMillis()) }
+            resolvedAccountRepo.allAccountsWithBalance
                 .collect { list ->
                     val active = list.filter { !it.account.archived }
                     val total = active.filter { it.account.includeInTotal }.sumOf { it.balanceCents }
@@ -94,6 +107,10 @@ class SettingsViewModel(
                     }
                 }
         }
+    }
+
+    fun refreshBalances() {
+        resolvedAccountRepo.refreshBalances()
     }
 
     fun setAccountModeEnabled(enabled: Boolean) {
@@ -313,7 +330,7 @@ class SettingsViewModel(
                 refreshSnapshots(context)
                 if (result.isSuccess) {
                     val outcome = result.getOrThrow()
-                    val warning = outcome.cleanupWarning?.let { "；旧快照清理未完成: $it" }.orEmpty()
+                    val warning = outcome.cleanupWarning?.let { "；$it" }.orEmpty()
                     _message.emit("$successMessage！覆盖前快照：${outcome.savedSnapshot.name}$warning")
                 } else {
                     val err = result.exceptionOrNull()
