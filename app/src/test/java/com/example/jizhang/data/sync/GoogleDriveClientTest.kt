@@ -340,6 +340,7 @@ class GoogleDriveClientTest {
         val metaFiles = mutableListOf("meta-1" to "rev1", "meta-2" to "rev1")
         val deletedIds = mutableListOf<String>()
         var updatedId: String? = null
+        var serverTag = "rev2"
 
         val client = buildClient(tokenProvider) { req, _ ->
             val path = req.url.encodedPath
@@ -360,6 +361,13 @@ class GoogleDriveClientTest {
                 }
                 req.method == "GET" && path == "/drive/v3/files/folder-jizhang" ->
                     jsonResponse(req, 200, """{"id":"folder-jizhang","trashed":false}""")
+                req.method == "GET" && path == "/drive/v2/files/meta-1" ->
+                    jsonResponse(req, 200, """{"id":"meta-1","headRevisionId":"rev2","etag":"\"rev2\""}""")
+                req.method == "PUT" && path == "/upload/drive/v2/files/meta-1" -> {
+                    assertEquals("\"rev2\"", req.header("If-Match"))
+                    if (req.header("If-Match") != "\"$serverTag\"") jsonResponse(req, 412, "{}")
+                    else jsonResponse(req, 200, "{}").also { serverTag = "rev3" }
+                }
                 req.method == "PATCH" && path.startsWith("/upload/drive/v3/files/") -> {
                     val id = path.substringAfterLast('/')
                     updatedId = id
@@ -411,6 +419,9 @@ class GoogleDriveClientTest {
             createOnly = false
         )
         assertTrue(conditionalOk.isSuccess)
+        val stale = client.putFileConditional(cfg, "sync_meta.json", byteArrayOf(), "application/json", "meta-1:rev2", false)
+        assertTrue(stale.exceptionOrNull() is RemotePreconditionFailedException)
+        assertEquals("rev3", serverTag)
     }
 
     @Test

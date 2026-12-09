@@ -40,12 +40,16 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -161,7 +165,7 @@ fun ProfileScreen(
                             onAllowanceDayChange = viewModel::updateAllowanceDay,
                             onSelectIncomeAccount = viewModel::selectIncomeAccount,
                             onSave = viewModel::saveProfile,
-                            onRecordAllowance = viewModel::recordCurrentMonthIncome,
+                            onRecordAllowance = { viewModel.recordCurrentMonthIncome() },
                             onSyncBudget = viewModel::syncAllowanceToMonthlyBudget
                         )
                     } else {
@@ -402,6 +406,25 @@ private fun CareerModeContent(
     viewModel: ProfileViewModel
 ) {
     val breakdown = uiState.salaryBreakdown
+    var salaryInput by rememberSaveable { mutableStateOf<String?>(null) }
+    salaryInput?.let { input ->
+        val cents = Money.parseToCentsOrNull(input)?.takeIf { it > 0 }
+        AlertDialog(
+            onDismissRequest = { salaryInput = null },
+            title = { Text("确认实发工资") },
+            text = {
+                OutlinedTextField(value = input, onValueChange = {
+                    if (it.matches(Regex("[0-9]*([.][0-9]{0,2})?"))) salaryInput = it
+                }, label = { Text("实际到账金额（元）") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            },
+            confirmButton = { TextButton(enabled = cents != null, onClick = {
+                salaryInput = null
+                viewModel.recordCurrentMonthIncome(cents)
+            }) { Text("确认入账") } },
+            dismissButton = { TextButton(onClick = { salaryInput = null }) { Text("取消") } }
+        )
+    }
     val gross = breakdown.grossSalaryCents.coerceAtLeast(1L)
     val netRatio = (breakdown.netSalaryCents.toFloat() / gross).coerceIn(0f, 1f)
     val socialRatio = (breakdown.totalSocialAndFundCents.toFloat() / gross).coerceIn(0f, 1f)
@@ -682,7 +705,7 @@ private fun CareerModeContent(
             )
             SecondaryActionButton(
                 text = if (uiState.hasRecordedThisMonth) "再次入账" else "一键入账",
-                onClick = viewModel::recordCurrentMonthIncome,
+                onClick = { salaryInput = Money.formatCentsPlain(breakdown.netSalaryCents) },
                 modifier = Modifier.fillMaxWidth()
             )
         }

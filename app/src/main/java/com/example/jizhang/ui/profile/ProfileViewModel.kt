@@ -233,7 +233,7 @@ class ProfileViewModel(
         }
     }
 
-    fun recordCurrentMonthIncome() {
+    fun recordCurrentMonthIncome(confirmedSalaryCents: Long? = null) {
         if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             if (_uiState.value.isSubmitting) return@launch
@@ -293,25 +293,12 @@ class ProfileViewModel(
                     }
                     note = "${ymLabel}固定生活费"
                 } else {
-                    val breakdown = SalaryCalculator.calculate(profile)
-                    if (breakdown.netSalaryCents <= 0L) {
-                        _message.emit("预计到手工资需大于 0，请检查薪资与扣除项")
+                    if (confirmedSalaryCents == null || confirmedSalaryCents <= 0L) {
+                        _message.emit("请确认实际到账工资")
                         return@launch
                     }
-                    amountCents = breakdown.netSalaryCents
-                    note = buildString {
-                        append("${ymLabel}实发工资（税前¥${Money.formatCents(breakdown.grossSalaryCents)}")
-                        if (breakdown.totalSocialAndFundCents > 0L) {
-                            append("，五险一金-¥${Money.formatCents(breakdown.totalSocialAndFundCents)}")
-                        }
-                        if (breakdown.personalTaxCents > 0L) {
-                            append("，个税-¥${Money.formatCents(breakdown.personalTaxCents)}")
-                        }
-                        if (breakdown.otherDeductionCents > 0L) {
-                            append("，其他扣除-¥${Money.formatCents(breakdown.otherDeductionCents)}")
-                        }
-                        append("）")
-                    }
+                    amountCents = confirmedSalaryCents
+                    note = "${ymLabel}实发工资"
                 }
                 val warning = BackupRestore.withExclusiveAccess {
                     val categoryId = if (student) resolveStudentIncomeCategoryId(incomeCategories) else resolveSalaryCategoryId(incomeCategories)

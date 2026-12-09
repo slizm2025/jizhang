@@ -569,7 +569,7 @@ class DataConsistencyRegressionTest {
 
         withTimeout(5000) { vm.uiState.first { it.isLoaded } }
         val msgDeferred = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
-        vm.recordCurrentMonthIncome()
+        vm.recordCurrentMonthIncome(vm.uiState.value.salaryBreakdown.netSalaryCents)
         assertTrue(withTimeout(5000) { msgDeferred.await() }.contains("已入账"))
 
         val posted = db.recordDao().getAllRecords().first().single()

@@ -68,7 +68,7 @@ class ProfilePostingTest {
         val vm = viewModel { throw java.io.IOException("write failed") }
         withTimeout(7000) { vm.uiState.first { it.isLoaded } }
         val message = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
-        vm.recordCurrentMonthIncome()
+        vm.recordCurrentMonthIncome(vm.uiState.value.salaryBreakdown.netSalaryCents)
         val result = withTimeout(7000) { message.await() }
         assertTrue(result, result.startsWith("已入账") && result.contains("无需再次入账"))
         assertTrue(vm.uiState.value.hasRecordedThisMonth)
@@ -94,11 +94,21 @@ class ProfilePostingTest {
         assertEquals(0, db.recordDao().count())
         assertEquals(0, db.budgetDao().count())
         val posted = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
-        vm.recordCurrentMonthIncome()
+        val actual = vm.uiState.value.salaryBreakdown.netSalaryCents - 20_000L
+        vm.recordCurrentMonthIncome(actual)
         withTimeout(7000) { posted.await() }
         val row = db.recordDao().getAllRecords().first().single()
-        assertEquals(vm.uiState.value.salaryBreakdown.netSalaryCents, row.amountCents)
+        assertEquals(actual, row.amountCents)
         assertNotNull(row.accountId)
+    }
+
+    @Test fun unconfirmedSalaryDoesNotPost() = runBlocking {
+        val vm = viewModel()
+        withTimeout(7000) { vm.uiState.first { it.isLoaded } }
+        val message = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
+        vm.recordCurrentMonthIncome()
+        assertEquals("请确认实际到账工资", withTimeout(7000) { message.await() })
+        assertEquals(0, db.recordDao().count())
     }
 
     @Test fun missingSalaryCategoryRequiresAnExplicitCorrection() = runBlocking {
@@ -107,7 +117,7 @@ class ProfilePostingTest {
         val vm = viewModel()
         withTimeout(7000) { vm.uiState.first { it.isLoaded } }
         val message = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
-        vm.recordCurrentMonthIncome()
+        vm.recordCurrentMonthIncome(500_000L)
         assertTrue(withTimeout(7000) { message.await() }.contains("工资收入分类"))
         assertEquals(0, db.recordDao().count())
         assertEquals(saved, prefs.userProfile.first())
@@ -137,7 +147,7 @@ class ProfilePostingTest {
         // 用户显式改选其他账户后才能入账
         vm.selectIncomeAccount(otherAccount.id)
         val okMsg = async(start = CoroutineStart.UNDISPATCHED) { vm.message.first() }
-        vm.recordCurrentMonthIncome()
+        vm.recordCurrentMonthIncome(500_000L)
         assertTrue(withTimeout(7000) { okMsg.await() }.contains("已入账"))
         val posted = db.recordDao().getAllRecords().first().single()
         assertEquals(otherAccount.id, posted.accountId)

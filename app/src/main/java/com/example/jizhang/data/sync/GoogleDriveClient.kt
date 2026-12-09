@@ -41,6 +41,7 @@ private data class DriveFileListResponse(
 @Serializable
 private data class DriveFileDto(
     val id: String = "",
+    val etag: String = "",
     val name: String = "",
     val modifiedTime: String = "",
     val headRevisionId: String = "",
@@ -227,7 +228,19 @@ class GoogleDriveClient(
                 if (buildVersionTag(current) != expectedEtag) {
                     throw RemotePreconditionFailedException("Google 云盘同步元数据已被其他设备更新")
                 }
-                updateExistingFile(token, current.id, content, contentType)
+                // v2 exposes the resource ETag and revision together; never use a list revision as an HTTP ETag.
+                val url = "${apiBaseUrl.removeSuffix("/v3")}/v2/files/${current.id}".toHttpUrl().newBuilder()
+                    .addQueryParameter("fields", "id,headRevisionId,version,etag").build()
+                val request = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
+                val resource = client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) throw buildHttpException(response.code, body, "读取 Google 云盘版本失败")
+                    json.decodeFromString<DriveFileDto>(body)
+                }
+                if (buildVersionTag(resource) != expectedEtag || resource.etag.isBlank()) {
+                    throw RemotePreconditionFailedException("无法确认 Google 云盘同步版本，请重新同步")
+                }
+                updateExistingFile(token, current.id, content, contentType, resource.etag)
             } else {
                 if (existingFiles.isNotEmpty()) {
                     updateExistingFile(token, existingFiles.first().id, content, contentType)
@@ -429,18 +442,22 @@ class GoogleDriveClient(
         token: String,
         fileId: String,
         content: ByteArray,
-        contentType: String
+        contentType: String,
+        ifMatch: String? = null
     ) {
-        val url = "$uploadBaseUrl/files/$fileId".toHttpUrl().newBuilder()
+        val base = if (ifMatch == null) uploadBaseUrl else "${uploadBaseUrl.removeSuffix("/v3")}/v2"
+        val url = "$base/files/$fileId".toHttpUrl().newBuilder()
             .addQueryParameter("uploadType", "media")
             .build()
         val req = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
-            .patch(content.toRequestBody(contentType.toMediaType()))
+            .apply { if (ifMatch != null) header("If-Match", ifMatch) }
+            .method(if (ifMatch == null) "PATCH" else "PUT", content.toRequestBody(contentType.toMediaType()))
             .build()
         client.newCall(req).execute().use { resp ->
             val bodyStr = resp.body?.string().orEmpty()
+            if (ifMatch != null && resp.code == 412) throw RemotePreconditionFailedException("Google 云盘同步元数据已被其他设备更新")
             if (resp.code !in 200..299) {
                 throw buildHttpException(resp.code, bodyStr, "更新 Google 云盘文件失败")
             }
