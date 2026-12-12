@@ -55,10 +55,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -356,14 +358,20 @@ fun BudgetScreen(
                             val remainingDays = if (isCurrentMonth) (daysInMonth - today.dayOfMonth + 1).coerceAtLeast(1) else 0
                             val dailyAvailCents = if (remainingDays > 0 && remain > 0L) remain / remainingDays else 0L
 
-                            // 拱形茶盏燃尽仪表盘 + 今日时间刻度指针（点击可切换查看「剩余可用 / 日均可用」）
+                            val gaugeAmount = when {
+                                showDailyAllowanceInGauge && isCurrentMonth -> "¥${Money.formatCents(dailyAvailCents)}/天"
+                                remain >= 0L -> "¥${Money.formatCents(remain)}"
+                                else -> "-¥${Money.formatCents(-remain)}"
+                            }
+                            val separateAmount = LocalDensity.current.fontScale > 1.12f || gaugeAmount.length > 13
+                            val gaugeStatus = "$statusText · ${String.format(Locale.getDefault(), "%.0f", ratio * 100)}%"
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .appleClickable(role = Role.Button, pressedScale = 0.985f) {
-                                        if (isCurrentMonth) showDailyAllowanceInGauge = !showDailyAllowanceInGauge
-                                    },
+                                    .then(if (isCurrentMonth) Modifier.appleClickable(role = Role.Button, pressedScale = 0.985f) {
+                                        showDailyAllowanceInGauge = !showDailyAllowanceInGauge
+                                    } else Modifier),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
@@ -372,7 +380,7 @@ fun BudgetScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(142.dp),
+                                        .height(136.dp),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
                                     Canvas(
@@ -380,125 +388,118 @@ fun BudgetScreen(
                                             .width(236.dp)
                                             .height(132.dp)
                                     ) {
-                                        val strokePx = 13.dp.toPx()
-                                        val r = (size.width - strokePx * 2.4f) / 2f
+                                        val strokePx = 11.dp.toPx()
+                                        val r = (size.width / 2f - 16.dp.toPx()).coerceAtLeast(1f)
                                         val cx = size.width / 2f
                                         val cy = size.height - 14.dp.toPx()
                                         val arcTopLeft = Offset(cx - r, cy - r)
                                         val arcSize = Size(r * 2f, r * 2f)
-
-                                        // 底弧
-                                        drawArc(
-                                            color = trackColor,
-                                            startAngle = 180f,
-                                            sweepAngle = 180f,
-                                            useCenter = false,
-                                            topLeft = arcTopLeft,
-                                            size = arcSize,
-                                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                        fun point(angle: Double, radius: Float) = Offset(
+                                            cx + radius * cos(angle).toFloat(), cy + radius * sin(angle).toFloat()
                                         )
-                                        // 已花费弧（仅在产生支出后绘制，避免 0 支出时在起点残留圆点）
-                                        if (uiState.totalUsedCents > 0L) {
-                                            val sweep = (ratio.coerceIn(0f, 1f) * 180f * animProgress.value).coerceAtLeast(0.5f)
-                                            drawArc(
-                                                color = color,
-                                                startAngle = 180f,
-                                                sweepAngle = sweep,
-                                                useCenter = false,
-                                                topLeft = arcTopLeft,
-                                                size = arcSize,
-                                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                        for (day in 0..daysInMonth) {
+                                            val angle = PI * (1.0 + day.toDouble() / daysInMonth)
+                                            val major = day % 7 == 0 || day == daysInMonth
+                                            drawLine(
+                                                needleColor.copy(alpha = if (major) .5f else .21f),
+                                                point(angle, r + 9.dp.toPx()),
+                                                point(angle, r + (if (major) 15.dp else 12.dp).toPx()),
+                                                strokeWidth = if (major) 1.4.dp.toPx() else 1.dp.toPx(),
+                                                cap = StrokeCap.Round
                                             )
                                         }
-                                        // 今日时间刻度指针
+                                        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+                                        drawArc(trackColor, 180f, 180f, false, arcTopLeft, arcSize, style = stroke)
+                                        val sweep = ratio.coerceIn(0f, 1f) * 180f * animProgress.value
+                                        if (sweep > 0f) {
+                                            val tip = point(PI + sweep * PI / 180, r)
+                                            drawArc(
+                                                brush = Brush.horizontalGradient(
+                                                    listOf(teaColors.budgetSafe.copy(alpha = .72f), color),
+                                                    startX = cx - r, endX = tip.x.coerceAtLeast(cx - r + 1f)
+                                                ),
+                                                startAngle = 180f, sweepAngle = sweep, useCenter = false,
+                                                topLeft = arcTopLeft, size = arcSize, style = stroke
+                                            )
+                                            drawCircle(Color.White.copy(alpha = .9f), 2.6.dp.toPx(), tip)
+                                        }
                                         if (isCurrentMonth) {
-                                            val deg = 180.0 + monthTimeRatio * 180.0
-                                            val rad = deg * PI / 180.0
-                                            val rInner = r - 13.dp.toPx()
-                                            val rOuter = r + 13.dp.toPx()
+                                            val rad = PI * (1.0 + monthTimeRatio)
                                             drawLine(
-                                                color = needleColor.copy(alpha = 0.85f),
-                                                start = Offset(
-                                                    (cx + rInner * cos(rad)).toFloat(),
-                                                    (cy + rInner * sin(rad)).toFloat()
-                                                ),
-                                                end = Offset(
-                                                    (cx + rOuter * cos(rad)).toFloat(),
-                                                    (cy + rOuter * sin(rad)).toFloat()
-                                                ),
-                                                strokeWidth = 2.2.dp.toPx(),
-                                                cap = StrokeCap.Round
+                                                needleColor, point(rad, r - 10.dp.toPx()), point(rad, r + 14.dp.toPx()),
+                                                strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round
                                             )
                                         }
                                     }
 
-                                    // 拱心数据展示
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.padding(bottom = 10.dp)
+                                    if (!separateAmount) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(color.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                text = gaugeStatus,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = color
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(5.dp))
+                                            Text(
+                                                text = gaugeAmount,
+                                                fontSize = if (gaugeAmount.length > 10) 20.sp else 25.sp,
+                                                fontFamily = FontFamily.Serif,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (remain >= 0L) MaterialTheme.colorScheme.onSurface else teaColors.budgetOver,
+                                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
+                                            )
+                                        }
+                                    }
+                                }
+                                if (separateAmount) {
+                                    Text(gaugeStatus, color = color)
+                                    Text(gaugeAmount, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                }
+                                val gaugeSubLabel = when {
+                                    showDailyAllowanceInGauge && isCurrentMonth -> {
+                                        if (remain > 0L) "余 ${remainingDays} 天" else "预算已用尽"
+                                    }
+                                    remain >= 0L -> if (isCurrentMonth) "剩余可用" else "结余预算"
+                                    else -> null
+                                }
+                                if (gaugeSubLabel != null) {
+                                    Text(
+                                        text = gaugeSubLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isCurrentMonth) {
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val activeDot = MaterialTheme.colorScheme.primary
+                                        val inactiveDot = MaterialTheme.colorScheme.outlineVariant
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(color.copy(alpha = 0.14f))
-                                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = "$statusText · ${String.format(Locale.getDefault(), "%.0f", ratio * 100)}%",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = color
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        Text(
-                                            text = when {
-                                                showDailyAllowanceInGauge && isCurrentMonth -> "¥${Money.formatCents(dailyAvailCents)}/天"
-                                                remain >= 0L -> "¥${Money.formatCents(remain)}"
-                                                else -> "-¥${Money.formatCents(-remain)}"
-                                            },
-                                            fontSize = 26.sp,
-                                            fontFamily = FontFamily.Serif,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (remain >= 0L) MaterialTheme.colorScheme.onSurface else teaColors.budgetOver,
-                                            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum")
+                                                .size(width = if (!showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (!showDailyAllowanceInGauge) activeDot else inactiveDot)
                                         )
-                                        val gaugeSubLabel = when {
-                                            showDailyAllowanceInGauge && isCurrentMonth -> {
-                                                if (remain > 0L) "余 ${remainingDays} 天" else "预算已用尽"
-                                            }
-                                            remain >= 0L -> if (isCurrentMonth) "剩余可用" else "结余预算"
-                                            else -> null
-                                        }
-                                        if (gaugeSubLabel != null) {
-                                            Text(
-                                                text = gaugeSubLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (isCurrentMonth) {
-                                            Spacer(modifier = Modifier.height(5.dp))
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                val activeDot = MaterialTheme.colorScheme.primary
-                                                val inactiveDot = MaterialTheme.colorScheme.outlineVariant
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(width = if (!showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
-                                                        .clip(RoundedCornerShape(50))
-                                                        .background(if (!showDailyAllowanceInGauge) activeDot else inactiveDot)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(width = if (showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
-                                                        .clip(RoundedCornerShape(50))
-                                                        .background(if (showDailyAllowanceInGauge) activeDot else inactiveDot)
-                                                )
-                                            }
-                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = if (showDailyAllowanceInGauge) 12.dp else 5.dp, height = 5.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (showDailyAllowanceInGauge) activeDot else inactiveDot)
+                                        )
                                     }
                                 }
                             }
@@ -512,23 +513,38 @@ fun BudgetScreen(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "已用 ¥${Money.formatCents(uiState.totalUsedCents)} / ¥${Money.formatCents(uiState.totalBudgetCents)}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (projectedCents != null) {
-                                    Text(
-                                        text = "预计月底 ¥${Money.formatCents(projectedCents)}",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (projectedCents > uiState.totalBudgetCents) teaColors.budgetOver else MaterialTheme.colorScheme.primary
-                                    )
+                            val amounts = listOfNotNull(
+                                "已用" to uiState.totalUsedCents,
+                                "总预算" to uiState.totalBudgetCents,
+                                projectedCents?.let { "预计月底" to it }
+                            )
+                            val stacked = LocalDensity.current.fontScale > 1.12f ||
+                                amounts.any { Money.formatCents(it.second).length > 9 }
+                            val forecastColor = if (projectedCents != null && projectedCents > uiState.totalBudgetCents) {
+                                teaColors.budgetOver
+                            } else MaterialTheme.colorScheme.primary
+                            if (stacked) {
+                                amounts.forEachIndexed { index, (label, cents) ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(label, style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("¥${Money.formatCents(cents)}", style = MaterialTheme.typography.titleSmall,
+                                            color = if (index == 2) forecastColor else MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    amounts.forEachIndexed { index, (label, cents) ->
+                                        Column(Modifier.weight(1f)) {
+                                            Text(label, style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Spacer(Modifier.height(3.dp))
+                                            Text("¥${Money.formatCents(cents)}",
+                                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = if (index == 2) forecastColor else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
                                 }
                             }
                         } else {

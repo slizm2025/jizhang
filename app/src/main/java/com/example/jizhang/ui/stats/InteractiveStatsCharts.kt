@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -71,6 +70,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +85,7 @@ import com.example.jizhang.data.db.dao.CategorySumRow
 import com.example.jizhang.data.db.dao.MonthSumRow
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AnimatedAmountDisplay
+import com.example.jizhang.ui.common.formatShare
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.CategoryInlineIcon
 import com.example.jizhang.ui.common.EmptyLedgerIllustration
@@ -92,7 +94,6 @@ import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.Money
 import java.time.YearMonth
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -231,15 +232,151 @@ private fun CategoryViewIconToggle(
 }
 
 // =========================================================================
-// 1. 径向弹射环盘 ↔ 矩形树图（CategoryStructureCard）
+// 1. 分类环盘与果冻罐
 // =========================================================================
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryLegend(
+    rows: List<CategorySumRow>,
+    total: Long,
+    selectedId: Long?,
+    onSelect: (Long?) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val columns = if (LocalDensity.current.fontScale > 1.15f || rows.size == 1 ||
+        rows.any { Money.formatCents(it.totalCents).length > 11 }) 1 else 2
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.chunked(columns).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { item ->
+                    val active = item.categoryId == selectedId
+                    val swatch = Color(item.colorArgb)
+                    val share = formatShare(item.totalCents.toDouble() / total * 100.0)
+                    Row(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) swatch.copy(alpha = .16f) else Color.Transparent)
+                            .semantics { selected = active }
+                            .appleClickable(role = Role.RadioButton, pressedScale = .98f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(if (active) null else item.categoryId)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.width(4.dp).height(30.dp).clip(CircleShape).background(swatch))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.categoryName, style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(share, style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("¥${Money.formatCents(item.totalCents)}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
+                        }
+                    }
+                }
+                if (pair.size < columns) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RingReadout(
+    highlightCat: CategorySumRow?,
+    totalCents: Long,
+    selectedType: Int,
+    onDrillDownCategory: (Long) -> Unit
+) {
+    val drillId = highlightCat?.categoryId?.takeUnless { it == OTHER_CATEGORY_KEY }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .then(if (drillId == null) Modifier else Modifier.appleClickable(role = Role.Button) {
+                onDrillDownCategory(drillId)
+            })
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        if (highlightCat != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (drillId != null) CategoryInlineIcon(
+                    categoryName = highlightCat.categoryName,
+                    fallbackEmoji = highlightCat.icon,
+                    size = 15.dp
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = highlightCat.categoryName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "¥",
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 2.dp, end = 1.dp)
+                )
+                AnimatedAmountDisplay(
+                    amountCents = highlightCat.totalCents,
+                    fontSize = if (highlightCat.totalCents >= 1_000_000L) 16.sp else 20.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    letterSpacing = 0.sp
+                )
+            }
+            val pct = (highlightCat.totalCents.toDouble() / totalCents) * 100.0
+            Text(
+                text = formatShare(pct) + if (drillId == null) "" else " · 明细 ›",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
+        } else {
+            Text(
+                text = if (selectedType == RecordType.EXPENSE) "总支出" else "总收入",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "¥",
+                    fontSize = 14.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 2.dp, end = 2.dp)
+                )
+                AnimatedAmountDisplay(
+                    amountCents = totalCents,
+                    fontSize = if (totalCents >= 1_000_000L) 17.sp else 24.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    letterSpacing = 0.sp
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun CategoryStructureCard(
     ranks: List<CategorySumRow>,
     totalCents: Long,
     selectedType: Int,
-    granularity: TimeGranularity,
+    summary: @Composable () -> Unit,
     animationProgress: Float,
     selectedHighlightCatId: Long?,
     onSelectCategory: (Long?) -> Unit,
@@ -249,13 +386,24 @@ fun CategoryStructureCard(
     val layoutSeed = rememberSaveable { Random.nextInt() }
     val haptic = LocalHapticFeedback.current
     val isReducedMotion = LocalReducedMotion.current
-    val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId }
+    val isDark = LocalTeaColors.current.isDark
+    val sectors = remember(ranks, isDark) {
+        chartCategories(ranks, if (isDark) 0xFF6B8477.toInt() else 0xFF93AA9D.toInt())
+    }
+    val highlightCat = sectors.find { it.categoryId == selectedHighlightCatId }
+    LaunchedEffect(selectedHighlightCatId, highlightCat) {
+        if (selectedHighlightCatId != null && highlightCat == null) onSelectCategory(null)
+    }
 
     AppleCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .background(Brush.verticalGradient(listOf(
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .62f),
+                    MaterialTheme.colorScheme.surface
+                )))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -273,20 +421,17 @@ fun CategoryStructureCard(
                 if (ranks.isNotEmpty() && totalCents > 0L) {
                     CategoryViewIconToggle(
                         selectedIndex = viewMode,
-                        onSelect = {
-                            if (it == 0 && selectedHighlightCatId == JELLY_OTHER_KEY) onSelectCategory(null)
-                            viewMode = it
-                        }
+                        onSelect = { viewMode = it }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             if (totalCents > 0L && ranks.isNotEmpty()) {
                 AnimatedContent(
                     targetState = viewMode,
-                    transitionSpec = { fadeIn(tween(200)).togetherWith(fadeOut(tween(140))) },
+                    transitionSpec = { fadeIn(tween(if (isReducedMotion) 0 else 160)).togetherWith(fadeOut(tween(if (isReducedMotion) 0 else 120))) },
                     label = "CategoryStructureMode"
                 ) { mode ->
                     if (mode == 0) {
@@ -294,63 +439,49 @@ fun CategoryStructureCard(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // 径向弹射环盘（切换任意分类均重新触发弹簧外弹）
-                            val popAnim = remember { Animatable(0f) }
                             val ringProgress by rememberUpdatedState(animationProgress.coerceIn(0f, 1f))
+                            val popAnim = remember { Animatable(0f) }
                             LaunchedEffect(selectedHighlightCatId, isReducedMotion) {
-                                if (selectedHighlightCatId == null) {
-                                    popAnim.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = if (isReducedMotion) {
-                                            spring(stiffness = Spring.StiffnessHigh)
-                                        } else {
-                                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
-                                        }
-                                    )
-                                } else if (isReducedMotion) {
-                                    popAnim.snapTo(1f)
-                                } else {
-                                    popAnim.snapTo(0f)
-                                    popAnim.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.72f,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
+                                popAnim.snapTo(0f)
+                                if (selectedHighlightCatId != null) {
+                                    if (isReducedMotion) popAnim.snapTo(1f)
+                                    else popAnim.animateTo(1f, tween(150))
                                 }
                             }
                             val popProgress = popAnim.value
+                            val outsideRing = LocalDensity.current.fontScale > 1.2f ||
+                                Money.formatCentsPlain(totalCents).length > 10
 
                             Box(
-                                modifier = Modifier.size(216.dp),
+                                modifier = Modifier.size(218.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val baseTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                val tickColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 Canvas(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .semantics(mergeDescendants = true) {
                                             contentDescription = buildString {
                                                 append(if (selectedType == RecordType.EXPENSE) "支出分类占比。" else "收入分类占比。")
-                                                ranks.take(8).forEach { item ->
+                                                sectors.forEach { item ->
                                                     val pct = (item.totalCents.toDouble() / totalCents) * 100.0
-                                                    append("${item.categoryName} ${String.format(Locale.getDefault(), "%.1f", pct)}%。")
+                                                    append("${item.categoryName} ${formatShare(pct)}。")
                                                 }
                                             }
                                         }
-                                        .pointerInput(ranks, totalCents, selectedHighlightCatId) {
+                                        .pointerInput(sectors, totalCents, selectedHighlightCatId) {
                                             detectTapGestures { offset ->
                                                 val dx = offset.x - size.width / 2f
                                                 val dy = offset.y - size.height / 2f
                                                 val radius = sqrt(dx * dx + dy * dy)
                                                 val outer = minOf(size.width, size.height) / 2f
-                                                val inner = outer - 38.dp.toPx()
+                                                val inner = outer - 40.dp.toPx()
                                                 if (radius in inner..outer) {
                                                     var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat() + 90f
                                                     if (angle < 0f) angle += 360f
                                                     if (angle >= 360f) angle -= 360f
-                                                    val tapped = ringCategoryAt(ranks, totalCents, ringProgress, angle)
+                                                    val tapped = ringCategoryAt(sectors, totalCents, ringProgress, angle)
                                                     if (tapped != null) {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         onSelectCategory(if (selectedHighlightCatId == tapped.categoryId) null else tapped.categoryId)
@@ -361,10 +492,25 @@ fun CategoryStructureCard(
                                             }
                                         }
                                 ) {
-                                    val strokeW = 24.dp.toPx()
-                                    val inset = strokeW / 2f + 8.dp.toPx()
-                                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                                    val baseTopLeft = Offset(inset, inset)
+                                    val radius = size.minDimension / 2f
+                                    // One tick per percentage point; every tenth tick is longer.
+                                    repeat(100) { i ->
+                                        val angle = (i * 3.6 - 90) * PI / 180
+                                        val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                                        val major = i % 10 == 0
+                                        drawLine(
+                                            color = tickColor.copy(alpha = if (major) .58f else .23f),
+                                            start = center + direction * (radius - (if (major) 6.dp else 3.dp).toPx()),
+                                            end = center + direction * (radius - 1.dp.toPx()),
+                                            strokeWidth = (if (major) 1.3.dp else .8.dp).toPx(),
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
+                                    val strokeW = 22.dp.toPx()
+                                    val inset = strokeW / 2f + 13.dp.toPx()
+                                    val arcRadius = (radius - inset).coerceAtLeast(0f)
+                                    val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+                                    val baseTopLeft = center - Offset(arcRadius, arcRadius)
 
                                     drawArc(
                                         color = baseTrackColor,
@@ -377,181 +523,55 @@ fun CategoryStructureCard(
                                     )
 
                                     var startAngle = -90f
-                                    for (item in ranks) {
+                                    for (item in sectors) {
                                         val sweep = ringSweep(item, totalCents, ringProgress)
                                         val isHighlighted = selectedHighlightCatId == item.categoryId
                                         val isDimmed = selectedHighlightCatId != null && !isHighlighted
                                         val arcColor = Color(item.colorArgb).copy(alpha = if (isDimmed) 0.24f else 1f)
-                                        val actualStroke = if (isHighlighted) strokeW + 4.dp.toPx() * popProgress else strokeW
+                                        val actualStroke = if (isHighlighted) strokeW + 2.dp.toPx() * popProgress else strokeW
 
-                                        if (sweep > 0.5f) {
+                                        if (sweep > 0f) {
                                             val midRad = ((startAngle + sweep / 2f) * PI / 180.0)
-                                            val popPx = if (isHighlighted) 6.5.dp.toPx() * popProgress else 0f
+                                            val popPx = if (isHighlighted) 2.dp.toPx() * popProgress else 0f
                                             val popOffset = Offset(
                                                 (cos(midRad) * popPx).toFloat(),
                                                 (sin(midRad) * popPx).toFloat()
                                             )
                                             val adjustedTopLeft = baseTopLeft + popOffset
 
-                                            // 柔和外晕衬托选中弧段
-                                            if (isHighlighted && popProgress > 0.1f) {
-                                                drawArc(
-                                                    color = arcColor.copy(alpha = 0.22f * popProgress),
-                                                    startAngle = startAngle,
-                                                    sweepAngle = (sweep - 1.6f).coerceAtLeast(0.4f),
-                                                    useCenter = false,
-                                                    topLeft = adjustedTopLeft,
-                                                    size = arcSize,
-                                                    style = Stroke(width = actualStroke + 7.dp.toPx(), cap = StrokeCap.Round)
-                                                )
-                                            }
                                             drawArc(
-                                                color = arcColor,
+                                                brush = Brush.verticalGradient(listOf(
+                                                    lerp(arcColor, Color.White.copy(alpha = arcColor.alpha), .13f),
+                                                    arcColor,
+                                                    lerp(arcColor, Color.Black.copy(alpha = arcColor.alpha), .14f)
+                                                )),
                                                 startAngle = startAngle,
-                                                sweepAngle = (sweep - 1.6f).coerceAtLeast(0.4f),
+                                                sweepAngle = sweep - ringGap(sweep, sectors.size),
                                                 useCenter = false,
                                                 topLeft = adjustedTopLeft,
                                                 size = arcSize,
-                                                style = Stroke(width = actualStroke, cap = StrokeCap.Round)
+                                                style = Stroke(width = actualStroke, cap = StrokeCap.Butt)
                                             )
                                         }
                                         startAngle += sweep
                                     }
                                 }
 
-                                // 环心数据展示（点击钻取明细）
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .padding(horizontal = 32.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .appleClickable(role = Role.Button, pressedScale = 0.95f) {
-                                            if (highlightCat != null) {
-                                                onDrillDownCategory(highlightCat.categoryId)
-                                            }
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                                ) {
-                                    if (highlightCat != null) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            CategoryInlineIcon(
-                                                categoryName = highlightCat.categoryName,
-                                                fallbackEmoji = highlightCat.icon,
-                                                size = 15.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = highlightCat.categoryName,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(highlightCat.colorArgb),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Row(verticalAlignment = Alignment.Bottom) {
-                                            Text(
-                                                text = "¥",
-                                                fontSize = 13.sp,
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(bottom = 2.dp, end = 1.dp)
-                                            )
-                                            AnimatedAmountDisplay(
-                                                amountCents = highlightCat.totalCents,
-                                                fontSize = 20.sp,
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                letterSpacing = (-0.4).sp
-                                            )
-                                        }
-                                        val pct = (highlightCat.totalCents.toDouble() / totalCents) * 100.0
-                                        Text(
-                                            text = "${String.format(Locale.getDefault(), "%.1f", pct)}% · 明细 ›",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (selectedType == RecordType.EXPENSE) "总支出" else "总收入",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Row(verticalAlignment = Alignment.Bottom) {
-                                            Text(
-                                                text = "¥",
-                                                fontSize = 14.sp,
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(bottom = 2.dp, end = 2.dp)
-                                            )
-                                            AnimatedAmountDisplay(
-                                                amountCents = totalCents,
-                                                fontSize = 22.sp,
-                                                fontFamily = FontFamily.Serif,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                letterSpacing = (-0.5).sp
-                                            )
-                                        }
+                                if (!outsideRing) {
+                                    Box(Modifier.padding(horizontal = 36.dp)) {
+                                        RingReadout(highlightCat, totalCents, selectedType, onDrillDownCategory)
                                     }
                                 }
                             }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // 底部可点分类色点图例（解决小占比弧段手指难点击的问题）
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ranks.take(8).forEach { item ->
-                                    val isSel = selectedHighlightCatId == item.categoryId
-                                    val isDim = selectedHighlightCatId != null && !isSel
-                                    val pct = (item.totalCents.toDouble() / totalCents) * 100.0
-                                    Row(
-                                        modifier = Modifier
-                                            .alpha(if (isDim) 0.42f else 1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                if (isSel) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                                                else Color.Transparent
-                                            )
-                                            .appleClickable(role = Role.RadioButton, pressedScale = 0.95f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectCategory(if (isSel) null else item.categoryId)
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(item.colorArgb))
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = "${item.categoryName} ${String.format(Locale.getDefault(), "%.0f", pct)}%",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                            if (outsideRing) {
+                                RingReadout(highlightCat, totalCents, selectedType, onDrillDownCategory)
                             }
                         }
                     } else {
                         // 可爱果冻罐（容器内不同颜色 Q 弹果冻按分类面积占比盛满）
                         CategoryJellyJarView(
                             layoutSeed = layoutSeed,
-                            ranks = ranks,
+                            ranks = sectors,
                             totalCents = totalCents,
                             animationProgress = animationProgress,
                             selectedHighlightCatId = selectedHighlightCatId,
@@ -563,6 +583,9 @@ fun CategoryStructureCard(
                         )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                CategoryLegend(sectors, totalCents, selectedHighlightCatId, onSelectCategory)
+                summary()
             } else {
                 EmptyLedgerIllustration(
                     title = "暂无数据",
@@ -625,14 +648,11 @@ internal fun computeRandomizedJellyLayout(
     })
 
     val rawTotal = valid.sumOf { it.totalCents }.toFloat().coerceAtLeast(1f)
-    val minShare = if (valid.size <= 1) 1f else minOf(0.065f, 0.55f / valid.size)
-    val smoothed = valid.map { max(it.totalCents / rawTotal, minShare) }
-    val shareSum = smoothed.sum().coerceAtLeast(1e-4f)
-    val normShares = smoothed.map { it / shareSum }
 
-    // 每个类别严格对应 1 颗果冻块，较大占比的果冻点缀萌系表情
+
+    // Small categories remain selectable in the legend even at subpixel sizes.
     val chunks = valid.mapIndexed { idx, item ->
-        val share = normShares[idx]
+        val share = item.totalCents / rawTotal
         JellyChunk(
             pieceId = idx,
             item = item,
@@ -646,13 +666,13 @@ internal fun computeRandomizedJellyLayout(
 
     val result = ArrayList<JellyBlockLayout>(chunks.size)
     fun splitBsp(list: List<JellyChunk>, x: Float, y: Float, w: Float, h: Float) {
-        if (list.isEmpty() || w <= 0.5f || h <= 0.5f) return
+        if (list.isEmpty() || w <= 0f || h <= 0f) return
         if (list.size == 1) {
             val c = list[0]
             result.add(JellyBlockLayout(c.pieceId, c.item, x, y, w, h, c.hasFace))
             return
         }
-        val totalW = list.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1e-4f)
+        val totalW = list.sumOf { it.weight.toDouble() }.toFloat()
         val targetFrac = 0.28f + rng.nextFloat() * 0.44f
         var acc = 0f
         var bestSplit = 1
@@ -667,8 +687,8 @@ internal fun computeRandomizedJellyLayout(
         }
         val groupA = list.subList(0, bestSplit)
         val groupB = list.subList(bestSplit, list.size)
-        val weightA = groupA.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1e-4f)
-        val ratioA = (weightA / totalW).coerceIn(0.14f, 0.86f)
+        val weightA = groupA.sumOf { it.weight.toDouble() }.toFloat()
+        val ratioA = (weightA / totalW).coerceIn(0f, 1f)
 
         val aspect = w / h.coerceAtLeast(1f)
         val splitVertically = when {
@@ -910,8 +930,6 @@ private fun pointInPolygon(pt: Offset, polygon: List<Offset>): Boolean {
     return inside
 }
 
-// UI-only key for the overflow bucket; never used to navigate to a category.
-private const val JELLY_OTHER_KEY = Long.MIN_VALUE
 
 private class JellyFrameCache {
     var baseSize = Size.Zero
@@ -919,7 +937,6 @@ private class JellyFrameCache {
     var warp: JellyWarpParams? = null
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryJellyJarView(
     layoutSeed: Int,
@@ -934,46 +951,20 @@ private fun CategoryJellyJarView(
     val isDark = teaColors.isDark
     val isReducedMotion = LocalReducedMotion.current
 
-    // 最多展示前 7 大分类，其余自动归拢为「其他」果冻
-    val jellyInputs = remember(ranks, totalCents, isDark) {
-        val safeTotal = totalCents.coerceAtLeast(1L).toDouble()
-        val top7 = ranks.take(7)
-        val overflow = ranks.drop(7)
-        buildList {
-            top7.forEach { cat ->
-                add(
-                    JellyItemInput(
-                        categoryId = cat.categoryId,
-                        categoryName = cat.categoryName,
-                        icon = cat.icon,
-                        colorArgb = cat.colorArgb,
-                        totalCents = cat.totalCents,
-                        truePercent = (cat.totalCents.toDouble() / safeTotal) * 100.0
-                    )
-                )
-            }
-            if (overflow.isNotEmpty()) {
-                val otherSum = overflow.sumOf { it.totalCents }
-                if (otherSum > 0L) {
-                    add(
-                        JellyItemInput(
-                            categoryId = null,
-                            categoryName = "其他",
-                            icon = "🍮",
-                            colorArgb = if (isDark) 0xFF6B8477.toInt() else 0xFF93AA9D.toInt(),
-                            totalCents = otherSum,
-                            truePercent = (otherSum.toDouble() / safeTotal) * 100.0
-                        )
-                    )
-                }
-            }
+    val jellyInputs = remember(ranks, totalCents) {
+        ranks.map { cat ->
+            JellyItemInput(
+                categoryId = cat.categoryId.takeUnless { it == OTHER_CATEGORY_KEY },
+                categoryName = cat.categoryName,
+                icon = cat.icon,
+                colorArgb = cat.colorArgb,
+                totalCents = cat.totalCents,
+                truePercent = cat.totalCents.toDouble() / totalCents.coerceAtLeast(1L) * 100.0
+            )
         }
     }
-
-    val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId }
-    val selectedBucket = selectedHighlightCatId?.let { id ->
-        if (jellyInputs.any { it.categoryId == id }) id else JELLY_OTHER_KEY
-    }
+    val highlightCat = ranks.find { it.categoryId == selectedHighlightCatId && it.categoryId != OTHER_CATEGORY_KEY }
+    val selectedBucket = selectedHighlightCatId
     var lastTapOffset by remember { mutableStateOf<Offset?>(null) }
 
     // 慢速流动凝胶呼吸相位（仅在 Canvas 绘制阶段读取 .value，零重组；所有谐波为整数倍确保首尾完全无缝衔接）
@@ -1044,7 +1035,7 @@ private fun CategoryJellyJarView(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // =================================================================
-        // 萌系玻璃梅森果冻罐（木质奶油罐盖 + 茶芽 + 螺纹玻璃瓶颈 + 鼓腹罐身）
+        // 青瓷盖、茶芽与玻璃罐身
         // =================================================================
         Column(
             modifier = Modifier.width(256.dp),
@@ -1066,26 +1057,25 @@ private fun CategoryJellyJarView(
                     // 顶部可爱圆润小盖钮
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            colors = if (isDark) listOf(Color(0xFF7B6348), Color(0xFF53412E))
-                            else listOf(Color(0xFFFBF2E0), Color(0xFFE7D0AC))
+                            colors = if (isDark) listOf(Color(0xFF97C3B6), Color(0xFF41665D))
+                            else listOf(Color(0xFFF1F9F4), Color(0xFFAACDBD))
                         ),
                         topLeft = Offset((size.width - knobW) / 2f, 2.dp.toPx()),
                         size = Size(knobW, knobH),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     )
                     drawRoundRect(
-                        color = if (isDark) Color(0xFF9C8162).copy(alpha = 0.55f) else Color(0xFFCBB18B),
+                        color = primaryColor.copy(alpha = .36f),
                         topLeft = Offset((size.width - knobW) / 2f + 0.5f, 2.5.dp.toPx()),
                         size = Size(knobW - 1f, knobH - 1f),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                         style = Stroke(width = 1.dp.toPx())
                     )
 
-                    // 温润奶油木塞罐盖主体
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            colors = if (isDark) listOf(Color(0xFF6B563E), Color(0xFF4B3B29))
-                            else listOf(Color(0xFFFDF6E9), Color(0xFFEFDEC0), Color(0xFFE0C79E))
+                            colors = if (isDark) listOf(Color(0xFF82AFA4), Color(0xFF41675F), Color(0xFF294B47))
+                            else listOf(Color(0xFFF3FCF8), Color(0xFFCEE6DE), Color(0xFF97BDB1))
                         ),
                         topLeft = Offset(4.dp.toPx(), lidTop),
                         size = Size(size.width - 8.dp.toPx(), lidH),
@@ -1100,7 +1090,7 @@ private fun CategoryJellyJarView(
                     )
                     // 盖底细微厚度影
                     drawLine(
-                        color = if (isDark) Color.Black.copy(alpha = 0.35f) else Color(0xFFBA9B6E).copy(alpha = 0.55f),
+                        color = if (isDark) Color(0xFFE6C28A) else Color(0xFFB58B50),
                         start = Offset(14.dp.toPx(), size.height - 2.dp.toPx()),
                         end = Offset(size.width - 14.dp.toPx(), size.height - 2.dp.toPx()),
                         strokeWidth = 1.6.dp.toPx(),
@@ -1108,7 +1098,7 @@ private fun CategoryJellyJarView(
                     )
                     // 罐盖外描边
                     drawRoundRect(
-                        color = if (isDark) Color(0xFF8C7357).copy(alpha = 0.65f) else Color(0xFFC6AA82),
+                        color = primaryColor.copy(alpha = .42f),
                         topLeft = Offset(4.6.dp.toPx(), lidTop + 0.6.dp.toPx()),
                         size = Size(size.width - 9.2.dp.toPx(), lidH - 1.2.dp.toPx()),
                         cornerRadius = CornerRadius(lidR, lidR),
@@ -1161,7 +1151,7 @@ private fun CategoryJellyJarView(
                             append("果冻罐占比图。")
                             jellyInputs.forEach { item ->
                                 val pct = item.truePercent
-                                append("${item.categoryName} ${String.format(Locale.getDefault(), "%.1f", pct)}%。")
+                                append("${item.categoryName} ${formatShare(pct)}。")
                             }
                         }
                     }
@@ -1193,7 +1183,7 @@ private fun CategoryJellyJarView(
                                 lastTapOffset = offset
                                 val catId = hitBlock.item.categoryId
                                 if (catId == null) {
-                                    onSelectCategory(if (selectedBucket == JELLY_OTHER_KEY) null else JELLY_OTHER_KEY)
+                                    onSelectCategory(if (selectedBucket == OTHER_CATEGORY_KEY) null else OTHER_CATEGORY_KEY)
                                 } else if (selectedHighlightCatId == catId) {
                                     onDrillDownCategory(catId)
                                 } else {
@@ -1316,14 +1306,14 @@ private fun CategoryJellyJarView(
                     val insetPx = 1.6.dp.toPx()
                     blocks.forEach { block ->
                         val catId = block.item.categoryId
-                        val isSelected = selectedBucket == (catId ?: JELLY_OTHER_KEY)
+                        val isSelected = selectedBucket == (catId ?: OTHER_CATEGORY_KEY)
                         val isDimmed = selectedHighlightCatId != null && !isSelected
                         val baseColor = Color(block.item.colorArgb)
                         val alphaMult = if (isDimmed) 0.42f else 1f
 
-                        val topGlossColor = lerp(baseColor, Color.White, if (isDark) 0.20f else 0.25f)
+                        val topGlossColor = lerp(baseColor, Color.White, if (isDark) 0.28f else 0.36f)
                         val midBodyColor = lerp(baseColor, Color.White, if (isDark) 0.02f else 0.04f)
-                        val bottomRichColor = lerp(baseColor, Color.Black, if (isDark) 0.24f else 0.16f)
+                        val bottomRichColor = lerp(baseColor, Color.Black, if (isDark) 0.18f else 0.12f)
                         val subGlowColor = lerp(baseColor, Color.White, if (isDark) 0.36f else 0.54f)
 
                         // 选中果冻略微饱满外扩并随挤压波轻颤
@@ -1431,8 +1421,8 @@ private fun CategoryJellyJarView(
                                 )
                             }
 
-                            // 大块果冻中央极简软萌表情（无文字干扰，果冻纯萌治愈）
-                            if (block.hasFace && bW >= 54.dp.toPx() && bH >= 46.dp.toPx()) {
+                            // 轻触后才显示表情，静止时保留干净的色块。
+                            if (isSelected && block.hasFace && bW >= 54.dp.toPx() && bH >= 46.dp.toPx()) {
                                 val isLightBody = midBodyColor.luminance() > 0.48f
                                 val faceInk = (if (isLightBody) Color(0xFF1A2820) else Color.White).copy(alpha = 0.66f * alphaMult)
                                 val blush = Color(0xFFFF8A80).copy(alpha = (if (isLightBody) 0.45f else 0.55f) * alphaMult)
@@ -1507,9 +1497,9 @@ private fun CategoryJellyJarView(
 
                 // 右侧玻璃外壁容量刻度线（鲜明的透明量杯/糖果罐特征）
                 val tickColor = if (isDark) Color.White.copy(alpha = 0.24f) else outlineColor.copy(alpha = 0.62f)
-                for (tIdx in 0..3) {
-                    val ty = bodyTop + bodyH * (0.28f + tIdx * 0.16f)
-                    val tickLen = if (tIdx % 2 == 0) 11.dp.toPx() else 6.5.dp.toPx()
+                for (tIdx in 0..6) {
+                    val ty = bodyTop + bodyH * (0.28f + tIdx * 0.08f)
+                    val tickLen = if (tIdx % 3 == 0) 11.dp.toPx() else 6.5.dp.toPx()
                     drawLine(
                         color = tickColor,
                         start = Offset(size.width - 13.dp.toPx() - tickLen, ty),
@@ -1612,7 +1602,7 @@ private fun CategoryJellyJarView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     CategoryInlineIcon(
                         categoryName = highlightCat.categoryName,
                         fallbackEmoji = highlightCat.icon,
@@ -1620,7 +1610,8 @@ private fun CategoryJellyJarView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${highlightCat.categoryName} · ${String.format(Locale.getDefault(), "%.1f", pct)}%",
+                        text = "${highlightCat.categoryName} · ${formatShare(pct)}",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1642,48 +1633,51 @@ private fun CategoryJellyJarView(
                 }
             }
         }
+    }
+}
 
-        // 底部可点果冻色点图例（颜色与罐内果冻一一对应）
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            jellyInputs.forEach { item ->
-                val bucket = item.categoryId ?: JELLY_OTHER_KEY
-                val isSel = selectedBucket == bucket
-                val isDim = selectedBucket != null && !isSel
-                val pct = item.truePercent
-                Row(
-                    modifier = Modifier
-                        .alpha(if (isDim) 0.42f else 1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (isSel) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                            else Color.Transparent
-                        )
-                        .appleClickable(role = Role.RadioButton, pressedScale = 0.95f) {
-                            onSelectCategory(if (isSel) null else bucket)
-                        }
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(Color(item.colorArgb))
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "${item.categoryName} ${String.format(Locale.getDefault(), "%.0f", pct)}%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TrendReadout(label: String, incomeCents: Long, expenseCents: Long) {
+    val tea = LocalTeaColors.current
+    val balance = incomeCents - expenseCents
+    val caption = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    val amount = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = caption, fontWeight = FontWeight.SemiBold)
+            Text("结余 ${if (balance < 0) "-" else ""}¥${Money.formatCents(abs(balance))}",
+                style = caption, color = if (balance < 0) tea.expense else MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("收入 ¥${Money.formatCents(incomeCents)}", style = amount, color = tea.income)
+            Text("支出 ¥${Money.formatCents(expenseCents)}", style = amount, color = tea.expense)
+        }
+    }
+}
+
+@Composable
+internal fun IncomeExpenseBars(
+    income: Float, expense: Float, focused: Boolean, modifier: Modifier = Modifier
+) {
+    val tea = LocalTeaColors.current
+    Canvas(modifier) {
+        val width = minOf(size.width * .31f, 10.dp.toPx())
+        val gap = minOf(size.width * .10f, 3.dp.toPx())
+        fun bar(fraction: Float, color: Color, x: Float) {
+            if (fraction <= 0f) return
+            val height = (size.height * fraction.coerceAtMost(1f)).coerceAtLeast(1f)
+            val top = size.height - height
+            val ink = color.copy(alpha = if (focused) 1f else .78f)
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(ink, ink.copy(alpha = ink.alpha * .55f)), top, size.height),
+                topLeft = Offset(x, top), size = Size(width, height),
+                cornerRadius = CornerRadius(width * .4f)
+            )
+        }
+        bar(income, tea.income, center.x - gap / 2 - width)
+        bar(expense, tea.expense, center.x + gap / 2)
     }
 }
 
@@ -1692,6 +1686,7 @@ private fun CategoryJellyJarView(
 // =========================================================================
 @Composable
 fun InteractiveMonthlyTrendCard(
+    days: List<DayTrendItem>,
     includeZeroExpenseMonths: Boolean,
     onIncludeZeroExpenseMonthsChange: (Boolean) -> Unit,
     trendMonths: List<MonthSumRow>,
@@ -1700,7 +1695,7 @@ fun InteractiveMonthlyTrendCard(
 ) {
     val teaColors = LocalTeaColors.current
     val haptic = LocalHapticFeedback.current
-    var mode by remember { mutableIntStateOf(0) } // 0 = 曲线, 1 = 净结余柱图
+    var mode by remember { mutableIntStateOf(0) }
     val defaultIndex = remember(trendMonths, selectedYearMonth) {
         val currentKey = "${selectedYearMonth.year}${selectedYearMonth.monthValue.toString().padStart(2, '0')}"
         trendMonths.indexOfFirst { it.ym == currentKey }.takeIf { it >= 0 }
@@ -1716,93 +1711,37 @@ fun InteractiveMonthlyTrendCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "近12月走势",
+                    text = if (mode == 0) "每日支出" else "近 12 个月",
                     fontSize = 16.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 ChartMiniToggle(
-                    options = listOf("曲线", "净结余"),
+                    options = listOf("按日", "按月", "净结余"),
                     selectedIndex = mode,
                     onSelect = { mode = it }
                 )
             }
 
-            if (trendMonths.isNotEmpty()) {
+            if (mode == 0 && days.isNotEmpty()) {
+                DailyExpenseTrend(days, animationProgress)
+            } else if (trendMonths.isNotEmpty()) {
                 val safeIdx = focusedIndex.coerceIn(0, trendMonths.lastIndex)
                 val focused = trendMonths[safeIdx]
-                val focusedBal = focused.incomeCents - focused.expenseCents
                 val ymLabel = if (focused.ym.length >= 6) {
                     "${focused.ym.take(4)}年${focused.ym.takeLast(2).trimStart('0')}月"
                 } else focused.ym
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 实时跟手数值条（双行防折行布局，确保大额数字与游标滑动高度稳定）
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = ymLabel,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Text(
-                            text = "结余 ${if (focusedBal < 0) "-" else ""}¥${Money.formatCents(kotlin.math.abs(focusedBal))}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (focusedBal < 0) teaColors.expense else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "收 ¥${Money.formatCents(focused.incomeCents)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = teaColors.income,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "支 ¥${Money.formatCents(focused.expenseCents)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = teaColors.expense,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                TrendReadout(ymLabel, focused.incomeCents, focused.expenseCents)
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 val avgExpCents = remember(trendMonths, includeZeroExpenseMonths) {
                     monthlyExpenseAverage(trendMonths, includeZeroExpenseMonths)
                 }
-                val maxVal = trendMonths.maxOfOrNull { max(it.expenseCents, it.incomeCents) }?.coerceAtLeast(1L) ?: 1L
                 val maxAbsBal = trendMonths.maxOfOrNull { kotlin.math.abs(it.incomeCents - it.expenseCents) }?.coerceAtLeast(1L) ?: 1L
                 val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 val primaryColor = MaterialTheme.colorScheme.primary
@@ -1844,90 +1783,14 @@ fun InteractiveMonthlyTrendCard(
                     val stepX = usableW / (trendMonths.size - 1).coerceAtLeast(1)
                     val dashedEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
-                    if (mode == 0) {
-                        // 参考虚线
-                        for (i in 1..3) {
-                            val y = padV + usableH * (i / 4f)
-                            drawLine(
-                                color = gridLineColor,
-                                start = Offset(padH, y),
-                                end = Offset(w - padH, y),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = dashedEffect
-                            )
-                        }
-
-                        // 月均支出基准虚线
-                        if (avgExpCents > 0L) {
-                            val avgY = h - padV - ((avgExpCents.toFloat() / maxVal) * usableH * animationProgress)
-                            drawLine(
-                                color = teaColors.warning.copy(alpha = 0.8f),
-                                start = Offset(padH, avgY),
-                                end = Offset(w - padH, avgY),
-                                strokeWidth = 1.2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
-                            )
-                        }
-
-                        val expensePoints = trendMonths.mapIndexed { i, m ->
-                            Offset(padH + i * stepX, h - padV - ((m.expenseCents.toFloat() / maxVal) * usableH * animationProgress))
-                        }
-                        val incomePoints = trendMonths.mapIndexed { i, m ->
-                            Offset(padH + i * stepX, h - padV - ((m.incomeCents.toFloat() / maxVal) * usableH * animationProgress))
-                        }
-
-                        fun drawSmoothAreaAndLine(points: List<Offset>, strokeColor: Color) {
-                            if (points.size < 2) return
-                            val linePath = Path()
-                            val areaPath = Path()
-                            linePath.moveTo(points[0].x, points[0].y)
-                            areaPath.moveTo(points[0].x, h - padV)
-                            areaPath.lineTo(points[0].x, points[0].y)
-
-                            for (i in 0 until points.size - 1) {
-                                val p0 = points[i]
-                                val p1 = points[i + 1]
-                                val cx = (p0.x + p1.x) / 2f
-                                linePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                                areaPath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                            }
-                            areaPath.lineTo(points.last().x, h - padV)
-                            areaPath.close()
-
-                            drawPath(
-                                path = areaPath,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(strokeColor.copy(alpha = 0.22f * animationProgress), Color.Transparent),
-                                    startY = padV,
-                                    endY = h - padV
-                                )
-                            )
-                            drawPath(
-                                path = linePath,
-                                color = strokeColor,
-                                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
-                        }
-
-                        drawSmoothAreaAndLine(incomePoints, teaColors.income)
-                        drawSmoothAreaAndLine(expensePoints, teaColors.expense)
-
-                        // 交互竖向准星线 + 发光锚点
-                        val fx = padH + safeIdx * stepX
-                        drawLine(
-                            color = primaryColor.copy(alpha = 0.7f),
-                            start = Offset(fx, padV * 0.5f),
-                            end = Offset(fx, h - padV),
-                            strokeWidth = 1.2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                    if (mode != 2) {
+                        drawTrendRibbon(
+                            expenses = trendMonths.map { it.expenseCents },
+                            incomes = trendMonths.map { it.incomeCents },
+                            focused = safeIdx, average = avgExpCents, progress = animationProgress,
+                            expense = teaColors.expense, income = teaColors.income,
+                            guide = teaColors.warning, surface = surfaceColor, axis = primaryColor
                         )
-                        val incAnchor = incomePoints[safeIdx]
-                        val expAnchor = expensePoints[safeIdx]
-                        listOf(incAnchor to teaColors.income, expAnchor to teaColors.expense).forEach { (pt, col) ->
-                            drawCircle(color = col.copy(alpha = 0.22f), radius = 8.dp.toPx(), center = pt)
-                            drawCircle(color = surfaceColor, radius = 4.2.dp.toPx(), center = pt)
-                            drawCircle(color = col, radius = 4.2.dp.toPx(), center = pt, style = Stroke(width = 2.dp.toPx()))
-                        }
                     } else {
                         // 净结余 0 轴双向柱状图（盈余向上、赤字向下，清晰分辨正负）
                         val zeroY = padV + usableH / 2f
@@ -1969,12 +1832,12 @@ fun InteractiveMonthlyTrendCard(
                                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                                 )
                             } else {
-                                val ratio = (kotlin.math.abs(bal).toFloat() / maxAbsBal).coerceIn(0.08f, 1f) * animationProgress
-                                val barH = (halfH * ratio).coerceAtLeast(4.dp.toPx())
+                                val ratio = (kotlin.math.abs(bal).toFloat() / maxAbsBal).coerceIn(0f, 1f) * animationProgress
+                                val barH = (halfH * ratio).coerceAtLeast(1f)
                                 val col = if (bal > 0L) teaColors.income else teaColors.expense
                                 val top = if (bal > 0L) zeroY - barH else zeroY
                                 drawRoundRect(
-                                    color = col.copy(alpha = if (isSel) 1f else 0.36f),
+                                    color = col.copy(alpha = if (isSel) 1f else 0.64f),
                                     topLeft = Offset(left, top),
                                     size = Size(barW, barH),
                                     cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
@@ -1986,25 +1849,9 @@ fun InteractiveMonthlyTrendCard(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // X 轴月份标签（与画布 padH 对齐）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    trendMonths.forEachIndexed { idx, month ->
-                        val isFocused = idx == safeIdx
-                        Text(
-                            text = month.ym.takeLast(2).trimStart('0'),
-                            fontSize = 11.sp,
-                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                TrendTicks(trendMonths.map { it.ym.takeLast(2).trimStart('0') }, safeIdx)
 
-                if (mode == 0) {
+                if (mode != 2) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2055,14 +1902,13 @@ fun InteractiveMonthlyTrendCard(
 }
 
 // =========================================================================
-// 3. 交互式本周每日收支柱图（带弹簧入场 + 点击/划动聚焦 + 日均虚线）
+// 3. 每周收支对照，按天切换读数。
 // =========================================================================
 @Composable
 fun InteractiveWeeklyTrendCard(
     trendWeekDays: List<DayTrendItem>,
     animationProgress: Float
 ) {
-    val teaColors = LocalTeaColors.current
     val haptic = LocalHapticFeedback.current
     var focusedIdx by remember(trendWeekDays) {
         val peakIdx = trendWeekDays.indices.maxByOrNull { trendWeekDays[it].expenseCents } ?: 0
@@ -2071,28 +1917,13 @@ fun InteractiveWeeklyTrendCard(
 
     AppleCard {
         Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "每日收支",
-                    fontSize = 16.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(teaColors.expense))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(teaColors.income))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                }
-            }
+            Text(
+                "每日收支",
+                fontSize = 16.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             if (trendWeekDays.isNotEmpty()) {
                 val safeIdx = focusedIdx.coerceIn(0, trendWeekDays.lastIndex)
@@ -2101,53 +1932,33 @@ fun InteractiveWeeklyTrendCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "周${focused.dayLabel} · ${focused.date.monthValue}/${focused.date.dayOfMonth}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "支 ¥${Money.formatCents(focused.expenseCents)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = teaColors.expense
-                        )
-                        Text(
-                            text = "收 ¥${Money.formatCents(focused.incomeCents)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = teaColors.income
-                        )
-                    }
-                }
+                TrendReadout(
+                    "周${focused.dayLabel} · ${focused.date.monthValue}/${focused.date.dayOfMonth}",
+                    focused.incomeCents, focused.expenseCents
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(124.dp),
+                        .height(124.dp)
+                        .pointerInput(trendWeekDays) {
+                            detectHorizontalDragGestures { change, _ ->
+                                val index = (change.position.x * trendWeekDays.size / size.width.coerceAtLeast(1))
+                                    .toInt().coerceIn(0, trendWeekDays.lastIndex)
+                                if (index != focusedIdx) {
+                                    focusedIdx = index
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
                     trendWeekDays.forEachIndexed { idx, dayItem ->
-                        val expRatio = if (dayItem.expenseCents > 0L) {
-                            (dayItem.expenseCents.toFloat() / maxVal).coerceIn(0.06f, 1f) * animationProgress
-                        } else 0f
-                        val incRatio = if (dayItem.incomeCents > 0L) {
-                            (dayItem.incomeCents.toFloat() / maxVal).coerceIn(0.06f, 1f) * animationProgress
-                        } else 0f
+                        val expRatio = dayItem.expenseCents.toFloat() / maxVal * animationProgress
+                        val incRatio = dayItem.incomeCents.toFloat() / maxVal * animationProgress
                         val isSel = idx == safeIdx
 
                         Column(
@@ -2155,6 +1966,7 @@ fun InteractiveWeeklyTrendCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
+                                .semantics { selected = isSel }
                                 .background(
                                     if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                     else Color.Transparent
@@ -2165,35 +1977,10 @@ fun InteractiveWeeklyTrendCard(
                                 }
                                 .padding(vertical = 4.dp)
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                verticalAlignment = Alignment.Bottom,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(8.dp)
-                                        .height((84 * expRatio).dp)
-                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                        .background(
-                                            if (dayItem.expenseCents > 0L) teaColors.expense.copy(alpha = if (isSel) 1f else 0.65f)
-                                            else Color.Transparent
-                                        )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(8.dp)
-                                        .height((84 * incRatio).dp)
-                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                        .background(
-                                            if (dayItem.incomeCents > 0L) teaColors.income.copy(alpha = if (isSel) 1f else 0.65f)
-                                            else Color.Transparent
-                                        )
-                                )
-                            }
+                            IncomeExpenseBars(incRatio, expRatio, isSel, Modifier.weight(1f).fillMaxWidth())
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "周${dayItem.dayLabel}",
+                                text = if (LocalDensity.current.fontScale > 1.25f) dayItem.dayLabel else "周${dayItem.dayLabel}",
                                 fontSize = 11.sp,
                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -2214,8 +2001,7 @@ internal data class SankeyNode(
     val label: String,
     val amountCents: Long,
     val color: Color,
-    val categoryId: Long? = null,
-    val isSaving: Boolean = false
+    val categoryId: Long? = null
 )
 
 internal data class SankeySegmentLayout(
@@ -2271,24 +2057,16 @@ private fun computeSankeyLayout(
     nodes: List<SankeyNode>,
     flowBaseTotal: Long,
     heightPx: Float,
-    gapPx: Float,
-    minSegH: Float
+    gapPx: Float
 ): SankeyCanvasLayout {
     val totalGap = gapPx * (nodes.size - 1).coerceAtLeast(0)
-    val usableRightH = (heightPx - totalGap).coerceAtLeast(1f)
-    val rawHeights = nodes.map { (it.amountCents.toFloat() / flowBaseTotal) }
-    val rightHeights = rawHeights.map { max(minSegH, it * usableRightH) }
-    val sumRight = rightHeights.sum()
-    val rightScale = if (sumRight > usableRightH && sumRight > 0f) usableRightH / sumRight else 1f
-    val scaledRightHeights = rightHeights.map { it * rightScale }
-
-    val leftTotalH = scaledRightHeights.sum().coerceAtMost(heightPx)
+    val leftTotalH = (heightPx - totalGap).coerceAtLeast(1f)
     val leftStartY = (heightPx - leftTotalH) / 2f
     var leftAccY = leftStartY
-    var rightAccY = ((heightPx - (scaledRightHeights.sum() + totalGap)) / 2f).coerceAtLeast(0f)
+    var rightAccY = 0f
 
-    val segments = nodes.mapIndexed { idx, node ->
-        val segH = scaledRightHeights[idx]
+    val segments = nodes.map { node ->
+        val segH = leftTotalH * (node.amountCents.toDouble() / flowBaseTotal).toFloat()
         val ly0 = leftAccY
         val ly1 = ly0 + segH
         leftAccY = ly1
@@ -2325,13 +2103,11 @@ fun TeaSankeyFlowCard(
                         id = "saving",
                         label = "净结余",
                         amountCents = saving,
-                        color = teaColors.income,
-                        isSaving = true
+                        color = teaColors.income
                     )
                 )
             }
-            val top5 = expenseRanks.take(4)
-            top5.forEach { cat ->
+            expenseRanks.take(4).forEach { cat ->
                 add(
                     SankeyNode(
                         id = "cat_${cat.categoryId}",
@@ -2347,7 +2123,7 @@ fun TeaSankeyFlowCard(
                 add(
                     SankeyNode(
                         id = "other",
-                        label = "其他",
+                        label = "其余分类",
                         amountCents = otherSum,
                         color = fallbackMutedColor
                     )
@@ -2368,30 +2144,31 @@ fun TeaSankeyFlowCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "茶流 · 资金流向",
-                    fontSize = 16.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "总收入 ¥${Money.formatCents(periodIncomeCents)}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = teaColors.income
-                )
+            val deficit = periodExpenseCents > periodIncomeCents
+            val balance = abs(periodIncomeCents - periodExpenseCents)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("资金流向", style = MaterialTheme.typography.titleMedium,
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+                Text(if (deficit) "占总支出" else "占总收入",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("总收入", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("¥${Money.formatCents(periodIncomeCents)}", style = MaterialTheme.typography.titleMedium, color = teaColors.income)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text(if (deficit) "收支缺口" else "净结余", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("¥${Money.formatCents(balance)}", style = MaterialTheme.typography.titleMedium,
+                        color = if (deficit) teaColors.expense else MaterialTheme.colorScheme.onSurface)
+                }
             }
 
             // 选中某条河流时按需浮现明细直达条
             AnimatedVisibility(visible = selectedNode != null) {
                 selectedNode?.let { sel ->
-                    val pctOfIncome = (sel.amountCents.toDouble() / periodIncomeCents.toDouble()) * 100.0
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2420,15 +2197,11 @@ fun TeaSankeyFlowCard(
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             Text(
-                                text = if (sel.isSaving) {
-                                    "净结余 · ¥${Money.formatCents(sel.amountCents)} (${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}%)"
-                                } else {
-                                    "${sel.label} · ¥${Money.formatCents(sel.amountCents)} (${String.format(Locale.getDefault(), "%.1f", pctOfIncome)}%)"
-                                },
+                            text = "${sel.label} · ¥${Money.formatCents(sel.amountCents)}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -2445,7 +2218,6 @@ fun TeaSankeyFlowCard(
                 }
             }
 
-            // 全宽丝绸贝塞尔流向画布（左源总收入柱 -> 双色渐变丝绸流带 -> 右侧去向色柱）
             val canvasHeight = (nodes.size * 34).coerceIn(156, 216).dp
             Canvas(
                 modifier = Modifier
@@ -2456,13 +2228,11 @@ fun TeaSankeyFlowCard(
                             val leftBarW = 12.dp.toPx()
                             val rightBarW = 10.dp.toPx()
                             val gapPx = 10.dp.toPx()
-                            val minSegH = 10.dp.toPx()
                             val layout = computeSankeyLayout(
                                 nodes = nodes,
                                 flowBaseTotal = flowBaseTotal,
                                 heightPx = size.height.toFloat(),
-                                gapPx = gapPx,
-                                minSegH = minSegH
+                                gapPx = gapPx
                             )
                             val span = ribbonSpan(size.width.toFloat(), leftBarW, rightBarW, 2.dp.toPx())
                             val hit = span.hit(offset.x, offset.y, layout.segments, gapPx * 0.45f)
@@ -2474,13 +2244,11 @@ fun TeaSankeyFlowCard(
                 val leftBarW = 12.dp.toPx()
                 val rightBarW = 10.dp.toPx()
                 val gapPx = 10.dp.toPx()
-                val minSegH = 10.dp.toPx()
                 val layout = computeSankeyLayout(
                     nodes = nodes,
                     flowBaseTotal = flowBaseTotal,
                     heightPx = size.height,
-                    gapPx = gapPx,
-                    minSegH = minSegH
+                    gapPx = gapPx
                 )
 
                 val span = ribbonSpan(size.width, leftBarW, rightBarW, 2.dp.toPx())
@@ -2517,7 +2285,7 @@ fun TeaSankeyFlowCard(
                         path = ribbonPath,
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                teaColors.income.copy(alpha = leftAlpha),
+                                (if (deficit) node.color else teaColors.income).copy(alpha = leftAlpha),
                                 node.color.copy(alpha = (leftAlpha + rightAlpha) * 0.5f),
                                 node.color.copy(alpha = rightAlpha)
                             ),
@@ -2526,7 +2294,16 @@ fun TeaSankeyFlowCard(
                         )
                     )
 
-                    // 选中流带叠加精致丝绸上下高光边
+                    if (!isDim && seg.ry1 - seg.ry0 >= 14.dp.toPx()) {
+                        val sheen = Path().apply {
+                            val y0 = seg.ly0 + 2.dp.toPx()
+                            val y1 = seg.ry0 + 2.dp.toPx()
+                            moveTo(x0, y0)
+                            cubicTo(cx1, y0, cx2, y1, x1, y1)
+                        }
+                        drawPath(sheen, Color.White.copy(alpha = if (teaColors.isDark) .13f else .46f),
+                            style = Stroke(width = 1.dp.toPx()))
+                    }
                     if (isSel) {
                         val topEdge = Path().apply {
                             moveTo(x0, seg.ly0)
@@ -2549,16 +2326,19 @@ fun TeaSankeyFlowCard(
                     }
                 }
 
-                // 2. 左侧总收入源色柱（带柔润渐变与内高光）
+                // Only the covered portion of the source bar represents income.
+                val coverage = (periodIncomeCents.toFloat() / flowBaseTotal).coerceIn(0f, 1f)
+                val sourceBrush = if (deficit) {
+                    Brush.verticalGradient(
+                        0f to teaColors.income, coverage to teaColors.income,
+                        coverage to teaColors.expense, 1f to teaColors.expense,
+                        startY = layout.leftStartY, endY = layout.leftStartY + layout.leftTotalH
+                    )
+                } else {
+                    Brush.verticalGradient(listOf(teaColors.income, teaColors.income.copy(alpha = .78f)))
+                }
                 drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            teaColors.income.copy(alpha = 0.96f),
-                            teaColors.income.copy(alpha = 0.78f)
-                        ),
-                        startY = layout.leftStartY,
-                        endY = layout.leftStartY + layout.leftTotalH
-                    ),
+                    brush = sourceBrush,
                     topLeft = Offset(0f, layout.leftStartY),
                     size = Size(leftBarW, layout.leftTotalH),
                     cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
@@ -2596,7 +2376,6 @@ fun TeaSankeyFlowCard(
                 }
             }
 
-            // 底部居中色点分类图例（与环形展示风格一致，仅展示颜色与分类名，不展示具体比例）
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -2607,7 +2386,8 @@ fun TeaSankeyFlowCard(
                     val isDim = selectedNodeId != null && !isSel
                     Row(
                         modifier = Modifier
-                            .alpha(if (isDim) 0.40f else 1f)
+                            .semantics { selected = isSel }
+                            .alpha(if (isDim) 0.68f else 1f)
                             .clip(RoundedCornerShape(8.dp))
                             .background(
                                 if (isSel) node.color.copy(alpha = 0.14f)
@@ -2617,7 +2397,7 @@ fun TeaSankeyFlowCard(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedNodeId = if (isSel) null else node.id
                             }
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                            .padding(horizontal = 7.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -2628,7 +2408,7 @@ fun TeaSankeyFlowCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = node.label,
+                            text = "${node.label}  ${formatShare(node.amountCents.toDouble() / flowBaseTotal * 100)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant

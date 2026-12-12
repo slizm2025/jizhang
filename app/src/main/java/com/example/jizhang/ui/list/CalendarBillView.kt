@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,16 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -71,7 +71,6 @@ import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.math.roundToInt
 
 private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
 
@@ -115,7 +114,7 @@ fun CalendarBillView(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. 月历热力图卡片（支持左右按钮 & 手势滑动切月）
@@ -253,9 +252,9 @@ fun CalendarBillView(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 当月每日支出迷你波形（可点/划动与下方日期双向联动）
+                    // 当月每日支出柱图（可点/划动与下方日期双向联动）
                     if (allMonthCells.any { it.expenseCents > 0L }) {
-                        CalendarDailySparkline(
+                        CalendarDailyBars(
                             cells = allMonthCells,
                             selectedDate = selectedDate,
                             onSelectDate = { d ->
@@ -273,7 +272,7 @@ fun CalendarBillView(
                                 text = label,
                                 modifier = Modifier.weight(1f),
                                 textAlign = TextAlign.Center,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -283,11 +282,11 @@ fun CalendarBillView(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // 日历网格
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         grid.weeks.forEach { week ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 week.forEach { cell ->
                                     if (cell == null) {
@@ -474,7 +473,7 @@ private fun CalendarDayTile(
 
     Box(
         modifier = modifier
-            .height(52.dp)
+            .height(with(LocalDensity.current) { maxOf(56.dp, 32.sp.toDp() + 18.dp) })
             .alpha(if (isFilterDimmed) 0.22f else 1f)
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
@@ -507,10 +506,10 @@ private fun CalendarDayTile(
         ) {
             Text(
                 text = "${cell.dayOfMonth}",
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontWeight = if (cell.isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = dayTextColor,
-                lineHeight = 14.sp
+                lineHeight = 16.sp
             )
 
             when {
@@ -520,17 +519,19 @@ private fun CalendarDayTile(
                         SpendHeatLevel.HIGH -> if (isDark) Color(0xFFFADBB8) else Color(0xFF7B4414)
                         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                     }
-                    // 去掉负号，热力暖色本身表达支出语义，数字更从容清晰
-                    Text(
-                        text = CalendarHeatmapHelper.formatCompactExpense(cell.expenseCents),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = amountColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        lineHeight = 12.sp
-                    )
+                    val amount = CalendarHeatmapHelper.formatCompactExpense(cell.expenseCents)
+                    BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        val available = with(LocalDensity.current) { maxWidth.toSp().value }
+                        val size = (available / (amount.length * 0.62f)).coerceIn(9f, 12f)
+                        Text(
+                            text = amount,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontSize = size.sp,
+                            color = amountColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 cell.heatLevel == SpendHeatLevel.ZERO_SPEND -> {
                     // 以图表意：迷你 3D 双叶茶芽替代生硬汉字「零」
@@ -550,7 +551,7 @@ private fun CalendarDayTile(
 }
 
 @Composable
-private fun CalendarDailySparkline(
+private fun CalendarDailyBars(
     cells: List<CalendarDayCell>,
     selectedDate: LocalDate,
     onSelectDate: (LocalDate) -> Unit
@@ -558,7 +559,7 @@ private fun CalendarDailySparkline(
     if (cells.size < 2) return
     val teaColors = LocalTeaColors.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val track = MaterialTheme.colorScheme.surfaceVariant
     val maxExp = remember(cells) { cells.maxOfOrNull { it.expenseCents }?.coerceAtLeast(1L) ?: 1L }
     val selectedIdx = remember(cells, selectedDate) {
         cells.indexOfFirst { it.date == selectedDate }.coerceAtLeast(0)
@@ -569,9 +570,7 @@ private fun CalendarDailySparkline(
     }
 
     fun pickDate(xPx: Float, widthPx: Float) {
-        if (widthPx <= 0f) return
-        val norm = (xPx / widthPx).coerceIn(0f, 1f)
-        val idx = (norm * (cells.size - 1)).roundToInt().coerceIn(0, cells.lastIndex)
+        val idx = CalendarHeatmapHelper.dayIndexAt(xPx, widthPx, cells.size) ?: return
         val target = cells[idx].date
         if (target != lastEmittedDate) {
             lastEmittedDate = target
@@ -582,10 +581,8 @@ private fun CalendarDailySparkline(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .height(46.dp)
+            .padding(vertical = 2.dp)
     ) {
         Canvas(
             modifier = Modifier
@@ -600,48 +597,28 @@ private fun CalendarDailySparkline(
                     }
                 }
         ) {
-            val w = size.width
-            val h = size.height
-            val stepX = w / (cells.size - 1).coerceAtLeast(1)
-            val points = cells.mapIndexed { idx, cell ->
+            val step = size.width / cells.size
+            val barWidth = minOf(step * .56f, 7.dp.toPx())
+            val floor = size.height - 7.dp.toPx()
+            cells.forEachIndexed { index, cell ->
+                val x = (index + .5f) * step
+                val selected = index == selectedIdx
                 val ratio = (cell.expenseCents.toFloat() / maxExp).coerceIn(0f, 1f)
-                Offset(idx * stepX, h - ratio * (h - 4.dp.toPx()) - 2.dp.toPx())
-            }
-
-            val linePath = Path().apply {
-                moveTo(points[0].x, points[0].y)
-                for (i in 1 until points.size) {
-                    lineTo(points[i].x, points[i].y)
+                val color = when {
+                    selected -> primaryColor
+                    cell.isFuture -> track
+                    cell.expenseCents == 0L -> primaryColor.copy(alpha = .25f)
+                    else -> lerp(teaColors.warning, teaColors.expense, ratio)
                 }
-            }
-            val areaPath = Path().apply {
-                moveTo(points[0].x, h)
-                lineTo(points[0].x, points[0].y)
-                for (i in 1 until points.size) {
-                    lineTo(points[i].x, points[i].y)
-                }
-                lineTo(points.last().x, h)
-                close()
-            }
-
-            drawPath(
-                path = areaPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(primaryColor.copy(alpha = 0.22f), Color.Transparent),
-                    startY = 0f,
-                    endY = h
+                val height = if (ratio == 0f) 2.dp.toPx() else maxOf(4.dp.toPx(), floor * ratio)
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(x - barWidth / 2, floor - height),
+                    size = Size(barWidth, height),
+                    cornerRadius = CornerRadius(barWidth / 2)
                 )
-            )
-            drawPath(
-                path = linePath,
-                color = primaryColor,
-                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-
-            val anchor = points[selectedIdx.coerceIn(0, points.lastIndex)]
-            drawCircle(color = teaColors.expense.copy(alpha = 0.25f), radius = 6.dp.toPx(), center = anchor)
-            drawCircle(color = surfaceColor, radius = 3.5.dp.toPx(), center = anchor)
-            drawCircle(color = teaColors.expense, radius = 3.5.dp.toPx(), center = anchor, style = Stroke(width = 1.6.dp.toPx()))
+                if (selected) drawCircle(primaryColor, 2.dp.toPx(), Offset(x, size.height - 2.dp.toPx()))
+            }
         }
     }
 }
@@ -691,15 +668,10 @@ private fun HeatmapLegendRow(
                             if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                             else Color.Transparent
                         )
-                        .border(
-                            width = if (active) 1.dp else 0.6.dp,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            shape = RoundedCornerShape(7.dp)
-                        )
                         .appleClickable(role = Role.RadioButton, pressedScale = 0.94f) {
                             onToggleLevel(level)
                         }
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -711,7 +683,7 @@ private fun HeatmapLegendRow(
                     )
                     Text(
                         text = shortLbl,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )

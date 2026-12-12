@@ -90,6 +90,7 @@ data class StatsUiState(
     val trendMonths: List<MonthSumRow> = emptyList(),
     val yearMonthlyBreakdown: List<YearMonthSummaryItem> = emptyList(),
     val trendWeekDays: List<DayTrendItem> = emptyList(),
+    val trendMonthDays: List<DayTrendItem> = emptyList(),
     val comparison: ComparisonData = ComparisonData(0, 0, "上期", null),
     val topExpenses: List<RecordWithCategoryAndTags> = emptyList(),
     val behaviorInsights: BehaviorInsights? = null
@@ -229,7 +230,7 @@ class StatsViewModel(
                     else -> MutableStateFlow(Pair(emptyList(), emptyList()))
                 }
 
-                val trendWeekDaysFlow = if (p.gran == TimeGranularity.WEEK) {
+                val trendDaysFlow = if (p.gran == TimeGranularity.WEEK) {
                     val weekDays = DateRange.getWeekDays(p.date)
                     val dayFlows = weekDays.map { d ->
                         val (dStart, dEnd) = DateRange.getDayRange(d)
@@ -253,6 +254,17 @@ class StatsViewModel(
                         }
                     }
                     combine(dayFlows) { items -> items.toList() }
+                } else if (p.gran == TimeGranularity.MONTH) {
+                    statsRepo.sumByDay(p.ym, p.ledgerId, p.accountId).map { rows ->
+                        val byDay = rows.associateBy { it.ym.toInt() }
+                        val last = if (p.ym == YearMonth.from(p.today)) {
+                            maxOf(p.today.dayOfMonth, byDay.keys.maxOrNull() ?: 0)
+                        } else p.ym.lengthOfMonth()
+                        (1..last).map { day ->
+                            val row = byDay[day]
+                            DayTrendItem(p.ym.atDay(day), day.toString(), row?.expenseCents ?: 0L, row?.incomeCents ?: 0L)
+                        }
+                    }
                 } else {
                     MutableStateFlow(emptyList())
                 }
@@ -270,10 +282,10 @@ class StatsViewModel(
                         ::Pair
                     ),
                     trendAndYearFlow,
-                    trendWeekDaysFlow,
+                    trendDaysFlow,
                     summariesFlow,
                     statsRepo.getTopExpenses(from, to, p.ledgerId, limit = 10, accountId = p.accountId)
-                ) { (catRanks, acctRanks), (trendMonths, yearBreakdown), trendWeekDays, summaries, tops ->
+                ) { (catRanks, acctRanks), (trendMonths, yearBreakdown), days, summaries, tops ->
                     val total = catRanks.sumOf { it.totalCents }
                     val momPercent = if (summaries.prevExpense > 0) {
                         ((summaries.curExpense - summaries.prevExpense).toDouble() / summaries.prevExpense) * 100
@@ -300,7 +312,8 @@ class StatsViewModel(
                         periodIncomeCents = summaries.curIncome,
                         trendMonths = trendMonths,
                         yearMonthlyBreakdown = yearBreakdown,
-                        trendWeekDays = trendWeekDays,
+                        trendWeekDays = if (p.gran == TimeGranularity.WEEK) days else emptyList(),
+                        trendMonthDays = if (p.gran == TimeGranularity.MONTH) days else emptyList(),
                         comparison = ComparisonData(
                             currentPeriodExpense = summaries.curExpense,
                             previousPeriodExpense = summaries.prevExpense,

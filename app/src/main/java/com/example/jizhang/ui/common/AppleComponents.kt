@@ -96,6 +96,7 @@ fun AppleSegmentedControl(
 
     BoxWithConstraints(
         modifier = modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
             .border(

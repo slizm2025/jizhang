@@ -18,7 +18,7 @@ data class FluidSplashUiState(
     val incomeRatio: Float = 0.5f,
     val expenseRatio: Float = 0.5f,
     val quote: String = "致虚极，守静笃；财如流水，盈虚有常。",
-    val quoteSub: String = "轻触屏幕 · 踏入茶园"
+    val quoteSub: String = "进入账本"
 )
 
 class FluidSplashViewModel(
@@ -52,11 +52,11 @@ class FluidSplashViewModel(
 
                 val balance = inc - exp
                 val (quote, quoteSub) = when {
-                    total == 0L -> Pair("清泉初沏，万物待书", "轻触屏幕 · 开启本月记账")
-                    inc > 0 && exp == 0L -> Pair("源头活水，清澈充盈", "轻触屏幕 · 踏入茶园")
-                    balance > 0 && inc > 0 && (balance.toFloat() / inc) >= 0.5f -> Pair("积水成渊，本月丰盈克制", "轻触屏幕 · 踏入茶园")
-                    balance >= 0 -> Pair("流水不腐，收支自得其衡", "轻触屏幕 · 踏入茶园")
-                    else -> Pair("泉眼微涸，适时沉淀蓄力", "轻触屏幕 · 踏入茶园")
+                    total == 0L -> Pair("新月初开，万事待记", "开启本月记账")
+                    inc > 0 && exp == 0L -> Pair("源头活水，清澈充盈", "进入账本")
+                    balance > 0 && inc > 0 && (balance.toFloat() / inc) >= 0.5f -> Pair("细水长流，日有余裕", "进入账本")
+                    balance >= 0 -> Pair("流水不腐，收支自得其衡", "进入账本")
+                    else -> Pair("行舟有缓急，来日再从容", "进入账本")
                 }
 
                 _uiState.value = FluidSplashUiState(

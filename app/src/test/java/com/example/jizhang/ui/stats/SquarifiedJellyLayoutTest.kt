@@ -59,6 +59,21 @@ class SquarifiedJellyLayoutTest {
     }
 
     @Test
+    fun smallCategoriesKeepTheirActualShareAcrossSeeds() {
+        val items = listOf(9900L, 90L, 10L).mapIndexed { i, cents ->
+            JellyItemInput(i.toLong(), "item", "", 0, cents, cents / 100.0)
+        }
+        for (seed in 0..20) {
+            val blocks = computeRandomizedJellyLayout(items, 240f, 190f, seed)
+            assertEquals(items.size, blocks.size)
+            for (block in blocks) {
+                val areaShare = block.width * block.height / (240f * 190f)
+                assertEquals(block.item.totalCents / 10000f, areaShare, .00001f)
+            }
+        }
+    }
+
+    @Test
     fun sameSeedIsStableAndDifferentSeedsRandomizePositions() {
         val items = listOf(
             JellyItemInput(1L, "AI", "🤖", 0xFF34875B.toInt(), 4500L, 45.0),

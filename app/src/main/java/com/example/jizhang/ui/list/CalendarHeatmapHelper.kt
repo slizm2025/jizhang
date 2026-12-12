@@ -40,6 +40,11 @@ data class CalendarMonthGrid(
 )
 
 object CalendarHeatmapHelper {
+    internal fun dayIndexAt(x: Float, width: Float, days: Int): Int? {
+        if (width <= 0 || days <= 0) return null
+        return (x.coerceIn(0f, width).toDouble() * days / width).toInt().coerceAtMost(days - 1)
+    }
+
 
     // 避免某月最高单日仅消费几元时也被染成最高热度，设定 ¥20 的基准门槛
     private const val HEAT_PEAK_FLOOR_CENTS = 2_000L

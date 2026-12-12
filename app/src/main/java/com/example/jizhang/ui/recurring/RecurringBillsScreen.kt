@@ -2,6 +2,7 @@ package com.example.jizhang.ui.recurring
 
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,7 +66,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -73,6 +77,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,8 +106,7 @@ import com.example.jizhang.ui.common.LedgerInlineIcon
 import com.example.jizhang.ui.common.TeaDatePickerDialog
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.theme.ClayCoral
-import com.example.jizhang.ui.theme.HoneyAmber
-import com.example.jizhang.ui.theme.TeaLeaf
+import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.time.LocalDate
@@ -181,6 +185,7 @@ fun RecurringBillsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val tea = LocalTeaColors.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -280,7 +285,6 @@ fun RecurringBillsScreen(
             contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. 顶部视觉汇总卡（含 Copilot 风格本月扣款进度条）
             item(key = "summary_hero") {
                 RecurringSummaryHeroCard(uiState = uiState)
             }
@@ -311,7 +315,7 @@ fun RecurringBillsScreen(
                         SectionHeaderRow(
                             title = "待确认",
                             count = pending.size,
-                            accentColor = ClayCoral
+                            accentColor = tea.expense
                         )
                     }
                     items(pending, key = { "pending_${it.bill.id}" }) { item ->
@@ -335,7 +339,7 @@ fun RecurringBillsScreen(
                         SectionHeaderRow(
                             title = "续费倒计时",
                             count = upcoming.size,
-                            accentColor = TeaLeaf
+                            accentColor = tea.income
                         )
                     }
                     items(upcoming, key = { "upcoming_${it.bill.id}" }) { item ->
@@ -468,6 +472,7 @@ fun RecurringBillsScreen(
 @Composable
 private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
     val summary = uiState.summary
+    val tea = LocalTeaColors.current
     AppleCard {
         Column(
             modifier = Modifier
@@ -491,7 +496,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                         contentScale = ContentScale.Fit
                     )
                     Text(
-                        text = "固定支出",
+                        text = "折合月均支出",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -506,7 +511,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(ClayCoral.copy(alpha = 0.13f))
+                                .background(tea.expense.copy(alpha = 0.13f))
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -520,7 +525,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                                 text = "${summary.duePendingCount} 待确认",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ClayCoral
+                                color = tea.expense
                             )
                         }
                     }
@@ -557,55 +562,37 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                     fontSize = 34.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    letterSpacing = (-0.5).sp
-                )
-                Text(
-                    text = " / 月",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 5.dp, start = 2.dp)
-                )
+                color = MaterialTheme.colorScheme.onSurface
+            )
             }
 
-            // Copilot 风格：本月固定支出已扣 vs 待扣可视化进度条
             val monthTotal = summary.monthCompletedExpenseCents + summary.monthRemainingExpenseCents
             if (monthTotal > 0L) {
-                val paidRatio = (summary.monthCompletedExpenseCents.toFloat() / monthTotal.toFloat()).coerceIn(0f, 1f)
-                Spacer(modifier = Modifier.height(12.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    if (paidRatio > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(paidRatio.coerceAtLeast(0.04f))
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(TeaLeaf)
-                        )
+                val paidRatio = (summary.monthCompletedExpenseCents.toFloat() / monthTotal).coerceIn(0f, 1f)
+                Spacer(Modifier.height(12.dp))
+                Canvas(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp))) {
+                    val paidWidth = size.width * paidRatio
+                    drawRect(tea.income, size = Size(paidWidth, size.height))
+                    if (paidWidth < size.width) {
+                        clipRect(left = paidWidth) {
+                            drawRect(tea.budgetWarning.copy(alpha = .18f))
+                            var x = paidWidth
+                            while (x < size.width + size.height) {
+                                drawLine(tea.budgetWarning.copy(alpha = .62f),
+                                    Offset(x, 0f), Offset(x - size.height, size.height), 1.5.dp.toPx())
+                                x += 6.dp.toPx()
+                            }
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "已扣 ¥${Money.formatCents(summary.monthCompletedExpenseCents)}",
-                        fontSize = 11.sp,
-                        color = TeaLeaf,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "待扣 ¥${Money.formatCents(summary.monthRemainingExpenseCents)}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("本月已扣 ¥${Money.formatCents(summary.monthCompletedExpenseCents)}",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                        color = tea.income)
+                    Text("待扣 ¥${Money.formatCents(summary.monthRemainingExpenseCents)}",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                        textAlign = TextAlign.End, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -624,7 +611,7 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "近 30 天待支",
+                        text = "未来 30 天待支",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -654,8 +641,24 @@ private fun RecurringSummaryHeroCard(uiState: RecurringUiState) {
                         text = "¥${Money.formatCents(summary.monthlyNormalizedIncomeCents)}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = TeaLeaf
+                        color = tea.income
                     )
+                }
+            }
+            val next = remember(uiState.items) {
+                uiState.items.asSequence()
+                    .filter { it.bill.enabled && !it.isPendingConfirm && it.setupNeeded == null && it.bill.type == RecordType.EXPENSE }
+                    .minByOrNull { it.bill.nextDueEpochDay }
+            }
+            if (next != null) {
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("下期 ${next.shortDueDateText}", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(next.bill.title.ifBlank { next.categoryName }, modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text("¥${Money.formatCents(next.bill.amountCents)}", style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -704,23 +707,24 @@ private fun RecurringBillCard(
     onResume: () -> Unit
 ) {
     val bill = item.bill
+    val tea = LocalTeaColors.current
     val badgeBg = when (item.countdown.urgency) {
-        CountdownUrgency.OVERDUE_PENDING -> ClayCoral.copy(alpha = 0.14f)
-        CountdownUrgency.DUE_TODAY -> HoneyAmber.copy(alpha = 0.20f)
-        CountdownUrgency.SOON -> HoneyAmber.copy(alpha = 0.14f)
+        CountdownUrgency.OVERDUE_PENDING -> tea.expense.copy(alpha = 0.14f)
+        CountdownUrgency.DUE_TODAY -> tea.budgetWarning.copy(alpha = 0.20f)
+        CountdownUrgency.SOON -> tea.budgetWarning.copy(alpha = 0.14f)
         CountdownUrgency.NORMAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
     }
     val badgeText = when (item.countdown.urgency) {
-        CountdownUrgency.OVERDUE_PENDING -> ClayCoral
-        CountdownUrgency.DUE_TODAY -> Color(0xFF9A6518)
-        CountdownUrgency.SOON -> Color(0xFF9A6518)
+        CountdownUrgency.OVERDUE_PENDING -> tea.expense
+        CountdownUrgency.DUE_TODAY,
+        CountdownUrgency.SOON -> if (tea.isDark) tea.budgetWarning else Color(0xFF895A15)
         CountdownUrgency.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val progressColor = when (item.countdown.urgency) {
-        CountdownUrgency.OVERDUE_PENDING -> ClayCoral
-        CountdownUrgency.DUE_TODAY -> HoneyAmber
-        CountdownUrgency.SOON -> HoneyAmber
-        CountdownUrgency.NORMAL -> TeaLeaf
+        CountdownUrgency.OVERDUE_PENDING -> tea.expense
+        CountdownUrgency.DUE_TODAY -> tea.budgetWarning
+        CountdownUrgency.SOON -> tea.budgetWarning
+        CountdownUrgency.NORMAL -> tea.income
     }
 
     AppleCard(
@@ -829,7 +833,7 @@ private fun RecurringBillCard(
 
                     Column(horizontalAlignment = Alignment.End) {
                         val sign = if (bill.type == RecordType.INCOME) "+" else "-"
-                        val amountColor = if (bill.type == RecordType.INCOME) TeaLeaf else MaterialTheme.colorScheme.onSurface
+                        val amountColor = if (bill.type == RecordType.INCOME) tea.income else MaterialTheme.colorScheme.onSurface
                         Text(
                             text = "${sign}¥${Money.formatCents(bill.amountCents)}",
                             fontSize = 16.sp,

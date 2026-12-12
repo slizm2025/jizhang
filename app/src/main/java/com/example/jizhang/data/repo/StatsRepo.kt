@@ -32,6 +32,18 @@ class StatsRepo(private val recordDao: RecordDao) {
             start = end
             month = month.plusMonths(1)
         }
+        return sumRanges(ranges, ledgerId, accountId)
+    }
+
+    fun sumByDay(month: YearMonth, ledgerId: Long?, accountId: Long?): Flow<List<MonthSumRow>> {
+        val ranges = (1..month.lengthOfMonth()).map { day ->
+            val (start, end) = DateRange.getDayRange(month.atDay(day))
+            "($day,$start,$end)"
+        }
+        return sumRanges(ranges, ledgerId, accountId)
+    }
+
+    private fun sumRanges(ranges: List<String>, ledgerId: Long?, accountId: Long?): Flow<List<MonthSumRow>> {
         val sql = """WITH months(ym, lo, hi) AS (VALUES ${ranges.joinToString()})
             SELECT CAST(ym AS TEXT) AS ym, SUM(CASE WHEN type=0 THEN amountCents ELSE 0 END) AS expenseCents,
                    SUM(CASE WHEN type=1 THEN amountCents ELSE 0 END) AS incomeCents

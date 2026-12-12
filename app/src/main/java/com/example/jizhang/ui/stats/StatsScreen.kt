@@ -1,8 +1,7 @@
 package com.example.jizhang.ui.stats
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,8 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -59,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -70,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +81,7 @@ import com.example.jizhang.R
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.ui.common.AccountAvatar
 import com.example.jizhang.ui.common.AccountInlineIcon
+import com.example.jizhang.ui.common.formatShare
 import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleDropdownMenu
 import com.example.jizhang.ui.common.AppleDropdownMenuItem
@@ -101,6 +100,65 @@ import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.DateRange
 import com.example.jizhang.util.Money
 import java.util.Locale
+
+private const val PREVIEW_ROWS = 3
+
+@Composable
+private fun DetailHeading(title: String, count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        if (count > PREVIEW_ROWS) {
+            TextButton(onClick = onToggle) {
+                Text(if (expanded) "收起" else "展开全部 ($count)", style = MaterialTheme.typography.labelMedium)
+                Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodSummary(state: StatsUiState) {
+    val expense = state.selectedType == RecordType.EXPENSE
+    val comparison = state.comparison
+    val singleDay = state.granularity == TimeGranularity.DAY
+    val days = periodDays(state.dateRangeFrom, state.dateRangeTo, DateRange.zoneId)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val numeric = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
+    Spacer(Modifier.height(16.dp))
+    AppleListDivider(startIndent = 0.dp)
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(if (singleDay) "记录笔数" else if (expense) "日均支出" else "日均收入",
+                style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(if (singleDay) "${state.categoryRanks.sumOf { it.cnt }} 笔" else "¥${Money.formatCents(state.totalAmountCents / days)}", style = numeric)
+        }
+        if (expense) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(comparison.previousPeriodLabel.removePrefix("较") + "支出", style = MaterialTheme.typography.labelMedium, color = muted)
+                Text("¥${Money.formatCents(comparison.previousPeriodExpense)}", style = numeric)
+            }
+            val growth = comparison.growthPercent
+            if (growth != null) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("环比", style = MaterialTheme.typography.labelMedium, color = muted)
+                    Text(if (growth == 0.0) "持平" else String.format(Locale.getDefault(), "%+.1f%%", growth),
+                        style = numeric, color = when {
+                            growth > 0 -> LocalTeaColors.current.expense
+                            growth < 0 -> LocalTeaColors.current.income
+                            else -> muted
+                        })
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("收入分类", style = MaterialTheme.typography.labelMedium, color = muted)
+                Text("${state.categoryRanks.size} 类", style = numeric)
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,7 +192,8 @@ fun StatsScreen(
     ) { mutableStateOf<Long?>(null) }
     val isReducedMotion = LocalReducedMotion.current
 
-    // Apple 物理弹簧图表入场动效
+    var categoriesExpanded by rememberSaveable(uiState.selectedType, uiState.currentLedgerId, uiState.currentAccountId) { mutableStateOf(false) }
+    var expensesExpanded by rememberSaveable(uiState.currentLedgerId, uiState.currentAccountId) { mutableStateOf(false) }
     val animationProgress = remember { Animatable(0f) }
     LaunchedEffect(uiState.displayDateText, uiState.granularity, uiState.selectedType, uiState.currentLedgerId, isReducedMotion) {
         selectedYearMonthIndex = null
@@ -144,10 +203,7 @@ fun StatsScreen(
             animationProgress.snapTo(0f)
             animationProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                animationSpec = tween(300)
             )
         }
     }
@@ -543,7 +599,7 @@ fun StatsScreen(
                 }
             }
 
-            // 1.5 年度专属：年度总收支概览 + 12 个月收支柱状图 + 逐月收支明细表
+            // 年度概览与趋势
             if (uiState.granularity == TimeGranularity.YEAR) {
                 item {
                     val yearBalance = uiState.periodIncomeCents - uiState.periodExpenseCents
@@ -551,7 +607,7 @@ fun StatsScreen(
                         Column(modifier = Modifier.padding(20.dp)) {
                             Text(
                                 text = "年度收支",
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -562,7 +618,7 @@ fun StatsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("收入", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("收入", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "¥${Money.formatCents(uiState.periodIncomeCents)}",
@@ -573,7 +629,7 @@ fun StatsScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("支出", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("支出", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "¥${Money.formatCents(uiState.periodExpenseCents)}",
@@ -584,7 +640,7 @@ fun StatsScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("结余", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("结余", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = "${if (yearBalance < 0) "-" else ""}¥${Money.formatCents(kotlin.math.abs(yearBalance))}",
@@ -603,61 +659,23 @@ fun StatsScreen(
                 item {
                     AppleCard {
                         Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "各月收支",
-                                    fontSize = 15.sp,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(incomeColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("收入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(expenseColor))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("支出", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-                            }
+                            Text(
+                                "各月收支",
+                                fontSize = 16.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
 
-                            val focusedMonth = selectedYearMonthIndex?.let { idx ->
-                                uiState.yearMonthlyBreakdown.getOrNull(idx)
-                            }
-                            if (focusedMonth != null) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${focusedMonth.monthNumber}月",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "收 ¥${Money.formatCents(focusedMonth.incomeCents)} · 支 ¥${Money.formatCents(focusedMonth.expenseCents)}",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                                    )
-                                }
+                            val months = uiState.yearMonthlyBreakdown
+                            val focusIndex = selectedYearMonthIndex ?: months.indices.maxByOrNull { months[it].expenseCents }
+                            focusIndex?.let { months.getOrNull(it) }?.let { month ->
+                                Spacer(Modifier.height(12.dp))
+                                TrendReadout("${month.monthNumber}月", month.incomeCents, month.expenseCents)
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            val months = uiState.yearMonthlyBreakdown
                             val maxVal = months.maxOfOrNull { maxOf(it.incomeCents, it.expenseCents) } ?: 1L
                             val maxCents = if (maxVal <= 0L) 1L else maxVal
                             val progress = animationProgress.value
@@ -670,52 +688,31 @@ fun StatsScreen(
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 months.forEachIndexed { idx, item ->
-                                    val incRatio = if (item.incomeCents > 0L) {
-                                        (item.incomeCents.toFloat() / maxCents).coerceIn(0.05f, 1f) * progress
-                                    } else 0f
-                                    val expRatio = if (item.expenseCents > 0L) {
-                                        (item.expenseCents.toFloat() / maxCents).coerceIn(0.05f, 1f) * progress
-                                    } else 0f
-                                    val isSelected = selectedYearMonthIndex == idx
+                                    val incRatio = item.incomeCents.toFloat() / maxCents * progress
+                                    val expRatio = item.expenseCents.toFloat() / maxCents * progress
+                                    val isSelected = focusIndex == idx
 
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
+                                            .semantics { selected = isSelected }
                                             .background(
                                                 if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                                 else Color.Transparent
                                             )
                                             .appleClickable(pressedScale = 0.96f) {
-                                                selectedYearMonthIndex = if (isSelected) null else idx
+                                                selectedYearMonthIndex = idx
                                             }
                                             .padding(vertical = 4.dp)
                                     ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalAlignment = Alignment.Bottom,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(6.dp)
-                                                    .height((88 * incRatio).dp)
-                                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                    .background(if (item.incomeCents > 0L) incomeColor else Color.Transparent)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(6.dp)
-                                                    .height((88 * expRatio).dp)
-                                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                                    .background(if (item.expenseCents > 0L) expenseColor else Color.Transparent)
-                                            )
-                                        }
+                                        IncomeExpenseBars(incRatio, expRatio, isSelected, Modifier.weight(1f).fillMaxWidth())
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = "${item.monthNumber}",
-                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            fontSize = 11.sp,
                                             fontWeight = if (isSelected || item.hasRecords) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -726,6 +723,326 @@ fun StatsScreen(
                     }
                 }
 
+            }
+
+            // 分类与周期概览
+            item(key = "category_structure") {
+                CategoryStructureCard(
+                    ranks = uiState.categoryRanks,
+                    totalCents = uiState.totalAmountCents,
+                    selectedType = uiState.selectedType,
+                    summary = { PeriodSummary(uiState) },
+                    animationProgress = animationProgress.value,
+                    selectedHighlightCatId = selectedHighlightCatId,
+                    onSelectCategory = { selectedHighlightCatId = it },
+                    onDrillDownCategory = { catId ->
+                        onNavigateToSearch(catId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
+                    }
+                )
+            }
+
+            // 4. 自适应交互式收支走势图：周模式 7 天可点柱图，月模式 12 个月划动准星曲线/净结余双视图
+            if (uiState.granularity == TimeGranularity.WEEK) {
+                item {
+                    InteractiveWeeklyTrendCard(
+                        trendWeekDays = uiState.trendWeekDays,
+                        animationProgress = animationProgress.value
+                    )
+                }
+            } else if (uiState.granularity == TimeGranularity.MONTH) {
+                item {
+                    InteractiveMonthlyTrendCard(
+                        days = uiState.trendMonthDays,
+                        includeZeroExpenseMonths = includeZeroExpenseMonths,
+                        onIncludeZeroExpenseMonthsChange = viewModel::setIncludeZeroExpenseMonths,
+                        trendMonths = uiState.trendMonths,
+                        selectedYearMonth = uiState.selectedYearMonth,
+                        animationProgress = animationProgress.value
+                    )
+                }
+            }
+
+            // 资金流向与账户分布
+            if (uiState.selectedType == RecordType.EXPENSE && uiState.periodIncomeCents > 0L && uiState.categoryRanks.isNotEmpty()) {
+                item {
+                    TeaSankeyFlowCard(
+                        periodIncomeCents = uiState.periodIncomeCents,
+                        periodExpenseCents = uiState.periodExpenseCents,
+                        expenseRanks = uiState.categoryRanks,
+                        onDrillDownCategory = { catId ->
+                            onNavigateToSearch(catId, RecordType.EXPENSE, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
+                        }
+                    )
+                }
+            }
+
+            if (uiState.accountModeEnabled && uiState.currentAccountId == null && uiState.accountRanks.isNotEmpty()) {
+                item {
+                    val acctTotal = uiState.accountRanks.sumOf { it.totalCents }.coerceAtLeast(1L)
+                    AppleCard {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = if (uiState.selectedType == RecordType.EXPENSE) "账户支出占比" else "账户收入占比",
+                                fontSize = 16.sp,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold
+                            )
+                            uiState.accountRanks.forEach { row ->
+                                val ratio = (row.totalCents.toDouble() / acctTotal.toDouble()).toFloat().coerceIn(0f, 1f)
+                                val displayName = row.accountName ?: "未关联账户"
+                                val accentColor = Color(row.colorArgb ?: 0xFF34875B.toInt())
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                            onNavigateToAccountSearch(
+                                                row.accountId ?: -1L,
+                                                uiState.selectedType,
+                                                uiState.dateRangeFrom,
+                                                uiState.dateRangeTo,
+                                                uiState.currentLedgerId
+                                            )
+                                        }
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AccountAvatar(
+                                            icon = row.accountIcon,
+                                            name = displayName,
+                                            size = 34.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = displayName,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${row.cnt} 笔",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = "¥${Money.formatCents(row.totalCents)}",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = formatShare(ratio * 100.0),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((ratio * animationProgress.value).coerceIn(0f, 1f))
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(accentColor.copy(alpha = 0.85f))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.categoryRanks.isNotEmpty()) {
+                item(key = "category_heading") {
+                    DetailHeading("分类排行", uiState.categoryRanks.size, categoriesExpanded) {
+                        categoriesExpanded = !categoriesExpanded
+                    }
+                }
+                item {
+                    AppleCard {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            val rows = if (categoriesExpanded) uiState.categoryRanks else uiState.categoryRanks.take(PREVIEW_ROWS)
+                            rows.forEach { item ->
+                                val percent = if (uiState.totalAmountCents > 0) (item.totalCents.toDouble() / uiState.totalAmountCents) * 100 else 0.0
+                                val isRowHighlighted = selectedHighlightCatId == item.categoryId
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (isRowHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                            else Color.Transparent
+                                        )
+                                        .appleClickable(role = Role.Button, pressedScale = 0.98f) {
+                                            onNavigateToSearch(item.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        // 分类定制图标
+                                        CategoryAvatar(
+                                            categoryName = item.categoryName,
+                                            parentCategoryName = null,
+                                            fallbackEmoji = item.icon,
+                                            colorArgb = item.colorArgb,
+                                            size = 36.dp
+                                        )
+
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Text(
+                                            item.categoryName,
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = "¥${Money.formatCents(item.totalCents)}",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = formatShare(percent),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    val catColor = Color(item.colorArgb)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(((percent / 100.0) * animationProgress.value).toFloat().coerceIn(0f, 1f))
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(catColor.copy(alpha = 0.85f))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+
+            if (uiState.selectedType == RecordType.EXPENSE && uiState.topExpenses.isNotEmpty()) {
+                item(key = "expense_heading") {
+                    DetailHeading("大额支出", uiState.topExpenses.size, expensesExpanded) {
+                        expensesExpanded = !expensesExpanded
+                    }
+                }
+                item {
+                    AppleCard {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val rows = if (expensesExpanded) uiState.topExpenses else uiState.topExpenses.take(PREVIEW_ROWS)
+                            rows.forEachIndexed { index, r ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CategoryAvatar(
+                                        categoryName = r.categoryName,
+                                        parentCategoryName = r.parentCategoryName,
+                                        fallbackEmoji = r.categoryIcon,
+                                        colorArgb = r.categoryColor,
+                                        size = 38.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            if (r.parentCategoryName != null) "${r.parentCategoryName} · ${r.categoryName}" else r.categoryName,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val topSub = buildString {
+                                            append(DateRange.formatDate(r.occurredAt))
+                                            if (r.note.isNotEmpty()) {
+                                                append(" · ")
+                                                append(r.note)
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            topSub,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    MoneyText(
+                                        amountCents = r.amountCents,
+                                        type = r.type,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (index < rows.lastIndex) {
+                                    AppleListDivider(startIndent = 64.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.granularity == TimeGranularity.YEAR) {
                 // 年度逐月收支明细表（1月 ~ 12月）
                 item {
                     AppleCard {
@@ -739,14 +1056,14 @@ fun StatsScreen(
                             ) {
                                 Text(
                                     text = "各月明细",
-                                    fontSize = 15.sp,
+                                    fontSize = 16.sp,
                                     fontFamily = FontFamily.Serif,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (hideEmptyMonthsInYear) "全部 12 月" else "仅看有记录",
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
@@ -767,10 +1084,10 @@ fun StatsScreen(
                                     .padding(horizontal = 18.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("月份", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
-                                Text("收入", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                Text("支出", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                Text("结余", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("月份", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
+                                Text("收入", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("支出", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("结余", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                                 Spacer(modifier = Modifier.width(18.dp))
                             }
 
@@ -861,433 +1178,7 @@ fun StatsScreen(
                 }
             }
 
-            // 2. 主视觉签名：径向弹射环盘 ↔ 矩形树图双视图
-            item(key = "category_structure") {
-                CategoryStructureCard(
-                    ranks = uiState.categoryRanks,
-                    totalCents = uiState.totalAmountCents,
-                    selectedType = uiState.selectedType,
-                    granularity = uiState.granularity,
-                    animationProgress = animationProgress.value,
-                    selectedHighlightCatId = selectedHighlightCatId,
-                    onSelectCategory = { selectedHighlightCatId = it },
-                    onDrillDownCategory = { catId ->
-                        onNavigateToSearch(catId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
-                    }
-                )
-            }
-
-            // 2.5 茶流 · 交互式资金流向图（总收入 -> 净结余 + 支出大类）
-            if (uiState.selectedType == RecordType.EXPENSE && uiState.periodIncomeCents > 0L && uiState.categoryRanks.isNotEmpty()) {
-                item {
-                    TeaSankeyFlowCard(
-                        periodIncomeCents = uiState.periodIncomeCents,
-                        periodExpenseCents = uiState.periodExpenseCents,
-                        expenseRanks = uiState.categoryRanks,
-                        onDrillDownCategory = { catId ->
-                            onNavigateToSearch(catId, RecordType.EXPENSE, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
-                        }
-                    )
-                }
-            }
-
-            // 3. 消费节奏对比 (环比微指标卡)
-            if (uiState.selectedType == RecordType.EXPENSE) {
-                item {
-                    AppleCard {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                val prevLbl = uiState.comparison.previousPeriodLabel
-                                Text(
-                                    if (prevLbl.startsWith("较")) prevLbl else "较$prevLbl",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    "¥${Money.formatCents(uiState.comparison.previousPeriodExpense)}",
-                                    fontSize = 17.sp,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            val growth = uiState.comparison.growthPercent
-                            if (growth != null) {
-                                val isIncreased = growth > 0
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isIncreased) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-                                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        if (isIncreased) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = if (isIncreased) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "${if (isIncreased) "+" else ""}${String.format(Locale.getDefault(), "%.1f", growth)}%",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isIncreased) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            } else {
-                                Text("—", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 自适应交互式收支走势图：周模式 7 天可点柱图，月模式 12 个月划动准星曲线/净结余双视图
-            if (uiState.granularity == TimeGranularity.WEEK) {
-                item {
-                    InteractiveWeeklyTrendCard(
-                        trendWeekDays = uiState.trendWeekDays,
-                        animationProgress = animationProgress.value
-                    )
-                }
-            } else if (uiState.granularity == TimeGranularity.MONTH) {
-                item {
-                    InteractiveMonthlyTrendCard(
-                        includeZeroExpenseMonths = includeZeroExpenseMonths,
-                        onIncludeZeroExpenseMonthsChange = viewModel::setIncludeZeroExpenseMonths,
-                        trendMonths = uiState.trendMonths,
-                        selectedYearMonth = uiState.selectedYearMonth,
-                        animationProgress = animationProgress.value
-                    )
-                }
-            }
-
-            // 5. 分类排行榜（无数据时由上方空态插画呈现，不再重复展示空卡片）
-            if (uiState.categoryRanks.isNotEmpty()) {
-                item {
-                    Text(
-                        "分类排行",
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    )
-                }
-
-                item {
-                    AppleCard {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            uiState.categoryRanks.forEachIndexed { index, item ->
-                                val percent = if (uiState.totalAmountCents > 0) (item.totalCents.toDouble() / uiState.totalAmountCents) * 100 else 0.0
-                                val rankBadgeBg = when (index) {
-                                    0 -> Color(0xFFFFD54F).copy(alpha = 0.25f) // 金
-                                    1 -> Color(0xFFB0BEC5).copy(alpha = 0.25f) // 银
-                                    2 -> Color(0xFFFFAB91).copy(alpha = 0.25f) // 铜
-                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                }
-                                val rankBadgeText = when (index) {
-                                    0 -> Color(0xFFC78100)
-                                    1 -> Color(0xFF546E7A)
-                                    2 -> Color(0xFFBF360C)
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-
-                                val isRowHighlighted = selectedHighlightCatId == item.categoryId
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isRowHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                                            else Color.Transparent
-                                        )
-                                        .appleClickable(role = Role.Button, pressedScale = 0.98f) {
-                                            onNavigateToSearch(item.categoryId, uiState.selectedType, uiState.dateRangeFrom, uiState.dateRangeTo, uiState.currentLedgerId, uiState.currentAccountId)
-                                        }
-                                        .padding(horizontal = if (isRowHighlighted) 8.dp else 0.dp, vertical = 6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        // 排名徽章
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(rankBadgeBg),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "${index + 1}",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = rankBadgeText
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.width(8.dp))
-
-                                        // 分类定制图标
-                                        CategoryAvatar(
-                                            categoryName = item.categoryName,
-                                            parentCategoryName = null,
-                                            fallbackEmoji = item.icon,
-                                            colorArgb = item.colorArgb,
-                                            size = 36.dp
-                                        )
-
-                                        Spacer(modifier = Modifier.width(10.dp))
-
-                                        Text(
-                                            item.categoryName,
-                                            modifier = Modifier.weight(1f),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = "¥${Money.formatCents(item.totalCents)}",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "${String.format(Locale.getDefault(), "%.1f", percent)}%",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            Icons.Default.ChevronRight,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-
-                                    // 自定义圆角渐变进度条
-                                    val catColor = Color(item.colorArgb)
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(7.dp)
-                                            .clip(RoundedCornerShape(3.5.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(((percent / 100.0) * animationProgress.value).toFloat().coerceIn(0f, 1f))
-                                                .height(7.dp)
-                                                .clip(RoundedCornerShape(3.5.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(catColor.copy(alpha = 0.75f), catColor)
-                                                    )
-                                                )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5.5 账户分布占比卡片（仅在开启账户模式且查看全部账户时展示）
-            if (uiState.accountModeEnabled && uiState.currentAccountId == null && uiState.accountRanks.isNotEmpty()) {
-                item {
-                    val acctTotal = uiState.accountRanks.sumOf { it.totalCents }.coerceAtLeast(1L)
-                    AppleCard {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = if (uiState.selectedType == RecordType.EXPENSE) "账户支出占比" else "账户收入占比",
-                                fontSize = 16.sp,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Bold
-                            )
-                            uiState.accountRanks.forEach { row ->
-                                val ratio = (row.totalCents.toDouble() / acctTotal.toDouble()).toFloat().coerceIn(0f, 1f)
-                                val displayName = row.accountName ?: "未关联账户"
-                                val accentColor = Color(row.colorArgb ?: 0xFF34875B.toInt())
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .appleClickable(role = Role.Button, pressedScale = 0.98f) {
-                                            onNavigateToAccountSearch(
-                                                row.accountId ?: -1L,
-                                                uiState.selectedType,
-                                                uiState.dateRangeFrom,
-                                                uiState.dateRangeTo,
-                                                uiState.currentLedgerId
-                                            )
-                                        }
-                                        .padding(vertical = 4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AccountAvatar(
-                                            icon = row.accountIcon,
-                                            name = displayName,
-                                            size = 34.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = displayName,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "${row.cnt} 笔",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = "¥${Money.formatCents(row.totalCents)}",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = "${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            Icons.Default.ChevronRight,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth((ratio * animationProgress.value).coerceIn(0f, 1f))
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(accentColor.copy(alpha = 0.85f))
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. 单笔最大支出 Top 10
-            if (uiState.selectedType == RecordType.EXPENSE && uiState.topExpenses.isNotEmpty()) {
-                item {
-                    Text(
-                        "大额支出 Top 10",
-                        fontSize = 16.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    )
-                }
-
-                item {
-                    AppleCard {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            uiState.topExpenses.forEachIndexed { index, r ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CategoryAvatar(
-                                        categoryName = r.categoryName,
-                                        parentCategoryName = r.parentCategoryName,
-                                        fallbackEmoji = r.categoryIcon,
-                                        colorArgb = r.categoryColor,
-                                        size = 38.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            if (r.parentCategoryName != null) "${r.parentCategoryName} · ${r.categoryName}" else r.categoryName,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        val topSub = buildString {
-                                            append(DateRange.formatDate(r.occurredAt))
-                                            if (r.note.isNotEmpty()) {
-                                                append(" · ")
-                                                append(r.note)
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(1.dp))
-                                        Text(
-                                            topSub,
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    MoneyText(
-                                        amountCents = r.amountCents,
-                                        type = r.type,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (index < uiState.topExpenses.size - 1) {
-                                    AppleListDivider(startIndent = 64.dp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4.5 纯本地消费行为洞察（拿铁因子 / 时段画像 / 去年同比 / 高频备注）
+            // 消费行为洞察
             val insights = uiState.behaviorInsights
             if (uiState.selectedType == RecordType.EXPENSE && insights != null && insights.totalExpenseCount > 0) {
                 item(key = "behavior_insights") {

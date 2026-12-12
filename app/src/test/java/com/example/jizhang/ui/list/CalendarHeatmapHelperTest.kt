@@ -11,6 +11,20 @@ import java.time.LocalTime
 import java.time.YearMonth
 
 class CalendarHeatmapHelperTest {
+    @Test
+    fun dailyBarsMapToEqualWidthIntervalsAcrossMonthLengths() {
+        for (days in 28..31) {
+            val width = days * 10f
+            for (i in 0 until days) {
+                assertEquals(i, CalendarHeatmapHelper.dayIndexAt(i * 10f + 5f, width, days))
+                assertEquals(i, CalendarHeatmapHelper.dayIndexAt(i * 10f, width, days))
+            }
+            assertEquals(0, CalendarHeatmapHelper.dayIndexAt(-8f, width, days))
+            assertEquals(days - 1, CalendarHeatmapHelper.dayIndexAt(width, width, days))
+        }
+        assertNull(CalendarHeatmapHelper.dayIndexAt(0f, 0f, 31))
+        assertNull(CalendarHeatmapHelper.dayIndexAt(0f, 320f, 0))
+    }
 
     @Test
     fun refreshedGridUsesNewReferenceDateAcrossMonthBoundary() {

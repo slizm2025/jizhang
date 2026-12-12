@@ -14,7 +14,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +23,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,8 +46,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,11 +65,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -252,33 +254,6 @@ fun RecordListScreen(
                 )
                 TopBarScrollDivider(visible = listState.canScrollBackward)
             }
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onNavigateToAddRecord(null) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(20.dp),
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 3.dp,
-                    pressedElevation = 6.dp
-                ),
-                icon = {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                },
-                text = {
-                    Text(
-                        text = "记一笔",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.2.sp
-                    )
-                }
-            )
         }
     ) { paddingValues ->
         Column(
@@ -286,215 +261,182 @@ fun RecordListScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // 素雅瓷白月度概览卡片（叠加定制茶韵水彩叶脉氛围底纹）
-            val isDark = isSystemInDarkTheme()
+            val configuration = LocalConfiguration.current
+            val compact = configuration.screenWidthDp < 350 || LocalDensity.current.fontScale > 1.1f
+            val shortScreen = configuration.screenHeightDp < 480 && configuration.screenWidthDp >= 520
+            // Keep the action row reachable in landscape and large type.
+            val summaryHeight = (configuration.screenHeightDp * .46f - 58f).coerceAtLeast(68f).dp
             AppleCard(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).heightIn(max = summaryHeight)
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Image(
-                        painter = painterResource(id = R.drawable.bg_home_hero),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .matchParentSize()
-                            .alpha(if (isDark) 0.16f else 0.78f)
-                    )
+                Box(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (!shortScreen) TeaLandscape(Modifier.matchParentSize())
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .padding(horizontal = 18.dp, vertical = if (shortScreen) 5.dp else 12.dp)
                     ) {
-                    // 顶部：月份切换 & 周期 / 预算（轻盈纯排版入口，去胶囊噪音）
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                        // 顶部：月份切换 & 周期 / 预算（轻盈纯排版入口，去胶囊噪音）
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { showMonthPicker = true }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = DateRange.formatYearMonthDisplay(uiState.currentYearMonth),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Icon(
-                                Icons.Default.KeyboardArrowDown,
-                                contentDescription = "切换月份",
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            AppleDropdownMenu(
-                                expanded = showMonthPicker,
-                                onDismissRequest = { showMonthPicker = false }
-                            ) {
-                                DateRange.getRecentMonths(18).forEach { ym ->
-                                    AppleDropdownMenuItem(
-                                        text = DateRange.formatYearMonthDisplay(ym),
-                                        isSelected = uiState.currentYearMonth == ym,
-                                        onClick = {
-                                            viewModel.selectYearMonth(ym)
-                                            showMonthPicker = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToRecurring() }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    .appleClickable(role = Role.DropdownList, pressedScale = 0.96f) { showMonthPicker = true }
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (uiState.pendingRecurringCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(teaColors.expense)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                }
                                 Text(
-                                    text = if (uiState.pendingRecurringCount > 0) {
-                                        "周期 ${uiState.pendingRecurringCount}"
-                                    } else {
-                                        "周期"
-                                    },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (uiState.pendingRecurringCount > 0) teaColors.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = DateRange.formatYearMonthDisplay(uiState.currentYearMonth),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = "切换月份",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                AppleDropdownMenu(
+                                    expanded = showMonthPicker,
+                                    onDismissRequest = { showMonthPicker = false }
+                                ) {
+                                    DateRange.getRecentMonths(18).forEach { ym ->
+                                        AppleDropdownMenuItem(
+                                            text = DateRange.formatYearMonthDisplay(ym),
+                                            isSelected = uiState.currentYearMonth == ym,
+                                            onClick = {
+                                                viewModel.selectYearMonth(ym)
+                                                showMonthPicker = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
                             Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .appleClickable(role = Role.Button, pressedScale = 0.95f) { onNavigateToBudget() }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val pending = uiState.pendingRecurringCount
+                                Text(
+                                    text = if (pending > 0) "周期 $pending" else "周期",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (pending > 0) teaColors.expense else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .appleClickable(role = Role.Button) { onNavigateToRecurring() }
+                                        .padding(8.dp)
+                                )
                                 Text(
                                     text = "预算",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                        .appleClickable(role = Role.Button) { onNavigateToBudget() }
+                                        .padding(8.dp)
                                 )
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                        if (shortScreen) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val totals = listOf(
+                                    "支出" to uiState.monthExpenseCents,
+                                    "收入" to uiState.monthIncomeCents,
+                                    "结余" to uiState.monthIncomeCents - uiState.monthExpenseCents
+                                )
+                                totals.forEach { (label, cents) ->
+                                    val amount = Money.formatCents(kotlin.math.abs(cents))
+                                    Text("$label ${if (cents < 0) "-" else ""}¥$amount", modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"))
+                                }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                    // 核心数据：当月支出
-                    Text(
-                        text = "支出",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "¥",
-                            fontSize = 21.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(bottom = 4.dp, end = 3.dp)
-                        )
-                        AnimatedAmountDisplay(
-                            amountCents = uiState.monthExpenseCents,
-                            fontSize = 36.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            letterSpacing = (-0.5).sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 本月收入 & 月结余（简洁双栏）
-                    val balance = uiState.monthIncomeCents - uiState.monthExpenseCents
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                            // 核心数据：当月支出
                             Text(
-                                text = "收入",
+                                text = "本月支出",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            MoneyText(
-                                amountCents = uiState.monthIncomeCents,
-                                type = RecordType.INCOME,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                showSign = false
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(0.5.dp)
-                                .height(26.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "结余",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            MoneyText(
-                                amountCents = balance,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                showSign = false
-                            )
-                        }
-                    }
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = "¥",
+                                    fontSize = 21.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(bottom = 4.dp, end = 3.dp)
+                                )
+                                AnimatedAmountDisplay(
+                                    amountCents = uiState.monthExpenseCents,
+                                    fontSize = if (uiState.monthExpenseCents >= 100_000_000L || compact) 28.sp else 36.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    letterSpacing = 0.sp
+                                )
+                            }
 
-                    // 身份模式状态轻条（仅在用户开启学生/职场模式后展示；手动关闭后保持首页卡片简洁）
-                    if (uiState.userProfile.mode != UserIdentityMode.UNSET) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        IdentityProfileStrip(
-                            uiState = uiState,
-                            onClick = onNavigateToProfile
-                        )
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // 本月收入 & 月结余（简洁双栏）
+                            val balance = uiState.monthIncomeCents - uiState.monthExpenseCents
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "收入",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    MoneyText(
+                                        amountCents = uiState.monthIncomeCents,
+                                        type = RecordType.INCOME,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        showSign = false
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "结余",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    MoneyText(
+                                        amountCents = balance,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        showSign = false
+                                    )
+                                }
+                            }
+                        }
+
+                        // 身份模式状态轻条（仅在用户开启学生/职场模式后展示；手动关闭后保持首页卡片简洁）
+                        if (uiState.userProfile.mode != UserIdentityMode.UNSET) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            IdentityProfileStrip(
+                                uiState = uiState,
+                                onClick = onNavigateToProfile
+                            )
+                        }
                     }
-                }
                 }
             }
 
@@ -502,16 +444,27 @@ fun RecordListScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${uiState.visibleEntryCount} 笔",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { onNavigateToAddRecord(null) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = if (compact) 10.dp else 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("记一笔", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    }
+                    Text(
+                        text = "${uiState.visibleEntryCount} 笔",
+                        modifier = Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -536,7 +489,7 @@ fun RecordListScreen(
                                     .appleClickable(role = Role.DropdownList, pressedScale = 0.95f) {
                                         showSortDropdown = true
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -549,24 +502,19 @@ fun RecordListScreen(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = uiState.sortOrder.shortLabel,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (!compact) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = uiState.sortOrder.shortLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (uiState.sortOrder != RecordSortOrder.TIME_DESC) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
                             }
 
                             AppleDropdownMenu(
@@ -611,7 +559,7 @@ fun RecordListScreen(
                                 .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
                                     viewModel.selectViewMode(ListViewMode.LIST)
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -633,7 +581,7 @@ fun RecordListScreen(
                                 .appleClickable(role = Role.Tab, pressedScale = 0.94f) {
                                     viewModel.selectViewMode(ListViewMode.CALENDAR)
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -706,7 +654,7 @@ fun RecordListScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(bottom = 88.dp)
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
                         page.mixedDayGroups.forEach { dayGroup ->
                             item(key = "header_${dayGroup.dateStr}") {
@@ -773,7 +721,7 @@ fun RecordListScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(bottom = 88.dp)
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
                         page.dayGroups.forEach { dayGroup ->
                             item(key = "header_${dayGroup.dateStr}") {
@@ -827,7 +775,7 @@ fun RecordListScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                     ) {
                         timelineCardItems(
                             items = page.sortedTimelineEntries,
@@ -861,7 +809,7 @@ fun RecordListScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp)
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                     ) {
                         recordCardItems(sortedRecords, dividerIndent = 68.dp) { record ->
                             RecordRowItem(
@@ -1224,7 +1172,7 @@ internal fun RecordRowItem(
                 },
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = (-0.1).sp,
+                letterSpacing = 0.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

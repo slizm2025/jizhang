@@ -3,9 +3,9 @@ package com.example.jizhang.ui.account
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,12 +58,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,13 +84,13 @@ import com.example.jizhang.ui.common.AppleCard
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSectionHeader
 import com.example.jizhang.ui.common.LocalReducedMotion
+import com.example.jizhang.ui.common.formatShare
 import com.example.jizhang.ui.common.TeaFlowAuraCard
 import com.example.jizhang.ui.common.TopBarScrollDivider
 import com.example.jizhang.ui.common.appleClickable
 import com.example.jizhang.ui.common.appleCombinedClickable
 import com.example.jizhang.ui.theme.LocalTeaColors
 import com.example.jizhang.util.Money
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -439,7 +441,7 @@ fun AccountListScreen(
                             AccountRowItem(
                                 item = item,
                                 hideAmounts = hideAmounts,
-                                ratio = if (item.account.includeInTotal && item.balanceCents > 0L) {
+                                ratio = if (!hideAmounts && item.account.includeInTotal && item.balanceCents > 0L) {
                                     (item.balanceCents.toFloat() / positiveIncludedTotal.toFloat()).coerceIn(0f, 1f)
                                 } else {
                                     0f
@@ -522,47 +524,27 @@ private fun AccountAllocationSection(
     val isReducedMotion = LocalReducedMotion.current
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // 动态分段比例条（仅以长度表达比例；点击色段联动点亮下方图例与账户列表）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Text(
+            "计入总额的正余额分布",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(5.dp))) {
             accounts.forEach { item ->
-                val rawWeight = (item.balanceCents.toFloat() / totalCents.toFloat()).coerceAtLeast(0.03f)
-                val animatedWeight by animateFloatAsState(
-                    targetValue = rawWeight,
-                    animationSpec = if (isReducedMotion) {
-                        spring(stiffness = Spring.StiffnessHigh)
-                    } else {
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    },
-                    label = "allocWeight_${item.account.id}"
-                )
-                val isSelected = focusedAccountId == item.account.id
-                val isDimmed = focusedAccountId != null && !isSelected
+                val swatch = Color(item.account.colorArgb)
+                val dimmed = focusedAccountId != null && focusedAccountId != item.account.id
                 val targetAlpha by animateFloatAsState(
-                    targetValue = if (isDimmed) 0.28f else 1f,
-                    label = "allocAlpha_${item.account.id}"
+                    targetValue = if (dimmed) 0.28f else 1f,
+                    animationSpec = if (isReducedMotion) snap() else tween(180),
+                    label = "allocationEmphasis"
                 )
-                val targetScaleY by animateFloatAsState(
-                    targetValue = if (isSelected) 1.3f else 1f,
-                    label = "allocScaleY_${item.account.id}"
-                )
-
                 Box(
                     modifier = Modifier
-                        .weight(animatedWeight.coerceAtLeast(0.01f))
+                        .weight(item.balanceCents.toFloat() / totalCents)
                         .fillMaxHeight()
-                        .graphicsLayer { scaleY = targetScaleY }
                         .alpha(targetAlpha)
-                        .clip(CircleShape)
-                        .background(Color(item.account.colorArgb))
+                        .background(Brush.verticalGradient(listOf(swatch.copy(alpha = .78f), swatch)))
                         .appleClickable(role = Role.RadioButton, pressedScale = 0.96f) {
                             onToggleFocus(item.account.id)
                         }
@@ -572,7 +554,6 @@ private fun AccountAllocationSection(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 精简色点图例（仅展示颜色与账户名称，不展示具体比例；选中时点亮对应分类与下方列表项）
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -584,7 +565,8 @@ private fun AccountAllocationSection(
                 val accentColor = Color(item.account.colorArgb)
                 Row(
                     modifier = Modifier
-                        .alpha(if (isDimmed) 0.42f else 1f)
+                    .semantics { selected = isSelected }
+                    .alpha(if (isDimmed) 0.70f else 1f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
                             if (isSelected) accentColor.copy(alpha = 0.14f)
@@ -593,7 +575,7 @@ private fun AccountAllocationSection(
                         .appleClickable(role = Role.RadioButton, pressedScale = 0.96f) {
                             onToggleFocus(item.account.id)
                         }
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -605,10 +587,19 @@ private fun AccountAllocationSection(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = item.account.name,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    formatShare(item.balanceCents.toDouble() / totalCents * 100),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 }
             }
         }
@@ -671,7 +662,7 @@ private fun AccountRowItem(
             }
             val baseSub = when {
                 !item.account.includeInTotal && !item.account.archived -> "未计入"
-                ratio > 0f -> "${String.format(Locale.getDefault(), "%.1f", ratio * 100f)}%"
+            ratio > 0f -> formatShare(ratio.toDouble() * 100)
                 else -> null
             }
             val futureSub = if (item.hasFutureEntries) "含 ${item.futureEntryCount} 笔未来预记" else null
