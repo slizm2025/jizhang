@@ -175,7 +175,7 @@ class AccountDetailViewModel(
                     _message.emit("已删除账户「${account.name}」")
                     _uiState.update { it.copy(isDeleted = true) }
                 }
-                AccountDeleteResult.HAS_REFERENCES -> _message.emit("该账户已有历史流水或转账记录，请改用「归档」")
+                AccountDeleteResult.HAS_REFERENCES -> _message.emit("该账户有历史记录，或被周期账单、身份设置引用。请先解除引用或改用「归档」")
                 AccountDeleteResult.LAST_ACTIVE_ACCOUNT -> _message.emit("至少需要保留一个活跃账户")
                 AccountDeleteResult.NOT_FOUND -> _message.emit("账户不存在")
             }

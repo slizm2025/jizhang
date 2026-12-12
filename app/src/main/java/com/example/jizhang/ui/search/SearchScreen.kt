@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
@@ -125,6 +127,7 @@ fun SearchScreen(
         }
     )
     val uiState by viewModel.uiState.collectAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshDate() }
     val filter = uiState.filter
     val queryComplete = uiState.completedQuery == filter.queryFilter()
     val context = LocalContext.current

@@ -104,9 +104,7 @@ class StatsViewModel(
 
     private val _granularity = MutableStateFlow(TimeGranularity.MONTH)
     val selectedGranularity = _granularity.asStateFlow()
-    private val _selectedDate = MutableStateFlow(LocalDate.now(DateRange.zoneId))
-    private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
-    private val _selectedYear = MutableStateFlow(LocalDate.now(DateRange.zoneId).year)
+    private val dates = MutableStateFlow(DateSelection(LocalDate.now(DateRange.zoneId)))
     private val _selectedType = MutableStateFlow(RecordType.EXPENSE)
     val selectedType = _selectedType.asStateFlow()
     private val _selectedLedgerId = MutableStateFlow<Long?>(null)
@@ -131,12 +129,7 @@ class StatsViewModel(
         }
     }
 
-    private data class TimeSelection(
-        val gran: TimeGranularity,
-        val date: LocalDate,
-        val ym: YearMonth,
-        val year: Int
-    )
+    private data class DateSelection(val today: LocalDate, val selected: LocalDate = today)
 
     private data class PeriodSummaries(
         val curExpense: Long,
@@ -148,9 +141,7 @@ class StatsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeStats() {
         viewModelScope.launch {
-            val timeFlow = combine(_granularity, _selectedDate, _selectedYm, _selectedYear) { gran, date, ym, year ->
-                TimeSelection(gran, date, ym, year)
-            }
+            val timeFlow = combine(_granularity, dates, ::Pair)
 
             val accountScopeFlow = combine(
                 userPreferences.accountModeEnabled,
@@ -171,22 +162,21 @@ class StatsViewModel(
                 _selectedType,
                 ledgerRepo.activeLedgers,
                 accountScopeFlow
-            ) { ledgerId, time, type, ledgers, (accountModeEnabled, accounts, effectiveAccountId) ->
+            ) { ledgerId, (gran, selection), type, ledgers, (accountModeEnabled, accounts, effectiveAccountId) ->
                 val effectiveLedgerId = LedgerSelection.forOverview(ledgerId, ledgers)
                 Params(
                     ledgerId = effectiveLedgerId,
                     accountId = effectiveAccountId,
                     accountModeEnabled = accountModeEnabled,
                     accounts = accounts,
-                    gran = time.gran,
-                    date = time.date,
-                    ym = time.ym,
-                    year = time.year,
+                    gran = gran,
+                    date = selection.selected,
+                    today = selection.today,
                     type = type,
                     ledgers = ledgers
                 )
             }.flatMapLatest { p ->
-                val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.ym, p.year)
+                val (from, to, prevFrom, prevTo, prevLabel, displayText) = calculateRanges(p.gran, p.date, p.today)
                 val (yoyFrom, yoyTo, yoyLabel) = calculateYoYRange(p.gran, p.date, p.ym, p.year)
 
                 val summariesFlow = combine(
@@ -361,11 +351,13 @@ class StatsViewModel(
         val accounts: List<AccountEntity>,
         val gran: TimeGranularity,
         val date: LocalDate,
-        val ym: YearMonth,
-        val year: Int,
+        val today: LocalDate,
         val type: Int,
         val ledgers: List<LedgerEntity>
-    )
+    ) {
+        val ym = YearMonth.from(date)
+        val year = date.year
+    }
 
     private data class RangeResult(
         val from: Long,
@@ -379,8 +371,7 @@ class StatsViewModel(
     private fun calculateRanges(
         gran: TimeGranularity,
         date: LocalDate,
-        ym: YearMonth,
-        year: Int
+        today: LocalDate
     ): RangeResult {
         return when (gran) {
             TimeGranularity.DAY -> {
@@ -392,7 +383,7 @@ class StatsViewModel(
                     prevFrom = prevFrom,
                     prevTo = prevTo,
                     prevLabel = "较昨日",
-                    displayText = DateRange.formatDayDisplay(date)
+                    displayText = DateRange.formatDayDisplay(date, today)
                 )
             }
             TimeGranularity.WEEK -> {
@@ -408,6 +399,7 @@ class StatsViewModel(
                 )
             }
             TimeGranularity.MONTH -> {
+                val ym = YearMonth.from(date)
                 val (from, to) = DateRange.getMonthRange(ym)
                 val (prevFrom, prevTo) = DateRange.getMonthRange(ym.minusMonths(1))
                 RangeResult(
@@ -420,6 +412,7 @@ class StatsViewModel(
                 )
             }
             TimeGranularity.YEAR -> {
+                val year = date.year
                 val (from, to) = DateRange.getYearRange(year)
                 val (prevFrom, prevTo) = DateRange.getYearRange(year - 1)
                 RangeResult(
@@ -438,50 +431,48 @@ class StatsViewModel(
         _granularity.value = gran
     }
 
+    fun refreshDate(today: LocalDate = LocalDate.now(DateRange.zoneId)) {
+        val (previous, selected) = dates.value
+        if (today == previous) return
+        val followingCurrentPeriod = when (_granularity.value) {
+            TimeGranularity.DAY -> selected == previous
+            TimeGranularity.WEEK -> DateRange.getWeekRange(selected) == DateRange.getWeekRange(previous)
+            TimeGranularity.MONTH -> YearMonth.from(selected) == YearMonth.from(previous)
+            TimeGranularity.YEAR -> selected.year == previous.year
+        }
+        dates.value = DateSelection(today, if (followingCurrentPeriod) today else selected)
+    }
+
     fun selectDate(date: LocalDate) {
-        _selectedDate.value = date
-        _selectedYm.value = YearMonth.of(date.year, date.monthValue)
-        _selectedYear.value = date.year
+        dates.value = dates.value.copy(selected = date)
     }
 
     fun selectYear(year: Int) {
-        _selectedYear.value = year
-        _selectedYm.value = YearMonth.of(year, _selectedYm.value.monthValue)
-        _selectedDate.value = LocalDate.of(year, _selectedYm.value.monthValue, 1)
+        selectDate(LocalDate.of(year, dates.value.selected.monthValue, 1))
     }
 
     fun jumpToMonth(ym: YearMonth) {
-        _selectedYm.value = ym
-        _selectedYear.value = ym.year
-        _selectedDate.value = ym.atDay(1)
+        selectYearMonth(ym)
         _granularity.value = TimeGranularity.MONTH
     }
 
     fun navigatePrevious() {
+        val date = dates.value.selected
         when (_granularity.value) {
-            TimeGranularity.DAY -> selectDate(_selectedDate.value.minusDays(1))
-            TimeGranularity.WEEK -> selectDate(_selectedDate.value.minusWeeks(1))
-            TimeGranularity.MONTH -> {
-                val newYm = _selectedYm.value.minusMonths(1)
-                _selectedYm.value = newYm
-                _selectedYear.value = newYm.year
-                _selectedDate.value = newYm.atDay(1)
-            }
-            TimeGranularity.YEAR -> selectYear(_selectedYear.value - 1)
+            TimeGranularity.DAY -> selectDate(date.minusDays(1))
+            TimeGranularity.WEEK -> selectDate(date.minusWeeks(1))
+            TimeGranularity.MONTH -> selectYearMonth(YearMonth.from(date).minusMonths(1))
+            TimeGranularity.YEAR -> selectYear(date.year - 1)
         }
     }
 
     fun navigateNext() {
+        val date = dates.value.selected
         when (_granularity.value) {
-            TimeGranularity.DAY -> selectDate(_selectedDate.value.plusDays(1))
-            TimeGranularity.WEEK -> selectDate(_selectedDate.value.plusWeeks(1))
-            TimeGranularity.MONTH -> {
-                val newYm = _selectedYm.value.plusMonths(1)
-                _selectedYm.value = newYm
-                _selectedYear.value = newYm.year
-                _selectedDate.value = newYm.atDay(1)
-            }
-            TimeGranularity.YEAR -> selectYear(_selectedYear.value + 1)
+            TimeGranularity.DAY -> selectDate(date.plusDays(1))
+            TimeGranularity.WEEK -> selectDate(date.plusWeeks(1))
+            TimeGranularity.MONTH -> selectYearMonth(YearMonth.from(date).plusMonths(1))
+            TimeGranularity.YEAR -> selectYear(date.year + 1)
         }
     }
 
@@ -490,9 +481,7 @@ class StatsViewModel(
     }
 
     fun selectYearMonth(ym: YearMonth) {
-        _selectedYm.value = ym
-        _selectedYear.value = ym.year
-        _selectedDate.value = ym.atDay(1)
+        selectDate(ym.atDay(1))
     }
 
     fun selectType(type: Int) {

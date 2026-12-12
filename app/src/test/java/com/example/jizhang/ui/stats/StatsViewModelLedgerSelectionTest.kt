@@ -208,6 +208,53 @@ class StatsViewModelLedgerSelectionTest {
         assertEquals(4000L, stateAfter.comparison.currentPeriodExpense)
     }
 
+    @Test fun resumeRefreshesCurrentDayTotalsAndRelabelsHistoryWithoutMovingIt() = runBlocking {
+        preferences.setCurrentLedgerId(2L)
+        val vm = createViewModel()
+        val first = testYm.atDay(1)
+        vm.refreshDate(first.minusDays(1))
+        vm.selectGranularity(TimeGranularity.DAY)
+        vm.refreshDate(first)
+        val current = withTimeout(10000) {
+            vm.uiState.first { it.granularity == TimeGranularity.DAY && it.periodExpenseCents == 2000L }
+        }
+        assertEquals(DateRange.getDayRange(first), current.dateRangeFrom to current.dateRangeTo)
+        assertEquals(DateRange.formatDayDisplay(first, first), current.displayDateText)
+        vm.refreshDate(first.plusDays(1))
+        val next = withTimeout(10000) { vm.uiState.first { it.selectedDate == first.plusDays(1) } }
+        assertEquals(0L, next.periodExpenseCents)
+        vm.selectDate(first)
+        withTimeout(10000) { vm.uiState.first { it.displayDateText.startsWith("昨天 ") } }
+        vm.refreshDate(first.plusDays(2))
+        val past = withTimeout(10000) {
+            vm.uiState.first { it.displayDateText == DateRange.formatDayDisplay(first, first.plusDays(2)) }
+        }
+        assertEquals(first, past.selectedDate)
+        assertEquals(2000L, past.periodExpenseCents)
+    }
+
+    @Test fun resumeRollsCurrentWeekMonthAndYearAcrossBoundaries() = runBlocking {
+        val vm = createViewModel()
+        val lastDay = LocalDate.of(2023, 12, 31)
+        val next = lastDay.plusDays(1)
+        for ((gran, expected) in listOf(
+            TimeGranularity.WEEK to DateRange.getWeekRange(next),
+            TimeGranularity.MONTH to DateRange.getMonthRange(YearMonth.from(next)),
+            TimeGranularity.YEAR to DateRange.getYearRange(next.year)
+        )) {
+            vm.selectGranularity(gran)
+            vm.refreshDate(lastDay)
+            vm.selectDate(lastDay.minusDays(1))
+            vm.refreshDate(next)
+            val state = withTimeout(10000) {
+                vm.uiState.first { it.granularity == gran && it.selectedDate == next }
+            }
+            assertEquals(expected, state.dateRangeFrom to state.dateRangeTo)
+            assertEquals(YearMonth.from(next), state.selectedYearMonth)
+            assertEquals(next.year, state.selectedYear)
+        }
+    }
+
     @Test
     fun quickFilterChangesKeepInsightsAndTotalsOnTheFinalSelection() = runBlocking {
         preferences.setCurrentLedgerId(2L)

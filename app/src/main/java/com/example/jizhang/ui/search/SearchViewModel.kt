@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 enum class DatePreset {
     ALL,
@@ -350,10 +351,15 @@ class SearchViewModel(
         _filter.update { it.copy(sortOrder = order) }
     }
 
-    fun updateDatePreset(preset: DatePreset) {
+    fun refreshDate(today: LocalDate = LocalDate.now(DateRange.zoneId)) {
+        val preset = _filter.value.datePreset
+        if (preset != DatePreset.ALL) updateDatePreset(preset, today)
+    }
+
+    fun updateDatePreset(preset: DatePreset, today: LocalDate = LocalDate.now(DateRange.zoneId)) {
         if (preset == DatePreset.CUSTOM) return
-        val (from, to) = rangeForPreset(preset)
-        _filter.value = _filter.value.copy(datePreset = preset, from = from, to = to)
+        val (from, to) = rangeForPreset(preset, today)
+        _filter.update { it.copy(datePreset = preset, from = from, to = to) }
     }
 
     fun updateCustomDateRange(fromDate: LocalDate, toDate: LocalDate) {
@@ -382,21 +388,12 @@ class SearchViewModel(
             return DatePreset.CUSTOM
         }
 
-        fun rangeForPreset(preset: DatePreset): Pair<Long?, Long?> {
+        fun rangeForPreset(preset: DatePreset, today: LocalDate = LocalDate.now(DateRange.zoneId)): Pair<Long?, Long?> {
             return when (preset) {
                 DatePreset.ALL, DatePreset.CUSTOM -> Pair(null, null)
-                DatePreset.TODAY -> {
-                    val range = DateRange.todayRange()
-                    Pair(range.first, range.second)
-                }
-                DatePreset.WEEK -> {
-                    val range = DateRange.currentWeekRange()
-                    Pair(range.first, range.second)
-                }
-                DatePreset.MONTH -> {
-                    val range = DateRange.currentMonthRange()
-                    Pair(range.first, range.second)
-                }
+                DatePreset.TODAY -> DateRange.getDayRange(today)
+                DatePreset.WEEK -> DateRange.getWeekRange(today)
+                DatePreset.MONTH -> DateRange.getMonthRange(YearMonth.from(today))
             }
         }
 

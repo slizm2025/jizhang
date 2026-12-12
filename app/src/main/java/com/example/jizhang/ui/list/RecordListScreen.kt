@@ -76,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.jizhang.R
 import com.example.jizhang.data.db.dao.RecordWithCategoryAndTags
@@ -124,6 +126,7 @@ fun RecordListScreen(
     viewModel: ListViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshDate() }
     val context = LocalContext.current
     val screenScope = rememberCoroutineScope()
     val autoNotice by ServiceLocator.recurringController.lastAutoInsertedNotice.collectAsState()
@@ -504,7 +507,7 @@ fun RecordListScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${uiState.sortedRecords.size} 笔",
+                    text = "${uiState.visibleEntryCount} 笔",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -673,11 +676,6 @@ fun RecordListScreen(
                 val isMixedMode = page.accountModeEnabled && page.currentLedgerId == null
                 val useMixedTimeline = isMixedMode && page.sortOrder == RecordSortOrder.TIME_DESC
                 val useMixedAmountList = isMixedMode && page.sortOrder != RecordSortOrder.TIME_DESC
-                val isListEmpty = when {
-                    useMixedTimeline -> page.mixedDayGroups.isEmpty()
-                    useMixedAmountList -> page.sortedTimelineEntries.isEmpty()
-                    else -> sortedRecords.isEmpty()
-                }
                 if (page.viewMode == ListViewMode.CALENDAR) {
                     val calendarSelection by viewModel.selectedCalendarDate.collectAsState()
                     page.calendarGrid?.let { grid ->
@@ -691,7 +689,7 @@ fun RecordListScreen(
                             onAddRecordForDate = { date -> onNavigateToAddRecordForDate(date) }
                         )
                     }
-                } else if (isListEmpty) {
+                } else if (page.visibleEntryCount == 0) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

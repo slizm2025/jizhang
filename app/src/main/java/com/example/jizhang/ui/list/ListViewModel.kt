@@ -80,6 +80,7 @@ data class ListUiState(
     val mixedDayGroups: List<MixedDayGroup> = emptyList(),
     val sortedTimelineEntries: List<HomeTimelineEntry> = emptyList(),
     val sortedRecords: List<RecordWithCategoryAndTags> = emptyList(),
+    val visibleEntryCount: Int = 0,
     val calendarGrid: CalendarMonthGrid? = null,
     val sortOrder: RecordSortOrder = RecordSortOrder.TIME_DESC,
     val viewMode: ListViewMode = ListViewMode.LIST,
@@ -104,7 +105,9 @@ class ListViewModel(
     private val categoryRepo: CategoryRepo = ServiceLocator.categoryRepo
 ) : ViewModel() {
 
-    private val _selectedYm = MutableStateFlow(YearMonth.now(DateRange.zoneId))
+    private data class HomePeriod(val today: LocalDate, val month: YearMonth = YearMonth.from(today))
+
+    private val period = MutableStateFlow(HomePeriod(LocalDate.now(DateRange.zoneId)))
     private val _selectedCalendarDate = MutableStateFlow<LocalDate?>(null)
     val selectedCalendarDate = _selectedCalendarDate.asStateFlow()
     private val _sortOrder = MutableStateFlow(RecordSortOrder.TIME_DESC)
@@ -119,7 +122,7 @@ class ListViewModel(
     private data class QueryParams(
         val ledgerId: Long?,
         val ledgers: List<LedgerEntity>,
-        val ym: YearMonth,
+        val period: HomePeriod,
         val unbackedDays: Int,
         val showBanner: Boolean,
         val accountModeEnabled: Boolean
@@ -131,17 +134,18 @@ class ListViewModel(
             combine(
                 ledgerRepo.activeLedgers,
                 userPreferences.currentLedgerId,
-                _selectedYm,
+                period,
                 userPreferences.lastBackupTime,
                 userPreferences.accountModeEnabled
-            ) { ledgers, savedLedgerId, ym, lastBackup, accountModeEnabled ->
+            ) { ledgers, savedLedgerId, homePeriod, lastBackup, accountModeEnabled ->
                 val activeLedgerId = LedgerSelection.forOverview(savedLedgerId, ledgers)
                 val now = System.currentTimeMillis()
                 val daysUnbacked = if (lastBackup == 0L) 0 else ((now - lastBackup) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(0)
                 val showBanner = lastBackup == 0L || daysUnbacked >= 7
-                QueryParams(activeLedgerId, ledgers, ym, daysUnbacked, showBanner, accountModeEnabled)
+                QueryParams(activeLedgerId, ledgers, homePeriod, daysUnbacked, showBanner, accountModeEnabled)
             }.distinctUntilChanged().flatMapLatest { params ->
-                val (from, to) = DateRange.getMonthRange(params.ym)
+                val (currentDate, month) = params.period
+                val (from, to) = DateRange.getMonthRange(month)
                 val controlsFlow = combine(
                     _sortOrder, _viewMode, userPreferences.recurringBills, categoryRepo.allCategories
                 ) { sortOrder, viewMode, bills, categories ->
@@ -161,7 +165,6 @@ class ListViewModel(
                     Triple(transfers, accts.filter { !it.account.archived }, accts)
                 }
                 var calendarRecords: List<RecordWithCategoryAndTags>? = null
-                var calendarDate: LocalDate? = null
                 var calendarGrid: CalendarMonthGrid? = null
                 combine(
                     recordRepo.getRecordsByRange(from, to, params.ledgerId),
@@ -172,12 +175,10 @@ class ListViewModel(
                 ) { records, summary, controls, profile, (transfers, activeAccounts, allAccounts) ->
                     val (sortOrder, viewMode, recurringData) = controls
                     val (recurringBills, categoriesById) = recurringData
-                    val currentDate = LocalDate.now(DateRange.zoneId)
                     val today = currentDate.toEpochDay()
-                    if (viewMode == ListViewMode.CALENDAR && (calendarRecords !== records || calendarDate != currentDate)) {
-                        calendarGrid = CalendarHeatmapHelper.buildMonthGrid(params.ym, records, currentDate)
+                    if (viewMode == ListViewMode.CALENDAR && calendarRecords !== records) {
+                        calendarGrid = CalendarHeatmapHelper.buildMonthGrid(month, records, currentDate)
                         calendarRecords = records
-                        calendarDate = currentDate
                     }
                     val sorted = if (sortOrder == RecordSortOrder.TIME_DESC || viewMode == ListViewMode.CALENDAR) {
                         records
@@ -202,12 +203,13 @@ class ListViewModel(
                     } else emptyList()
                     ListUiState(
                         currentLedgerId = params.ledgerId,
-                        currentYearMonth = params.ym,
+                        currentYearMonth = month,
                         ledgers = params.ledgers,
                         dayGroups = dayGroups,
                         mixedDayGroups = mixedDayGroups,
                         sortedTimelineEntries = sortedTimelineEntries,
                         sortedRecords = sorted,
+                        visibleEntryCount = records.size + if (viewMode == ListViewMode.LIST) transfers.size else 0,
                         calendarGrid = if (viewMode == ListViewMode.CALENDAR) calendarGrid else null,
                         sortOrder = sortOrder,
                         viewMode = viewMode,
@@ -326,13 +328,23 @@ class ListViewModel(
         }
     }
 
+    fun refreshDate(today: LocalDate = LocalDate.now(DateRange.zoneId)) {
+        val previous = period.value
+        if (today == previous.today) return
+        val selected = _selectedCalendarDate.value
+        val followingToday = previous.month == YearMonth.from(previous.today) &&
+            (_viewMode.value == ListViewMode.LIST || selected == null || selected == previous.today)
+        if (followingToday) _selectedCalendarDate.value = null
+        period.value = if (followingToday) HomePeriod(today) else previous.copy(today = today)
+    }
+
     fun selectYearMonth(yearMonth: YearMonth) {
-        if (_selectedYm.value != yearMonth) _selectedCalendarDate.value = null
-        _selectedYm.value = yearMonth
+        if (period.value.month != yearMonth) _selectedCalendarDate.value = null
+        period.value = period.value.copy(month = yearMonth)
     }
 
     fun selectCalendarDate(date: LocalDate) {
-        _selectedYm.value = YearMonth.from(date)
+        period.value = period.value.copy(month = YearMonth.from(date))
         _selectedCalendarDate.value = date
     }
 

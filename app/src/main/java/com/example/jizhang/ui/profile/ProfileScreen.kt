@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -62,12 +64,16 @@ import com.example.jizhang.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.ui.common.AccountInlineIcon
 import com.example.jizhang.ui.common.AppleCard
+import com.example.jizhang.ui.common.AppleDropdownMenu
+import com.example.jizhang.ui.common.AppleDropdownMenuItem
 import com.example.jizhang.ui.common.AppleListDivider
 import com.example.jizhang.ui.common.AppleSectionHeader
 import com.example.jizhang.ui.common.TopBarScrollDivider
@@ -159,13 +165,15 @@ fun ProfileScreen(
                     label = "IdentityModeContent"
                 ) { mode ->
                     if (mode == UserIdentityMode.STUDENT) {
+                        val categories by viewModel.incomeCategories.collectAsState(initial = emptyList())
                         StudentModeContent(
                             uiState = uiState,
+                            categories = categories,
                             onAllowanceChange = viewModel::updateAllowance,
                             onAllowanceDayChange = viewModel::updateAllowanceDay,
                             onSelectIncomeAccount = viewModel::selectIncomeAccount,
                             onSave = viewModel::saveProfile,
-                            onRecordAllowance = { viewModel.recordCurrentMonthIncome() },
+                            onRecordAllowance = { viewModel.recordCurrentMonthIncome(allowanceCategoryId = it) },
                             onSyncBudget = viewModel::syncAllowanceToMonthlyBudget
                         )
                     } else {
@@ -273,15 +281,19 @@ private fun IdentityModeCard(
 @Composable
 private fun StudentModeContent(
     uiState: ProfileUiState,
+    categories: List<CategoryEntity>,
     onAllowanceChange: (String) -> Unit,
     onAllowanceDayChange: (String) -> Unit,
     onSelectIncomeAccount: (Long?) -> Unit,
     onSave: () -> Unit,
-    onRecordAllowance: () -> Unit,
+    onRecordAllowance: (Long?) -> Unit,
     onSyncBudget: () -> Unit
 ) {
     val allowanceCents = Money.parseToCents(uiState.allowanceInput).coerceAtLeast(0L)
     val dailyEstimate = allowanceCents / 30L
+    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val candidates = allowanceCandidates(categories)
+    val category = if (selectedId == null) candidates.singleOrNull() else categories.find { it.id == selectedId }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 概览预览卡
@@ -381,13 +393,20 @@ private fun StudentModeContent(
                 text = "保存配置",
                 onClick = onSave
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("本次入账分类", fontSize = 14.sp)
+                IncomeCategoryPicker(
+                    categories, category, "生活费收入分类",
+                    if (candidates.isEmpty() && selectedId == null) "新建生活费分类" else "选择生活费收入分类"
+                ) { selectedId = it }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SecondaryActionButton(
                     text = if (uiState.hasRecordedThisMonth) "再次入账" else "一键入账",
-                    onClick = onRecordAllowance,
+                    onClick = { onRecordAllowance(selectedId ?: category?.id) },
                     modifier = Modifier.weight(1f)
                 )
                 SecondaryActionButton(
@@ -395,6 +414,32 @@ private fun StudentModeContent(
                     onClick = onSyncBudget,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomeCategoryPicker(
+    categories: List<CategoryEntity>,
+    selected: CategoryEntity?,
+    label: String,
+    placeholder: String,
+    onSelect: (Long) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }, enabled = categories.isNotEmpty()) {
+            Text(selected?.name ?: placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Default.ArrowDropDown, contentDescription = label)
+        }
+        AppleDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            categories.forEach { item ->
+                val parent = categories.find { it.id == item.parentId }
+                AppleDropdownMenuItem(text = if (parent == null) item.name else "${parent.name} / ${item.name}",
+                    isSelected = item.id == selected?.id,
+                    onClick = { onSelect(item.id); expanded = false })
             }
         }
     }
@@ -409,18 +454,25 @@ private fun CareerModeContent(
     var salaryInput by rememberSaveable { mutableStateOf<String?>(null) }
     salaryInput?.let { input ->
         val cents = Money.parseToCentsOrNull(input)?.takeIf { it > 0 }
+        val categories by viewModel.incomeCategories.collectAsState(initial = emptyList())
+        var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+        val category = if (selectedId == null) defaultSalaryCategory(categories)
+            else categories.find { it.id == selectedId }
         AlertDialog(
             onDismissRequest = { salaryInput = null },
             title = { Text("确认实发工资") },
             text = {
-                OutlinedTextField(value = input, onValueChange = {
-                    if (it.matches(Regex("[0-9]*([.][0-9]{0,2})?"))) salaryInput = it
-                }, label = { Text("实际到账金额（元）") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = input, onValueChange = {
+                        if (it.matches(Regex("[0-9]*([.][0-9]{0,2})?"))) salaryInput = it
+                    }, label = { Text("实际到账金额（元）") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    IncomeCategoryPicker(categories, category, "选择工资收入分类", "选择工资收入分类") { selectedId = it }
+                }
             },
-            confirmButton = { TextButton(enabled = cents != null, onClick = {
+            confirmButton = { TextButton(enabled = cents != null && category != null, onClick = {
                 salaryInput = null
-                viewModel.recordCurrentMonthIncome(cents)
+                viewModel.recordCurrentMonthIncome(cents, category?.id)
             }) { Text("确认入账") } },
             dismissButton = { TextButton(onClick = { salaryInput = null }) { Text("取消") } }
         )

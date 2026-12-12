@@ -1,6 +1,7 @@
 package com.example.jizhang.ui.record
 
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.AppDatabase
@@ -28,8 +29,10 @@ import java.time.YearMonth
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -75,8 +78,10 @@ class RecordViewModelCompatibilityTest {
         Unit
     }
 
-    @After fun tearDown() {
+    @After fun tearDown() = runBlocking {
+        val jobs = store.keys().mapNotNull { store[it]?.viewModelScope?.coroutineContext?.get(Job) }
         store.clear()
+        jobs.joinAll()
         db.close()
         Dispatchers.resetMain()
     }
@@ -163,12 +168,67 @@ class RecordViewModelCompatibilityTest {
         assertEquals("finished", saved.note)
     }
 
+    private fun createListViewModel() = ListViewModel(
+        RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
+        LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences,
+        AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao()),
+        CategoryRepo(db.categoryDao())
+    ).also { store.put("list", it) }
+
+    @Test fun resumeRefreshesCalendarAndMonthWithoutDatabaseChanges() = runBlocking {
+        val list = createListViewModel()
+        list.selectViewMode(ListViewMode.CALENDAR)
+        val before = LocalDate.of(2026, 12, 30)
+        list.refreshDate(before)
+        withTimeout(5000) { list.uiState.first { it.calendarGrid?.referenceDate == before } }
+
+        val lastDay = before.plusDays(1)
+        list.refreshDate(lastDay)
+        val refreshed = withTimeout(5000) { list.uiState.first { it.calendarGrid?.referenceDate == lastDay } }
+        assertEquals(YearMonth.from(lastDay), refreshed.currentYearMonth)
+        list.selectCalendarDate(lastDay)
+        val nextYear = lastDay.plusDays(1)
+        list.refreshDate(nextYear)
+        val january = withTimeout(5000) { list.uiState.first { it.calendarGrid?.referenceDate == nextYear } }
+        assertEquals(YearMonth.from(nextYear), january.currentYearMonth)
+        assertNull(list.selectedCalendarDate.value)
+    }
+
+    @Test fun listFollowsNewMonthAfterLeavingCalendarWithPastDaySelected() = runBlocking {
+        val list = createListViewModel()
+        val before = LocalDate.of(2026, 12, 31)
+        list.refreshDate(before)
+        list.selectViewMode(ListViewMode.CALENDAR)
+        list.selectCalendarDate(before.minusDays(3))
+        list.selectViewMode(ListViewMode.LIST)
+        val after = before.plusDays(1)
+        list.refreshDate(after)
+        assertNull(list.selectedCalendarDate.value)
+        withTimeout(5000) { list.uiState.first { it.currentYearMonth == YearMonth.from(after) } }
+        Unit
+    }
+
+    @Test fun resumeKeepsExplicitPastDayAndMonth() = runBlocking {
+        val list = createListViewModel()
+        list.selectViewMode(ListViewMode.CALENDAR)
+        val today = LocalDate.of(2026, 12, 31)
+        list.refreshDate(today)
+        list.selectCalendarDate(today.minusDays(2))
+        list.refreshDate(today.plusDays(1))
+        val previous = withTimeout(5000) { list.uiState.first { it.calendarGrid?.referenceDate == today.plusDays(1) } }
+        assertEquals(today.minusDays(2), list.selectedCalendarDate.value)
+        assertEquals(YearMonth.from(today), previous.currentYearMonth)
+
+        val history = YearMonth.of(2024, 5)
+        list.selectYearMonth(history)
+        list.refreshDate(today.plusDays(2))
+        val historical = withTimeout(5000) { list.uiState.first { it.calendarGrid?.referenceDate == today.plusDays(2) } }
+        assertEquals(history, historical.currentYearMonth)
+        assertNull(list.selectedCalendarDate.value)
+    }
+
     @Test fun calendarSelectionSurvivesBackdatedSaveAndResetsOnMonthChange() = runBlocking {
-        val list = ListViewModel(RecordRepo(db, db.recordDao(), db.recordTagDao(), db.tagDao()),
-            LedgerRepo(db.ledgerDao()), StatsRepo(db.recordDao()), preferences,
-            AccountRepo(db, db.accountDao(), db.accountTransferDao(), db.accountAdjustmentDao(), db.recordDao()),
-            CategoryRepo(db.categoryDao()))
-        store.put("list", list)
+        val list = createListViewModel()
         val day = LocalDate.now(DateRange.zoneId).minusDays(1)
         list.selectViewMode(ListViewMode.CALENDAR)
         list.selectCalendarDate(day)
@@ -306,6 +366,9 @@ class RecordViewModelCompatibilityTest {
             list.uiState.first { it.sortOrder == RecordSortOrder.AMOUNT_DESC && it.sortedTimelineEntries.isNotEmpty() }
         }
         assertEquals(1, onlyTransferState.sortedTimelineEntries.size)
+        assertEquals(1, onlyTransferState.visibleEntryCount)
+        assertEquals(0L, onlyTransferState.monthExpenseCents)
+        assertEquals(0L, onlyTransferState.monthIncomeCents)
         assertTrue(onlyTransferState.sortedTimelineEntries.single() is HomeTimelineEntry.TransferEntry)
 
         // 再加入一笔更大金额和一笔更小金额的普通流水，验证金额降序与升序混排正确
@@ -320,6 +383,13 @@ class RecordViewModelCompatibilityTest {
             list.uiState.first { it.sortOrder == RecordSortOrder.AMOUNT_ASC && it.sortedTimelineEntries.size == 3 }
         }
         assertEquals(listOf(100_00L, 500_00L, 1000_00L), ascState.sortedTimelineEntries.map { it.amountCents })
+
+        list.selectSortOrder(RecordSortOrder.TIME_DESC)
+        val byTime = withTimeout(5000) { list.uiState.first { it.mixedDayGroups.isNotEmpty() } }
+        assertEquals(3, byTime.visibleEntryCount)
+        list.selectViewMode(ListViewMode.CALENDAR)
+        val calendar = withTimeout(5000) { list.uiState.first { it.calendarGrid != null } }
+        assertEquals(2, calendar.visibleEntryCount)
 
         // 验证 setOccurredDateTime 允许为补记历史消费设置非午间时段
         val vm = createViewModel()

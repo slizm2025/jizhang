@@ -10,6 +10,7 @@ import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.LedgerEntity
 import com.example.jizhang.data.db.entity.RecordEntity
 import com.example.jizhang.data.db.entity.RecordTagEntity
+import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.db.entity.TagEntity
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -116,6 +117,56 @@ class BackupRestoreTest {
             assertOriginalData()
             assertTrue(BackupSnapshots.listSnapshots(context).isEmpty())
         }
+    }
+
+    @Test fun legacyExcludeCategoryBackupIsAcceptedByStringAndCloudValidation() = runBlocking {
+        val base = JsonBackup.createBackupDto(database)
+        val legacy = base.copy(
+            categories = base.categories.map { it.copy(type = RecordType.EXCLUDE) },
+            records = base.records.map { it.copy(type = RecordType.EXCLUDE) }
+        )
+        val encoded = JsonBackup.encodeDto(legacy)
+
+        JsonBackup.validateBackupIntegrity(legacy)
+        assertEquals(RecordType.EXCLUDE, JsonBackup.parseBackup(encoded).categories.single().type)
+        assertEquals(
+            RecordType.EXCLUDE,
+            JsonBackup.parseBackupStream(encoded.byteInputStream()).categories.single().type
+        )
+        JsonBackup.restoreFromJson(database, encoded).getOrThrow()
+        val exported = JsonBackup.parseBackup(JsonBackup.createBackupJson(database))
+        assertEquals(legacy.categories, exported.categories)
+        assertEquals(legacy.records, exported.records)
+        assertEquals(legacy.ledgers, exported.ledgers)
+        assertEquals(legacy.tags, exported.tags)
+        assertEquals(legacy.recordTags, exported.recordTags)
+    }
+
+    @Test fun invalidAndInconsistentCategoryTypesRemainRejected() = runBlocking {
+        val base = JsonBackup.createBackupDto(database)
+        val category = base.categories.single()
+        val invalidType = base.copy(
+            categories = listOf(category.copy(type = RecordType.EXCLUDE + 1)),
+            records = emptyList(),
+            recordTags = emptyList()
+        )
+        assertTrue(runCatching { JsonBackup.validateBackupIntegrity(invalidType) }.isFailure)
+        assertTrue(runCatching { JsonBackup.parseBackup(JsonBackup.encodeDto(invalidType)) }.isFailure)
+
+        val inconsistentHierarchy = base.copy(
+            categories = listOf(
+                category.copy(type = RecordType.EXCLUDE),
+                category.copy(id = 12, parentId = category.id, type = RecordType.EXPENSE)
+            ),
+            records = emptyList(),
+            recordTags = emptyList()
+        )
+        assertTrue(runCatching { JsonBackup.validateBackupIntegrity(inconsistentHierarchy) }.isFailure)
+        assertTrue(
+            runCatching {
+                JsonBackup.parseBackupStream(JsonBackup.encodeDto(inconsistentHierarchy).byteInputStream())
+            }.isFailure
+        )
     }
 
     @Test fun unsupportedBackupVersionDoesNotCreateOrDeleteSnapshots() = runBlocking {

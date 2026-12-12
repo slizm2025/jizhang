@@ -197,8 +197,7 @@ object DateRange {
     /**
      * 格式化单日展示，如 "9月4日 周五"
      */
-    fun formatDayDisplay(date: LocalDate): String {
-        val today = LocalDate.now(zoneId)
+    fun formatDayDisplay(date: LocalDate, today: LocalDate = LocalDate.now(zoneId)): String {
         val prefix = when (date) {
             today -> "今天 "
             today.minusDays(1) -> "昨天 "

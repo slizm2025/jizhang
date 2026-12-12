@@ -13,6 +13,7 @@ import com.example.jizhang.data.repo.LedgerRepo
 import com.example.jizhang.data.repo.RecordRepo
 import com.example.jizhang.ui.durable.parseYuanToCents
 import com.example.jizhang.ui.nav.Screen
+import com.example.jizhang.util.DateRange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.YearMonth
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -107,6 +110,35 @@ class SearchViewModelRegressionTest {
             vm.uiState.first { it.completedQuery?.type == RecordType.INCOME && it.results.size == 1 }
         }
         assertEquals(3L, final.results.single().id)
+    }
+
+    @Test fun resumeMovesRelativeDateQueriesButPreservesCustomDatesAndOtherFilters() = runBlocking {
+        val vm = SearchViewModel(recordRepo, ledgerRepo, categoryRepo)
+        store.put("search", vm)
+        val before = LocalDate.of(2026, 5, 31)
+        val after = before.plusDays(1)
+        val start = DateRange.getDayRange(after).first
+        db.recordDao().insert(db.recordDao().getRecordById(1)!!.copy(id = 4L, occurredAt = start))
+        vm.updateType(RecordType.EXPENSE)
+        for ((preset, range) in listOf(
+            DatePreset.TODAY to DateRange.getDayRange(after),
+            DatePreset.WEEK to DateRange.getWeekRange(after),
+            DatePreset.MONTH to DateRange.getMonthRange(YearMonth.from(after))
+        )) {
+            vm.updateDatePreset(preset, before)
+            vm.refreshDate(after)
+            val result = withTimeout(10000) {
+                vm.uiState.first { it.completedQuery?.datePreset == preset && it.completedQuery.from == start }
+            }
+            assertEquals(range.second, result.filter.to)
+            assertEquals(RecordType.EXPENSE, result.filter.type)
+            assertEquals(listOf(4L), result.results.map { it.id })
+        }
+        vm.updateCustomDateRange(before, before)
+        vm.refreshDate(after)
+        val fixed = withTimeout(10000) { vm.uiState.first { it.completedQuery?.datePreset == DatePreset.CUSTOM } }
+        assertEquals(DateRange.getDayRange(before), fixed.filter.from to fixed.filter.to)
+        assertEquals(0, fixed.results.size)
     }
 
     @Test fun excludedRecordsKeepTheirExpenseCategoryFilter() = runBlocking {

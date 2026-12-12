@@ -203,7 +203,7 @@ object JsonBackup {
         val categoryMap = HashMap<Long, com.example.jizhang.data.db.entity.CategoryEntity>(dto.categories.size)
         for (category in dto.categories) {
             require(category.id in 1 until Long.MAX_VALUE) { "备份文件包含无效的分类 ID" }
-            require(category.type in RecordType.EXPENSE..RecordType.INCOME) { "分类 #${category.id} 的收支类型无效" }
+            require(category.type in RecordType.EXPENSE..RecordType.EXCLUDE) { "分类 #${category.id} 的收支类型无效" }
             require(categoryMap.put(category.id, category) == null) { "备份中有重复分类 ID：#${category.id}" }
         }
         for (category in dto.categories) {

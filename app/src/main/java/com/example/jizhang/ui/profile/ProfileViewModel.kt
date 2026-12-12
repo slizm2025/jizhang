@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.jizhang.data.backup.BackupRestore
 import com.example.jizhang.data.datastore.UserPreferences
 import com.example.jizhang.data.db.entity.AccountEntity
+import com.example.jizhang.data.db.entity.CategoryEntity
 import com.example.jizhang.data.db.entity.RecordType
 import com.example.jizhang.data.profile.UserIdentityMode
 import com.example.jizhang.data.profile.UserProfile
@@ -63,6 +64,20 @@ data class ProfileUiState(
     val hasRecordedThisMonth: Boolean get() = lastAutoRecordedYm == currentYmInt
 }
 
+internal fun defaultSalaryCategory(categories: List<CategoryEntity>): CategoryEntity? {
+    // 旧备份可能没有预设图标，优先保留原来的名称匹配规则。
+    return categories.firstOrNull { it.name == "工资" }
+        ?: categories.singleOrNull { it.isPreset && it.parentId != null && it.icon == "art:salary" }
+}
+
+internal fun allowanceCandidates(categories: List<CategoryEntity>): List<CategoryEntity> {
+    val named = categories.filter { it.name == "生活费" }
+    if (named.isNotEmpty()) return named
+    // 自动补建的生活费分类也使用这个图标，但不是预设分类。
+    val icons = categories.filter { it.icon == "art:allowance" }
+    return icons.filter { it.isPreset && it.parentId != null }.ifEmpty { icons }
+}
+
 class ProfileViewModel(
     private val userPreferences: UserPreferences = ServiceLocator.userPreferences,
     private val recordRepo: RecordRepo = ServiceLocator.recordRepo,
@@ -76,6 +91,7 @@ class ProfileViewModel(
 
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+    val incomeCategories = categoryRepo.getCategoriesByType(RecordType.INCOME)
 
     private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val message: SharedFlow<String> = _message.asSharedFlow()
@@ -93,7 +109,7 @@ class ProfileViewModel(
             }
             val savedAccountId = saved.defaultIncomeAccountId
             val resolvedAccountId = when {
-                savedAccountId == null -> accounts.firstOrNull()?.id
+                savedAccountId == null -> if (accountModeEnabled) accounts.firstOrNull()?.id else null
                 accounts.any { it.id == savedAccountId } -> savedAccountId
                 else -> null
             }
@@ -233,7 +249,11 @@ class ProfileViewModel(
         }
     }
 
-    fun recordCurrentMonthIncome(confirmedSalaryCents: Long? = null) {
+    fun recordCurrentMonthIncome(
+        confirmedSalaryCents: Long? = null,
+        salaryCategoryId: Long? = null,
+        allowanceCategoryId: Long? = null
+    ) {
         if (!_uiState.value.isLoaded) return
         viewModelScope.launch {
             if (_uiState.value.isSubmitting) return@launch
@@ -253,7 +273,6 @@ class ProfileViewModel(
                 val ym = YearMonth.from(today)
                 val ymLabel = DateRange.formatYearMonthDisplay(ym)
                 val ymInt = today.year * 100 + today.monthValue
-                val incomeCategories = categoryRepo.getCategoriesByType(RecordType.INCOME).first()
                 val targetAccountId: Long? = if (state.accountModeEnabled) {
                     val activeAccounts = accountRepo.activeAccounts.first()
                     val selectedId = state.defaultIncomeAccountId
@@ -301,7 +320,16 @@ class ProfileViewModel(
                     note = "${ymLabel}实发工资"
                 }
                 val warning = BackupRestore.withExclusiveAccess {
-                    val categoryId = if (student) resolveStudentIncomeCategoryId(incomeCategories) else resolveSalaryCategoryId(incomeCategories)
+                    val available = incomeCategories.first()
+                    val categoryId = when {
+                        student && allowanceCategoryId != null -> available.find { it.id == allowanceCategoryId }?.id
+                            ?: error("所选生活费收入分类已不可用，请重新选择")
+                        student -> resolveStudentIncomeCategoryId(available)
+                        salaryCategoryId != null -> available.find { it.id == salaryCategoryId }?.id
+                            ?: error("所选工资收入分类已不可用，请重新选择")
+                        else -> defaultSalaryCategory(available)?.id
+                            ?: error("请先选择可用的工资收入分类")
+                    }
                     val day = if (student) profile.allowanceDayOfMonth else profile.salaryDayOfMonth
                     recordRepo.insertRecord(
                         ledgerId = ledgerId, categoryId = categoryId, amountCents = amountCents,
@@ -332,10 +360,11 @@ class ProfileViewModel(
     }
 
     private suspend fun resolveStudentIncomeCategoryId(
-        incomeCategories: List<com.example.jizhang.data.db.entity.CategoryEntity>
+        incomeCategories: List<CategoryEntity>
     ): Long {
-        val existing = incomeCategories.find { it.name.contains("生活费") }
-        if (existing != null) return existing.id
+        val candidates = allowanceCandidates(incomeCategories)
+        require(candidates.size <= 1) { "请选择生活费收入分类" }
+        candidates.singleOrNull()?.let { return it.id }
         val incomePrimary = incomeCategories.firstOrNull { it.parentId == null }
         if (incomePrimary != null) {
             return categoryRepo.addCategory(
@@ -346,16 +375,7 @@ class ProfileViewModel(
                 type = RecordType.INCOME
             )
         }
-        return incomeCategories.firstOrNull { it.parentId != null }?.id
-            ?: incomeCategories.firstOrNull()?.id
-            ?: categoryRepo.addCategory(null, "生活费", "art:allowance", 0xFF4F9A66.toInt(), RecordType.INCOME)
-    }
-
-    private suspend fun resolveSalaryCategoryId(
-        incomeCategories: List<com.example.jizhang.data.db.entity.CategoryEntity>
-    ): Long {
-        return incomeCategories.find { it.name == "工资" }?.id
-            ?: error("请先在分类管理中添加可用的工资收入分类")
+        return categoryRepo.addCategory(null, "生活费", "art:allowance", 0xFF4F9A66.toInt(), RecordType.INCOME)
     }
 
     private fun resolveOccurredAt(
